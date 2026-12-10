@@ -18,6 +18,7 @@ import 'package:share_plus/share_plus.dart';
 import 'model.dart';
 import 'renderer.dart';
 import 'stickers.dart';
+import 'creative_tools.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -417,12 +418,19 @@ class _EditorScreenState extends State<EditorScreen>{
   Widget range(String name,double value,double min,double max,void Function(Layer,double) setter,{double? reset}){
     final l=active!;
     return Column(children:[
-      Row(children:[Expanded(child:Text(name,style:const TextStyle(fontSize:12))),Text(value.toStringAsFixed(max<=5?2:0),style:const TextStyle(color:accent,fontSize:12)),if(reset!=null)IconButton(visualDensity:VisualDensity.compact,tooltip:'Reset $name',onPressed:l.locked?null:()=>update((e)=>setter(e,reset)),icon:const Icon(Icons.restart_alt,size:16))]),
+      Row(children:[Expanded(child:Text(name,style:const TextStyle(fontSize:12))),InkWell(onTap:l.locked?null:()async{final v=await preciseValue(name,value,min,max);if(v!=null&&mounted&&p.layers.contains(l)&&!l.locked)change(()=>setter(l,v));},borderRadius:BorderRadius.circular(6),child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:BoxDecoration(color:const Color(0xff272e32),borderRadius:BorderRadius.circular(6)),child:Text(value.toStringAsFixed(max<=5?2:0),style:const TextStyle(color:accent,fontSize:12)))),if(reset!=null)IconButton(visualDensity:VisualDensity.compact,tooltip:'Reset $name',onPressed:l.locked?null:()=>update((e)=>setter(e,reset)),icon:const Icon(Icons.restart_alt,size:16))]),
       Slider(value:value.clamp(min,max).toDouble(),min:min,max:max,
         onChangeStart:l.locked?null:(_)=>sliderBefore=p.snapshot(),
         onChanged:l.locked?null:(v){setState(()=>setter(l,v));redraw();},
         onChangeEnd:l.locked?null:(_){if(sliderBefore!=null){history.record(sliderBefore!,p.snapshot());sliderBefore=null;}scheduleSave();setState((){});})
     ]);
+  }
+  Future<double?> preciseValue(String name,double value,double min,double max)async{
+    final c=TextEditingController(text:value.toStringAsFixed(2));
+    final v=await settledDialog<double>(context:context,builder:(ctx)=>AlertDialog(title:Text(name),content:Column(mainAxisSize:MainAxisSize.min,children:[
+      TextField(controller:c,autofocus:true,keyboardType:const TextInputType.numberWithOptions(signed:true,decimal:true),decoration:InputDecoration(labelText:'Exact value',helperText:'Range: $min – $max')),
+    ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:(){final n=double.tryParse(c.text);if(n!=null&&n.isFinite)Navigator.pop(ctx,n.clamp(min,max).toDouble());},child:const Text('Apply'))]));
+    c.dispose();return v;
   }
   Future<void> colorDialog(String title,int initial,ValueChanged<int> apply)async{
     var value=Color(initial);final text=TextEditingController(text:initial.toRadixString(16).padLeft(8,'0').toUpperCase());
@@ -512,19 +520,22 @@ class _EditorScreenState extends State<EditorScreen>{
       range('Tracking',l.spacing,-20,100,(e,v)=>e.spacing=v,reset:0),
       range('Line height',l.leading,.5,3,(e,v)=>e.leading=v,reset:1.2),
       extraRange(l,'Word spacing','wordSpacing',0,-20,100),
-      pick('Curve mode',l.option('curveMode','Arc'),['Arc','Wave'],(v)=>update((e)=>e.extra['curveMode']=v)),
+      pick('Curve mode',l.option('curveMode','Arc'),['Arc','Wave','Arch','Circle'],(v)=>update((e)=>e.extra['curveMode']=v)),
       range('Curve',l.curve,-180,180,(e,v)=>e.curve=v,reset:0),
+      if(l.option('curveMode','Arc')=='Circle')extraRange(l,'Circle rotation','circleStart',0,-180,180),
       row([for(var i=0;i<4;i++)ChoiceChip(label:Icon([Icons.format_align_left,Icons.format_align_center,Icons.format_align_right,Icons.format_align_justify][i],size:18),selected:l.align==i,onSelected:(_)=>update((e)=>e.align=i))]),
       toggle('Italic',l.italic,(v)=>update((e)=>e.italic=v)),toggle('Underline',l.underline,(v)=>update((e)=>e.underline=v)),toggle('Strikethrough',l.flag('strike'),(v)=>update((e)=>e.extra['strike']=v))
     ]),
     card('Text badge',[toggle('Background',l.flag('badge'),(v)=>update((e)=>e.extra['badge']=v)),colorButton('Badge color',l.color('badgeColor',0x99000000),(v)=>update((e)=>e.extra['badgeColor']=v)),extraRange(l,'Corner radius','badgeRadius',16,0,500),for(final k in [('Left padding','padL'),('Right padding','padR'),('Top padding','padT'),('Bottom padding','padB')])extraRange(l,k.$1,k.$2,20,0,400),extraRange(l,'Border','badgeStroke',0,0,40),colorButton('Border color',l.color('badgeStrokeColor',0xffffffff),(v)=>update((e)=>e.extra['badgeStrokeColor']=v))]),
     card('Saved text styles',[button('Save current style',Icons.bookmark_add_outlined,saveStyle),...savedStyles.map((s)=>button(s['name']?.toString()??'Style',Icons.style,()=>applyStyle(s)))]),
+    card('Creative styles',[for(final style in creativeStyles)Padding(padding:const EdgeInsets.only(bottom:6),child:ListTile(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),tileColor:const Color(0xff23282d),leading:Container(width:50,height:44,alignment:Alignment.center,decoration:BoxDecoration(color:Color(style.background),borderRadius:BorderRadius.circular(8)),child:Text('Aa',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(style.foreground),fontStyle:style.italic?FontStyle.italic:FontStyle.normal))),title:Text(style.name),subtitle:Text(style.description,maxLines:2,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:l.locked?null:()=>update(style.apply)))]),
     card('Text presets',[row([button('Bold',Icons.title,()=>update((e){e.weight=8;e.font='sans-serif';e.depth=0;e.stroke=0;})),button('Outline',Icons.format_color_text,()=>update((e){e.stroke=7;e.strokeColor=0xff111111;e.fill=0xffffffff;})),button('Neon',Icons.bolt,()=>update((e){e.fill=0xffb9f56a;e.shadowColor=0xffb9f56a;e.shadow=30;e.shadowX=0;e.shadowY=0;})),button('3D',Icons.view_in_ar,()=>update((e){e.depth=20;e.tiltY=15;e.depthColor=0xff53732a;e.gradient=true;}))])])
   ]);
   Widget movePanel(Layer l)=>Column(children:[
     card('Position & alignment',[range('X',l.x,-p.width.toDouble(),p.width*2.0,(e,v)=>e.x=v),range('Y',l.y,-p.height.toDouble(),p.height*2.0,(e,v)=>e.y=v),
       row([for(final n in [1.0,5.0,10.0])ChoiceChip(label:Text('${n.round()} px'),selected:n==nudgeStep,onSelected:(_)=>setState(()=>nudgeStep=n))]),
       row([button('Left',Icons.keyboard_arrow_left,()=>updateAll((e)=>e.x-=nudgeStep)),button('Right',Icons.keyboard_arrow_right,()=>updateAll((e)=>e.x+=nudgeStep)),button('Up',Icons.keyboard_arrow_up,()=>updateAll((e)=>e.y-=nudgeStep)),button('Down',Icons.keyboard_arrow_down,()=>updateAll((e)=>e.y+=nudgeStep)),button('Center X',Icons.align_horizontal_center,()=>update((e)=>e.x=p.width/2)),button('Center Y',Icons.align_vertical_center,()=>update((e)=>e.y=p.height/2)),button('Left edge',Icons.align_horizontal_left,()=>alignEdge('left')),button('Right edge',Icons.align_horizontal_right,()=>alignEdge('right')),button('Top edge',Icons.align_vertical_top,()=>alignEdge('top')),button('Bottom edge',Icons.align_vertical_bottom,()=>alignEdge('bottom'))])]),
+    if(selected.length>1)card('Group selection',[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
     card('Transform',[range('Scale',l.scale,.05,5,(e,v)=>e.scale=v,reset:1),range('Rotation',l.rotation,-360,360,(e,v)=>e.rotation=v,reset:0),
       if(l.type!='text'&&l.type!='sticker')... [toggle('Lock aspect ratio',l.flag('ratioLock'),(v)=>update((e)=>e.extra['ratioLock']=v)),range('Width',l.w,10,8192,(e,v){if(e.flag('ratioLock'))e.h=(e.h*v/e.w).clamp(1,8192).toDouble();e.w=v;}),range('Height',l.h,10,8192,(e,v){if(e.flag('ratioLock'))e.w=(e.w*v/e.h).clamp(1,8192).toDouble();e.h=v;})],
       row([button('Flip H',Icons.flip,()=>updateAll((e)=>e.flipX=!e.flipX)),button('Flip V',Icons.flip,()=>updateAll((e)=>e.flipY=!e.flipY))]),
@@ -539,6 +550,7 @@ class _EditorScreenState extends State<EditorScreen>{
       if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e){e.fill2=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep'],(v)=>update((e)=>e.extra['gradientType']=v)),button('Edit color stops',Icons.gradient,()=>gradientDialog(l))],
       range('Stroke',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),colorButton('Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
       if(l.type!='text'&&l.type!='sticker')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
+    if(l.type=='text'||l.type=='shape'||l.type=='sticker')card('Image texture',[button(l.option('texture','').isEmpty?'Import texture':'Replace texture',Icons.texture,()=>chooseTexture(l)),if(l.option('texture','').isNotEmpty)...[extraRange(l,'Scale','textureScale',1,.1,5),extraRange(l,'Offset X','textureX',0,-1,1),extraRange(l,'Offset Y','textureY',0,-1,1),extraRange(l,'Rotation','textureRotate',0,-180,180),button('Remove texture',Icons.close,()=>update((e)=>e.extra.remove('texture')))] ]),
     if(l.type!='brush'&&l.type!='qr')card('Multi-stroke',[pick('Join',['Miter','Round','Bevel'][l.number('join',0,0,2).round()],['Miter','Round','Bevel'],(v)=>update((e)=>e.extra['join']=['Miter','Round','Bevel'].indexOf(v))),...effectRows(l,'outlines'),button('Add outline',Icons.add,()=>addEffect('outlines'))]),
     card('Shadow',[range('Softness',l.shadow,0,100,(e,v)=>e.shadow=v,reset:0),range('Offset X',l.shadowX,-150,150,(e,v)=>e.shadowX=v,reset:0),range('Offset Y',l.shadowY,-150,150,(e,v)=>e.shadowY=v,reset:0),colorButton('Shadow color',l.shadowColor,(v)=>update((e)=>e.shadowColor=v))]),
     if(l.type=='text'||l.type=='sticker')card('Multiple shadows & glow',[...effectRows(l,'shadows'),button('Add shadow',Icons.add,()=>addEffect('shadows')),extraRange(l,'Glow radius','glow',0,0,100),extraRange(l,'Glow opacity','glowOpacity',.8,0,1),colorButton('Glow color',l.color('glowColor',0xffb9f56a),(v)=>update((e)=>e.extra['glowColor']=v))]),
@@ -552,6 +564,8 @@ class _EditorScreenState extends State<EditorScreen>{
       toggle('Clip to layer below',l.flag('clipBelow'),(v)=>update((e)=>e.extra['clipBelow']=v)),
       range('Gaussian blur',l.blur,0,60,(e,v)=>e.blur=v,reset:0),
       if(l.type=='shape')range('Frosted glass',l.glass,0,60,(e,v)=>e.glass=v,reset:0)]),
+    if(l.type=='image')card('Image filters',[for(final preset in photoPresets)button(preset,Icons.filter_outlined,()=>update((e)=>e.extra['photoPreset']=preset)),extraRange(l,'Filter intensity','photoIntensity',1,0,1),button('Reset filter',Icons.restart_alt,()=>update((e)=>e.extra.remove('photoPreset')))]),
+    if(l.type=='image')card('Image processing',[button('Remove background color',Icons.auto_fix_high,()=>cutoutDialog(l)),const Text('Offline color-based removal. For complex backgrounds, use the original image or a transparent PNG.',style:TextStyle(color:Colors.white54,fontSize:12)),button('Restore original image',Icons.restore,()=>update((e){final original=e.option('originalAsset','');if(original.isNotEmpty&&p.assets.containsKey(original)){e.asset=original;e.extra.remove('originalAsset');}}))]),
     card('Color adjustment',[extraRange(l,'Exposure','exposure',0,-2,2),extraRange(l,'Warmth','warmth',0,-100,100),extraRange(l,'Tint','tint',0,-100,100),extraRange(l,'Vibrance','vibrance',0,-100,100),range('Brightness',l.brightness,0,200,(e,v)=>e.brightness=v,reset:100),range('Contrast',l.contrast,0,200,(e,v)=>e.contrast=v,reset:100),range('Saturation',l.saturation,0,200,(e,v)=>e.saturation=v,reset:100),range('Hue',l.hue,0,360,(e,v)=>e.hue=v,reset:0)])
   ]);
   void resize(int w,int h){if(w<16||h<16||w>8192||h>8192){notice('Use 16–8192 pixels');return;}change((){if(p.flag('smartResize')){final sx=w/p.width,sy=h/p.height;for(final l in p.layers){l.x*=sx;l.y*=sy;l.scale=(l.scale*math.min(sx,sy)).clamp(.05,10).toDouble();}}p.width=w;p.height=h;viewZoom=1;viewPan=Offset.zero;});}
@@ -567,7 +581,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Grid & safe zones',[projectRange('Rows','gridRows',8,1,50,integer:true),projectRange('Columns','gridCols',8,1,50,integer:true),projectRange('Safe margin','safeMargin',0,0,.45),row([button('Reels safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.15;grid=true;})),button('Thumbnail safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.05;grid=true;}))])])
   ]);
   Widget shapesPanel()=>Column(children:[
-    card('Shapes',[row([for(final s in [('Rectangle',Icons.crop_square),('Circle',Icons.circle_outlined),('Triangle',Icons.change_history),('Star',Icons.star_border),('Hexagon',Icons.category_outlined),('Diamond',Icons.category_outlined),('Heart',Icons.favorite_border),('Line',Icons.horizontal_rule),('Bubble',Icons.chat_bubble_outline),('Pill',Icons.crop_square),('Arrow',Icons.arrow_forward),('Blob',Icons.water_drop_outlined)])button(s.$1,s.$2,()=>add('shape',shape:s.$1))])]),
+    card('Shapes',[row([for(final s in [('Rectangle',Icons.crop_square),('Circle',Icons.circle_outlined),('Triangle',Icons.change_history),('Star',Icons.star_border),('Hexagon',Icons.category_outlined),('Diamond',Icons.category_outlined),('Heart',Icons.favorite_border),('Line',Icons.horizontal_rule),('Bubble',Icons.chat_bubble_outline),('Pill',Icons.crop_square),('Arrow',Icons.arrow_forward),('Blob',Icons.water_drop_outlined),('Ring',Icons.radio_button_unchecked),('Cross',Icons.add),('Crescent',Icons.nightlight_round),('Shield',Icons.shield_outlined),('Chevron',Icons.chevron_right),('Burst',Icons.auto_awesome),('Trapezoid',Icons.category_outlined)])button(s.$1,s.$2,()=>add('shape',shape:s.$1))])]),
     card('Stickers',[
       const Text('Original vector artwork · stays sharp at export'),
       for(final category in studioStickers.map((s)=>s.category).toSet())...[
@@ -588,14 +602,17 @@ class _EditorScreenState extends State<EditorScreen>{
     ]),
     card('Creation tools',[row([button('Photo',Icons.image_outlined,importImage),button('Freehand',Icons.draw,drawDialog),button('QR code',Icons.qr_code,qrDialog),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
     if(active?.type=='image')card('Non-destructive crop',[pick('Frame',active!.shape,['Rectangle','Circle','Star','Hexagon','Heart','Pill'],(v)=>update((e)=>e.shape=v)),extraRange(active!,'Crop zoom','cropScale',1,1,5),extraRange(active!,'Crop X','cropX',0,-1,1),extraRange(active!,'Crop Y','cropY',0,-1,1),button('Reset crop',Icons.restart_alt,()=>update((e){e.extra.remove('cropScale');e.extra.remove('cropX');e.extra.remove('cropY');e.shape='Rectangle';}))]),
-    if(active?.type=='shape'&&active!.shape=='Star')card('Star geometry',[extraRange(active!,'Points','points',5,3,24),extraRange(active!,'Inner radius','innerRadius',.45,.05,.95)]),
+    if(active?.type=='shape'&&['Star','Burst'].contains(active!.shape))card('Star geometry',[extraRange(active!,'Points','points',5,3,24),extraRange(active!,'Inner radius','innerRadius',.45,.05,.95)]),
+    if(active?.type=='shape'&&active!.shape=='Ring')card('Ring geometry',[extraRange(active!,'Inner diameter','ringInner',.65,.05,.95)]),
     if(active?.type=='shape')card('Shape size',[range('Width',active!.w,10,8192,(e,v)=>e.w=v),range('Height',active!.h,10,8192,(e,v)=>e.h=v)])
   ]);
   Widget setupPanel()=>Column(children:[
     card('Project',[button(p.name,Icons.edit_outlined,()=>nameDialog(p.name,(v)=>change(()=>p.name=v))),const SizedBox(height:6),row([button('New',Icons.note_add_outlined,newProject),button('Open',Icons.folder_open,importProject),button('Save locally',Icons.save_outlined,()async{await persist();notice('Local save requested');}),button('Share project',Icons.ios_share,saveProject)])]),
     card('Recovery',[button('Recover last autosave',Icons.history,recoverAutosave)]),
+    card('Performance',[pick('Preview quality',p.extra['previewQuality'] is String?p.extra['previewQuality'] as String:'Balanced',['Fast','Balanced','High'],(v)=>change(()=>p.extra['previewQuality']=v)),const Text('Fast reduces expensive preview effects. Export always uses full quality.',style:TextStyle(color:Colors.white70,fontSize:12))]),
+    card('Quick guide',[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:accent),title:Text(tip.$2),subtitle:Text(tip.$3))]),
     card('Preferences',[toggle('Auto-save',autoSave,(v){setState(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>setState(()=>snap=v)),toggle('Grid',grid,(v)=>setState(()=>grid=v))]),
-    const Text('TYPOLAB / NATIVE STUDIO 1.0',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    const Text('TYPOLAB / NATIVE STUDIO 1.3',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -664,6 +681,13 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   void deleteSelected()=>change((){p.layers.removeWhere((l)=>selected.contains(l.id)&&!l.locked);cleanSelection();});
   void alignEdge(String edge)=>updateAll((l){final b=MatrixUtils.transformRect(renderer.matrix(l),renderer.bounds(l));if(edge=='left')l.x-=b.left;else if(edge=='right')l.x+=p.width-b.right;else if(edge=='top')l.y-=b.top;else l.y+=p.height-b.bottom;});
+  void transformSelection(double scale,double degrees){
+    final layers=p.layers.where((l)=>selected.contains(l.id)&&!l.locked).toList();
+    if(layers.length<2)return;
+    final center=Offset(layers.fold<double>(0,(s,l)=>s+l.x)/layers.length,layers.fold<double>(0,(s,l)=>s+l.y)/layers.length);
+    final angle=rad(degrees),co=math.cos(angle),si=math.sin(angle);
+    change((){for(final l in layers){final delta=Offset(l.x,l.y)-center;l.x=center.dx+scale*(delta.dx*co-delta.dy*si);l.y=center.dy+scale*(delta.dx*si+delta.dy*co);l.scale=(l.scale*scale).clamp(.05,10).toDouble();l.rotation=(l.rotation+degrees)%360;}});
+  }
   void distribute(bool horizontal){
     final items=p.layers.where((l)=>selected.contains(l.id)&&!l.locked).toList()..sort((a,b)=>(horizontal?a.x:a.y).compareTo(horizontal?b.x:b.y));
     if(items.length<3){notice('Select three or more layers');return;}
@@ -736,8 +760,53 @@ class _EditorScreenState extends State<EditorScreen>{
       row([button('B&W',Icons.filter_b_and_w,()=>change(()=>p.extra['saturation']=0)),button('Vintage',Icons.filter_vintage,()=>change((){p.extra['warmth']=35;p.extra['saturation']=75;p.extra['contrast']=90;})),button('Reset grading',Icons.restart_alt,()=>change(()=>['brightness','contrast','saturation','hue','warmth'].forEach(p.extra.remove)))])]),
     card('Vignette',[projectRange('Intensity','vignette',0,0,1),projectRange('Midpoint','vignetteMid',.55,0,.95),colorButton('Color',p.color('vignetteColor',0xff000000),(v)=>change(()=>p.extra['vignetteColor']=v))]),
     card('Film grain',[projectRange('Amount','grain',0,0,1),projectRange('Size','grainSize',2,1,20),toggle('Color grain',p.flag('colorGrain'),(v)=>change(()=>p.extra['colorGrain']=v))]),
-    card('Scanlines',[projectRange('Opacity','scanlines',0,0,1),projectRange('Spacing','scanSpacing',10,2,100)])
+    card('Scanlines',[projectRange('Opacity','scanlines',0,0,1),projectRange('Spacing','scanSpacing',10,2,100)]),
+    card('Halftone dots',[projectRange('Opacity','halftone',0,0,1),projectRange('Spacing','dotSpacing',24,6,100),projectRange('Dot size','dotSize',.35,.05,.95),colorButton('Dot color',p.color('dotColor',0xff000000),(v)=>change(()=>p.extra['dotColor']=v))]),
+    card('Light leak',[projectRange('Amount','lightLeak',0,0,1),projectRange('Horizontal center','leakX',.8,0,1),projectRange('Vertical center','leakY',.2,0,1),projectRange('Radius','leakRadius',.7,.1,2),colorButton('Light color',p.color('leakColor',0xffff8b45),(v)=>change(()=>p.extra['leakColor']=v))])
   ]);
+  Future<void> chooseTexture(Layer layer)async{
+    final project=p;
+    try{
+      final picked=await FilePicker.platform.pickFiles(type:FileType.image,withData:true);
+      if(picked==null||!mounted||!identical(project,p)||!p.layers.contains(layer)||layer.locked)return;
+      final f=picked.files.single,bytes=f.bytes??await File(f.path!).readAsBytes();
+      if(bytes.length>20*1024*1024){notice('Texture limit is 20 MB');return;}
+      final codec=await ui.instantiateImageCodec(bytes);
+      ui.Image image;
+      try{image=(await codec.getNextFrame()).image;}finally{codec.dispose();}
+      final encoded=await compute(base64Encode,bytes);
+      if(!mounted||!identical(project,p)||!p.layers.contains(layer)){image.dispose();return;}
+      final id=uid();images[id]=image;p.assets[id]=encoded;
+      change(()=>layer.extra['texture']=id);
+    }catch(e){notice('Texture import failed: $e');}
+  }
+  Future<void> cutoutDialog(Layer layer)async{
+    if(layer.locked||busy)return;
+    final project=p,source=p.assets[layer.asset];
+    if(source==null){notice('Image not available');return;}
+    var color=0xffffffff;double tolerance=40,feather=18;bool borderOnly=true,auto=true;
+    final ok=await settledDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:const Text('Background color removal'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      const Text('Remove a solid or near-solid background. Auto samples the image corners. This is not AI segmentation.'),
+      SwitchListTile(title:const Text('Auto sample corners'),value:auto,onChanged:(v)=>local(()=>auto=v)),
+      if(!auto)colorButton('Key color',color,(v)=>local(()=>color=v)),
+      Text('Tolerance: ${tolerance.round()}'),Slider(min:0,max:180,value:tolerance,onChanged:(v)=>local(()=>tolerance=v)),
+      Text('Feather: ${feather.round()}'),Slider(min:0,max:100,value:feather,onChanged:(v)=>local(()=>feather=v)),
+      SwitchListTile(title:const Text('Only edge-connected areas'),value:borderOnly,onChanged:(v)=>local(()=>borderOnly=v)),
+    ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Apply'))])));
+    if(ok!=true||!mounted||!identical(project,p)||!p.layers.contains(layer))return;
+    setState(()=>busy=true);
+    ui.Image? processed;
+    try{
+      final bytes=await compute(removeBackgroundColor,CutoutRequest(source,color,tolerance,feather,borderOnly,auto));
+      final codec=await ui.instantiateImageCodec(bytes);
+      try{processed=(await codec.getNextFrame()).image;}finally{codec.dispose();}
+      final encoded=await compute(base64Encode,bytes);
+      if(!mounted||!identical(project,p)||!p.layers.contains(layer))return;
+      final id=uid();images[id]=processed!;processed=null;p.assets[id]=encoded;
+      change((){layer.extra.putIfAbsent('originalAsset',()=>layer.asset);layer.asset=id;});
+      notice('Background removed. Original retained.');
+    }catch(e){notice('Cutout failed: $e');}finally{processed?.dispose();if(mounted)setState(()=>busy=false);}
+  }
   Future<void> recoverAutosave()async{
     try{final f=await storage(),backup=File('${f.path}.recovery');if(!await backup.exists()){notice('No recovery snapshot');return;}final next=Project.decode(await backup.readAsString());await replaceProject(next);if(!mounted)return;notice('Recovered previous autosave');}catch(e){notice('Recovery failed: $e');}
   }
@@ -750,6 +819,18 @@ class _EditorScreenState extends State<EditorScreen>{
     try{final next=decodeBundle(await file.readAsBytes());await replaceProject(next);if(!mounted)return;scheduleSave();notice('Project version opened');}catch(e){notice('Open failed: $e');}
   }
   List<int> get brandColors=>p.extra['palette'] is List?(p.extra['palette'] as List).whereType<int>().take(40).toList():[0xffb9f56a,0xff101215,0xffffffff];
+  Future<void> applyStarter(StarterDesign template)async{
+    final accepted=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text('Use ${template.name}?'),content:const Text('This creates a new editable project. Save the current project first if you want to keep it.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Create'))]));
+    if(accepted!=true||!mounted)return;
+    final next=Project()..name=template.name..width=template.width..height=template.height..bg=template.bg;
+    final w=template.width.toDouble(),h=template.height.toDouble();
+    final graphic=Layer(uid(),'shape','Accent shape',w*.77,h*.34)..w=w*.56..h=w*.56..shape=template.shape..fill=template.accent..opacity=.24..rotation=15;
+    final heading=Layer(uid(),'text','Headline',w*.50,h*.45)..text=template.headline..w=w*.84..size=w*.102..weight=8..fill=0xfff7f8f8..leading=.98;
+    final subtitle=Layer(uid(),'text','Subtitle',w*.50,h*.71)..text=template.subtitle..w=w*.85..size=w*.027..weight=5..fill=template.accent..spacing=2;
+    final line=Layer(uid(),'shape','Accent line',w*.50,h*.63)..shape='Rectangle'..w=w*.25..h=8..radius=4..fill=template.accent;
+    next.layers=[graphic,heading,line,subtitle];await replaceProject(next);
+    if(!mounted)return;setState((){selected.add(heading.id);panel='Text';inspectorVisible=true;});scheduleSave();
+  }
   Widget projectsPanel()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     card('My projects',[row([button('New',Icons.note_add_outlined,newProject),button('Import',Icons.folder_open,importProject),button('Save version',Icons.save_outlined,checkpoint),button('Share .tlp',Icons.ios_share,saveProject)]),
       TextField(onChanged:(v)=>setState(()=>projectQuery=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search saved versions')),
@@ -761,6 +842,7 @@ class _EditorScreenState extends State<EditorScreen>{
         return Column(children:[for(final f in files)ListTile(dense:true,leading:const Icon(Icons.description_outlined),title:Text(f.uri.pathSegments.last,overflow:TextOverflow.ellipsis),subtitle:Text(f.lastModifiedSync().toLocal().toString().split('.').first),onTap:()=>openVersion(f))]);
       })]),
     card('Brand palette',[row([for(final c in brandColors)InkWell(onTap:()=>update((l)=>l.fill=c),onLongPress:()=>change((){final values=brandColors..remove(c);p.extra['palette']=values;}),child:Container(width:36,height:36,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle))),button('Add color',Icons.add,()=>colorDialog('Brand color',0xffffffff,(v)=>change((){final colors=brandColors;if(colors.length<40&&!colors.contains(v))colors.add(v);p.extra['palette']=colors;})))]),const Text('Tap to apply; long press to remove.')]),
+    card('Starter designs',[const Text('Editable compositions, not flattened images.'),for(final template in starterDesigns)ListTile(tileColor:const Color(0xff23282d),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),leading:Container(width:46,height:46,decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(template.bg),Color(template.accent)]),borderRadius:BorderRadius.circular(8)),child:const Icon(Icons.auto_awesome,size:20)),title:Text(template.name),subtitle:Text('${template.width} × ${template.height}'),onTap:()=>applyStarter(template))]),
     card('Templates',[row([for(final s in [('Thumbnail',1920,1080),('Instagram',1080,1350),('Story',1080,1920),('A4',2480,3508),('X header',1500,500),('LinkedIn',1584,396)])button(s.$1,Icons.crop_free,()=>resize(s.$2,s.$3))])])
   ]);
   Widget properties(){
@@ -805,6 +887,7 @@ class _EditorScreenState extends State<EditorScreen>{
         IconButton(tooltip:'Hide inspector',onPressed:()=>setState(()=>inspectorVisible=false),icon:const Icon(Icons.unfold_less)),
       ])),
       const Divider(height:1),
+      if(l!=null&&panel!='Layers')SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:8),children:[for(final entry in [('Move',Icons.open_with),('Style',Icons.palette_outlined),('FX',Icons.tune),('Layers',Icons.layers_outlined)])Padding(padding:const EdgeInsets.only(right:5),child:TextButton.icon(onPressed:()=>showPanel(entry.$1),icon:Icon(entry.$2,size:16),label:Text(entry.$1),style:TextButton.styleFrom(foregroundColor:panel==entry.$1?accent:Colors.white70))),])),
       Expanded(child:ClipRect(child:SingleChildScrollView(
         key:PageStorageKey('inspector-$panel'),
         padding:const EdgeInsets.fromLTRB(12,10,12,20),

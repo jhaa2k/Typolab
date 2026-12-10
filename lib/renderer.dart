@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'model.dart';
 import 'stickers.dart';
+import 'creative_tools.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
@@ -34,7 +35,7 @@ class StudioRenderer {
     if(l.type=='text'||l.type=='sticker'){
       final t=textPainter(l,l.text);
       final b=Rect.fromCenter(center:Offset.zero,width:t.width+8,height:t.height+8);t.dispose();
-      final tBounds=l.curve.abs()>1?b.inflate(l.size+l.curve.abs()*1.2):b;
+      final tBounds=l.option('curveMode','Arc')=='Circle'?Rect.fromCenter(center:Offset.zero,width:math.max(l.size*2,b.width/math.pi+l.size*2),height:math.max(l.size*2,b.width/math.pi+l.size*2)):l.curve.abs()>1?b.inflate(l.size+l.curve.abs()*1.2):b;
       return l.flag('badge')?Rect.fromLTRB(tBounds.left-l.number('padL',20,0,400),tBounds.top-l.number('padT',12,0,400),tBounds.right+l.number('padR',20,0,400),tBounds.bottom+l.number('padB',12,0,400)):tBounds;
     }
     return Rect.fromCenter(center:Offset.zero,width:l.w,height:l.h);
@@ -57,6 +58,15 @@ class StudioRenderer {
     final p=Path();
     switch(l.shape){
       case 'Circle':p.addOval(r);break;
+      case 'Ring':p.fillType=PathFillType.evenOdd;p.addOval(r);final k=l.number('ringInner',.65,.05,.95);p.addOval(Rect.fromCenter(center:r.center,width:r.width*k,height:r.height*k));break;
+      case 'Cross':p.addPolygon([Offset(r.left+r.width*.35,r.top),Offset(r.left+r.width*.65,r.top),Offset(r.left+r.width*.65,r.top+r.height*.35),Offset(r.right,r.top+r.height*.35),Offset(r.right,r.top+r.height*.65),Offset(r.left+r.width*.65,r.top+r.height*.65),Offset(r.left+r.width*.65,r.bottom),Offset(r.left+r.width*.35,r.bottom),Offset(r.left+r.width*.35,r.top+r.height*.65),Offset(r.left,r.top+r.height*.65),Offset(r.left,r.top+r.height*.35),Offset(r.left+r.width*.35,r.top+r.height*.35)],true);break;
+      case 'Crescent':return Path.combine(PathOperation.difference,Path()..addOval(r),Path()..addOval(r.shift(Offset(r.width*.30,-r.height*.12))));
+      case 'Shield':p.addPolygon([r.topLeft,r.topRight,Offset(r.right,r.top+r.height*.62),Offset(r.center.dx,r.bottom),Offset(r.left,r.top+r.height*.62)],true);break;
+      case 'Chevron':p.addPolygon([r.topLeft,Offset(r.left+r.width*.45,r.top),Offset(r.right,r.center.dy),Offset(r.left+r.width*.45,r.bottom),r.bottomLeft,Offset(r.left+r.width*.55,r.center.dy)],true);break;
+      case 'Trapezoid':p.addPolygon([Offset(r.left+r.width*.2,r.top),Offset(r.right-r.width*.2,r.top),r.bottomRight,r.bottomLeft],true);break;
+      case 'Burst':
+      case 'Star burst':
+        final count=l.number('points',12,3,24).round()*2;for(var i=0;i<count;i++){final a=i*2*math.pi/count-math.pi/2,k=i.isOdd?l.number('innerRadius',.72,.05,.95):1.0;final v=Offset(r.center.dx+math.cos(a)*r.width*k/2,r.center.dy+math.sin(a)*r.height*k/2);if(i==0){p.moveTo(v.dx,v.dy);}else{p.lineTo(v.dx,v.dy);}}p.close();break;
       case 'Pill':p.addRRect(RRect.fromRectAndRadius(r,Radius.circular(math.min(r.width,r.height)/2)));break;
       case 'Arrow':p.addPolygon([Offset(r.left,r.top+r.height*.35),Offset(r.center.dx,r.top+r.height*.35),Offset(r.center.dx,r.top),Offset(r.right,r.center.dy),Offset(r.center.dx,r.bottom),Offset(r.center.dx,r.bottom-r.height*.35),Offset(r.left,r.bottom-r.height*.35)],true);break;
       case 'Blob':p.moveTo(r.left,r.center.dy);p.cubicTo(r.left,r.top,r.right,r.top-r.height*.2,r.right,r.center.dy);p.cubicTo(r.right,r.bottom,r.left,r.bottom+r.height*.2,r.left,r.center.dy);p.close();break;
@@ -105,17 +115,19 @@ class StudioRenderer {
         c.drawPath(shift == Offset.zero ? silhouette : silhouette.shift(shift), p);
         return;
       }
-      if(l.curve.abs()<1||l.text.contains('\n')){
+      if((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){
         final t=textPainter(l,l.text,foreground:p);t.paint(c,Offset(-t.width/2,-t.height/2)+shift);t.dispose();return;
       }
       final glyphs=l.text.characters.map((s)=>textPainter(l,s,foreground:p)).toList();
       final total=glyphs.fold<double>(0,(v,t)=>v+t.width);
-      final sweep=rad(l.curve),radius=math.max(1.0,total/sweep.abs());
+      final circle=l.option('curveMode','Arc')=='Circle';final sweep=circle?2*math.pi:rad(l.curve),radius=math.max(l.size*.6,total/sweep.abs());
       double pos=-total/2;
       for(final t in glyphs){
         final a=(pos+t.width/2)/radius*(sweep<0?-1:1);
         c.save();
-        if(l.option('curveMode','Arc')=='Wave'){final x=pos+t.width/2;final z=x/math.max(1.0,total)*2*math.pi;c.translate(x+shift.dx,math.sin(z)*l.curve/2+shift.dy);c.rotate(math.atan(math.cos(z)*l.curve*math.pi/math.max(1.0,total)));}
+        if(circle){final angle=(pos+t.width/2)/radius+rad(l.number('circleStart',0,-180,180));c.translate(math.sin(angle)*radius+shift.dx,-math.cos(angle)*radius+shift.dy);c.rotate(angle);}
+        else if(l.option('curveMode','Arc')=='Arch'){final x=pos+t.width/2;final q=x/math.max(1.0,total/2);c.translate(x+shift.dx,q*q*l.curve/2+shift.dy);c.rotate(math.atan(q*l.curve/math.max(1.0,total/2)));}
+        else if(l.option('curveMode','Arc')=='Wave'){final x=pos+t.width/2;final z=x/math.max(1.0,total)*2*math.pi;c.translate(x+shift.dx,math.sin(z)*l.curve/2+shift.dy);c.rotate(math.atan(math.cos(z)*l.curve*math.pi/math.max(1.0,total)));}
         else{c.translate(math.sin(a)*radius*(sweep<0?-1:1)+shift.dx,(1-math.cos(a))*radius*(sweep<0?-1:1)+shift.dy);c.rotate(a);}
         t.paint(c,Offset(-t.width/2,-t.height/2));c.restore();pos+=t.width;t.dispose();
       }
@@ -142,8 +154,16 @@ class StudioRenderer {
       draw(Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..style=PaintingStyle.stroke..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()],Offset.zero);
     }
     if(l.stroke>0)draw(Paint()..color=Color(l.strokeColor)..style=PaintingStyle.stroke..strokeWidth=l.stroke..strokeJoin=StrokeJoin.round,Offset.zero);
-    draw(fill(l,b),Offset.zero);
+    final texture=images[l.option('texture','')];
+    if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else{draw(fill(l,b),Offset.zero);}
     if (sticker != null) drawStickerDetails(c, sticker, box);
+  }
+  void textureFill(Canvas c,Layer l,Rect b,ui.Image image){
+    c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);
+    c.save();c.translate(b.center.dx+l.number('textureX',0,-1,1)*b.width,b.center.dy+l.number('textureY',0,-1,1)*b.height);
+    c.rotate(rad(l.number('textureRotate',0,-180,180)));final scale=l.number('textureScale',1,.1,5);c.scale(scale);c.translate(-b.center.dx,-b.center.dy);
+    paintImage(canvas:c,rect:b,image:image,fit:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);
+    c.restore();c.restore();
   }
   List<double> multiply(List<double>a,List<double>b){
     final out=List<double>.filled(20,0);
@@ -152,7 +172,8 @@ class StudioRenderer {
     }}return out;
   }
   ColorFilter? filter(Layer l){
-    if(l.brightness==100&&l.contrast==100&&l.saturation==100&&l.hue==0&&l.number('exposure',0)==0&&l.number('warmth',0)==0&&l.number('tint',0)==0&&l.number('vibrance',0)==0)return null;
+    final preset=photoMatrix(l.option('photoPreset','Original'),l.number('photoIntensity',1,0,1));
+    if(l.brightness==100&&l.contrast==100&&l.saturation==100&&l.hue==0&&l.number('exposure',0)==0&&l.number('warmth',0)==0&&l.number('tint',0)==0&&l.number('vibrance',0)==0)return preset==null?null:ColorFilter.matrix(preset);
     final b=l.brightness/100*math.pow(2,l.number('exposure',0,-2,2)).toDouble(),k=l.contrast/100,s=(l.saturation/100+l.number('vibrance',0,-100,100)/200).clamp(0,3).toDouble(),t=128*(1-k);
     final q=(1-s);final a=rad(l.hue),co=math.cos(a),si=math.sin(a);
     final hue=[.213+.787*co-.213*si,.715-.715*co-.715*si,.072-.072*co+.928*si,0.0,0.0,
@@ -161,7 +182,7 @@ class StudioRenderer {
     final sat=[.213*q+s,.715*q,.072*q,0.0,0.0,.213*q,.715*q+s,.072*q,0.0,0.0,.213*q,.715*q,.072*q+s,0.0,0.0,0.0,0.0,0.0,1.0,0.0];
     final warmth=l.number('warmth',0,-100,100)*.7,tint=l.number('tint',0,-100,100)*.5;
     final bc=[b*k,0.0,0.0,0.0,t+warmth,0.0,b*k,0.0,0.0,t-tint,0.0,0.0,b*k,0.0,t-warmth,0.0,0.0,0.0,1.0,0.0];
-    return ColorFilter.matrix(multiply(bc,multiply(sat,hue)));
+    final adjusted=multiply(bc,multiply(sat,hue));return ColorFilter.matrix(preset==null?adjusted:multiply(adjusted,preset));
   }
   void layer(Canvas c,Layer l,{bool glassPass=false}){
     if(!l.visible||l.opacity<=0)return;
@@ -190,7 +211,7 @@ class StudioRenderer {
       if(l.type=='image'&&images[l.asset]!=null){
         c.save();c.clipPath(path);
         c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);c.restore();
-      }else{c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
+      }else if(images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else{c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
       for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}
       if(l.stroke>0)c.drawPath(path,Paint()..color=Color(l.strokeColor)..strokeWidth=l.stroke..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.round);
     }
@@ -214,7 +235,7 @@ class StudioRenderer {
     grading.extra['warmth']=project.number('warmth',0,-100,100);
     final globalFilter=filter(grading);
     // Isolate artwork from the checkerboard, and apply post effects before the guides.
-    final isolate=globalFilter!=null||((transparent??project.transparent)&&(checker||project.number('vignette',0)>0||project.number('grain',0)>0||project.number('scanlines',0)>0));
+    final isolate=globalFilter!=null||((transparent??project.transparent)&&(checker||project.number('vignette',0)>0||project.number('grain',0)>0||project.number('scanlines',0)>0||project.number('halftone',0)>0||project.number('lightLeak',0)>0));
     if(isolate)c.saveLayer(r,Paint()..colorFilter=globalFilter);
     if(!(transparent??project.transparent))background(c,r);
     for(var i=0;i<project.layers.length;i++){
@@ -246,6 +267,17 @@ class StudioRenderer {
     }
     final scan=project.number('scanlines',0,0,1);
     if(scan>0){final p=Paint()..color=Colors.black.withOpacity(scan)..blendMode=BlendMode.srcATop;for(double y=0;y<r.height;y+=project.number('scanSpacing',10,2,100))c.drawRect(Rect.fromLTWH(0,y,r.width,1),p);}
+    final halftone=project.number('halftone',0,0,1);
+    if(halftone>0){
+      final spacing=math.max(project.number('dotSpacing',24,6,100),math.sqrt(r.width*r.height/(preview?3000:30000)));
+      final dot=Paint()..color=Color(project.color('dotColor',0xff000000)).withOpacity(halftone);
+      c.saveLayer(r,Paint()..blendMode=BlendMode.srcATop);
+      final radius=spacing*project.number('dotSize',.35,.05,.95)/2;
+      for(double y=spacing/2;y<r.height;y+=spacing){for(double x=spacing/2;x<r.width;x+=spacing){c.drawCircle(Offset(x,y),radius,dot);}}
+      c.restore();
+    }
+    final leak=project.number('lightLeak',0,0,1);
+    if(leak>0){c.drawRect(r,Paint()..blendMode=BlendMode.srcATop..shader=ui.Gradient.radial(Offset(r.width*project.number('leakX',.8,0,1),r.height*project.number('leakY',.2,0,1)),math.max(r.width,r.height)*project.number('leakRadius',.7,.1,2),[Color(project.color('leakColor',0xffff8b45)).withOpacity(leak),Colors.transparent]));}
     if(isolate)c.restore();
     if(grid){final p=Paint()..color=accent.withOpacity(.25)..strokeWidth=1.5;
       for(double x=0;x<size.width;x+=size.width/project.number('gridCols',8,1,50)){c.drawLine(Offset(x,0),Offset(x,size.height),p);}
@@ -273,6 +305,6 @@ class ArtPainter extends CustomPainter{
   ArtPainter(this.renderer,this.selected,this.grid,this.zoom,{this.revision}) : super(repaint:revision);
   final StudioRenderer renderer;final Set<String> selected;final bool grid;final double zoom;
   final ValueNotifier<int>? revision;
-  @override void paint(Canvas canvas,Size size){canvas.scale(zoom);StudioRenderer(renderer.project,renderer.images,preview:true,previewZoom:zoom).paint(canvas,selected:selected,grid:grid,checker:true);}
+  @override void paint(Canvas canvas,Size size){canvas.scale(zoom);StudioRenderer(renderer.project,renderer.images,preview:renderer.project.extra['previewQuality']!='High',previewZoom:renderer.project.extra['previewQuality']=='Fast'?zoom*.55:zoom).paint(canvas,selected:selected,grid:grid,checker:true);}
   @override bool shouldRepaint(covariant ArtPainter oldDelegate)=>!identical(renderer.project,oldDelegate.renderer.project)||!identical(renderer.images,oldDelegate.renderer.images)||zoom!=oldDelegate.zoom||grid!=oldDelegate.grid||!setEquals(selected,oldDelegate.selected)||!identical(revision,oldDelegate.revision);
 }

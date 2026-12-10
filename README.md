@@ -54,3 +54,6 @@ CI reads every ZIP entry and checks CRCs, confirms the native ABI, and verifies 
 - Canvas-only repaint during layer drag, cached snap targets, cheaper preview compositing and extrusion sampling. Full-resolution export still uses the full-quality renderer.
 - Serialized autosave and off-main-isolate encoding, safe project image cache swap and disposal.
 - CI runs debug widget regression tests, then distributes optimized release-mode APKs with integrity and signature checks. The exact intermittent device crash still requires device verification and the first exception from logcat if it recurs.
+
+## 1.3 Creative tools
+Editable starter compositions, eight text styles, image texture fills, Arch/Circle text modes, new vector primitives, group-selection transforms, exact numeric entry, eight photo matrix presets, offline edge-connected color cutout (not semantic AI), halftone and light leaks, preview quality and an in-app quick guide. Full-quality exports retain original image bytes. Cutout is raster-derived and retains the original asset for undo/restore. This version does not implement AI semantic segmentation, SVG or full 3D mesh editing.
