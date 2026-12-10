@@ -76,4 +76,27 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('all inspector tabs open at 320 dp and 160 percent text', (tester) async {
+    await openEditor(tester, const Size(320,600), scale: 1.6);
+    const names=['Text','Objects','Move','Style','FX','Canvas','Finish','Projects','Setup','Layers'];
+    Future<void> settleSheet() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds:400));
+    }
+    for(final name in names){
+      await tester.tap(find.byKey(const ValueKey('inspector-section')));
+      await settleSheet();
+      final sheet=find.byType(BottomSheet);
+      final choices=find.descendant(of:sheet,matching:find.text(name));
+      for(var step=0;step<8 && choices.hitTestable().evaluate().isEmpty;step++){
+        await tester.drag(find.descendant(of:sheet,matching:find.byType(ListView)), const Offset(0,-170));
+        await settleSheet();
+      }
+      await tester.tap(choices.hitTestable().first);
+      await settleSheet();
+      expect(tester.takeException(),isNull,reason:'inspector $name');
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
 }

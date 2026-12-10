@@ -394,8 +394,8 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   List<Layer> get filteredLayers=>p.layers.reversed.where((l)=>(layerFilter=='All'||(layerFilter=='Locked'?l.locked:l.type==layerFilter.toLowerCase()))&&l.name.toLowerCase().contains(layerQuery.toLowerCase())).toList();
   Widget layerPanel()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Row(children:[
-      Expanded(child:title('Layer stack · ${p.layers.length}')),
+    Wrap(spacing:12,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
+      title('Layer stack · ${p.layers.length}'),
       FilterChip(label:const Text('Multi-select'),selected:multi,onSelected:(v)=>setState(()=>multi=v)),
     ]),
     const SizedBox(height:6),
