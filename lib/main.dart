@@ -819,7 +819,7 @@ class _EditorScreenState extends State<EditorScreen>{
           return Row(children:[Expanded(child:art),const VerticalDivider(width:1),SizedBox(width:width,child:properties())]);
         }
         if(b.maxHeight<340&&MediaQuery.viewInsetsOf(ctx).bottom>0)return properties();
-        final fraction=(b.maxHeight<560?.42:.51);
+        final fraction = b.maxHeight < 560 ? .42 : .51;
         return Column(children:[
           SizedBox(height:b.maxHeight*fraction,child:art),
           const Divider(height:1),Expanded(child:properties()),
