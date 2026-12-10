@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:archive/archive.dart';
 import 'package:qr/qr.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
@@ -271,15 +272,15 @@ class _EditorScreenState extends State<EditorScreen>{
       return SafeArea(child:Padding(padding:const EdgeInsets.all(20),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('Export artwork',style:Theme.of(ctx).textTheme.headlineSmall),
         const SizedBox(height:12),
-        Wrap(spacing:8,children:['PNG','JPG','WEBP','PDF'].map((f)=>ChoiceChip(label:Text(f),selected:f==format,onSelected:(_)=>setLocal(()=>format=f))).toList()),
+        row(['PNG','JPG','WEBP','PDF'].map((f)=>ChoiceChip(label:Text(f),selected:f==format,onSelected:(_)=>setLocal(()=>format=f))).toList()),
         const SizedBox(height:12),const Text('Output scale'),
-        Wrap(spacing:8,children:[1.0,2.0,3.0,4.0].map((s)=>ChoiceChip(label:Text('${s.toInt()}×'),selected:s==scale,onSelected:(_)=>setLocal(()=>scale=s))).toList()),
+        row([1.0,2.0,3.0,4.0].map((s)=>ChoiceChip(label:Text('${s.toInt()}×'),selected:s==scale,onSelected:(_)=>setLocal(()=>scale=s))).toList()),
         SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Custom output dimensions'),value:custom,onChanged:(v)=>setLocal(()=>custom=v)),
         if(custom)Row(children:[Expanded(child:TextFormField(initialValue:customW.toString(),keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Width'),onChanged:(v)=>setLocal(()=>customW=int.tryParse(v)??0))),const SizedBox(width:8),Expanded(child:TextFormField(initialValue:customH.toString(),keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Height'),onChanged:(v)=>setLocal(()=>customH=int.tryParse(v)??0)))]),
         Text('$w × $h pixels',style:const TextStyle(color:accent)),
         if(format=='JPG'||format=='WEBP')... [Text('Quality: ${quality.round()}%'),Slider(value:quality,min:10,max:100,onChanged:(v)=>setLocal(()=>quality=v))],
         if(format!='JPG')SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Transparent background'),value:transparent,onChanged:(v)=>setLocal(()=>transparent=v)),
-        if(format=='PDF')... [const Text('PDF print resolution'),Wrap(spacing:8,children:[72.0,150.0,300.0,600.0].map((v)=>ChoiceChip(label:Text('${v.toInt()} DPI'),selected:dpi==v,onSelected:(_)=>setLocal(()=>dpi=v))).toList()),Text('${(w/dpi).toStringAsFixed(2)} × ${(h/dpi).toStringAsFixed(2)} inches')],
+        if(format=='PDF')... [const Text('PDF print resolution'),row([72.0,150.0,300.0,600.0].map((v)=>ChoiceChip(label:Text('${v.toInt()} DPI'),selected:dpi==v,onSelected:(_)=>setLocal(()=>dpi=v))).toList()),Text('${(w/dpi).toStringAsFixed(2)} × ${(h/dpi).toStringAsFixed(2)} inches')],
         if(!safe)const Text('Reduce output size: mobile safety limit is 20 MP / 8192 px per edge.',style:TextStyle(color:Colors.orange)),
         const SizedBox(height:16),
         FilledButton.icon(onPressed:!safe?null:()=>Navigator.pop(ctx,(format,w,h,quality.round(),transparent,dpi)),icon:const Icon(Icons.ios_share),label:const Text('Export & share'))
@@ -381,13 +382,20 @@ class _EditorScreenState extends State<EditorScreen>{
       ])),
     ]));
   });
-  Widget button(String label,IconData icon,VoidCallback? action)=>OutlinedButton(
-    onPressed:action,
-    style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:12,vertical:10)),
-    child:Row(mainAxisSize:MainAxisSize.min,children:[
-      Icon(icon,size:17),const SizedBox(width:8),
-      Flexible(child:Text(label,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13))),
-    ]),
+  Widget button(String label,IconData icon,VoidCallback? action)=>Tooltip(
+    message:label,child:OutlinedButton(
+      onPressed:action,
+      style:OutlinedButton.styleFrom(
+        minimumSize:const Size(48,44),
+        padding:const EdgeInsets.symmetric(horizontal:10,vertical:7),
+        visualDensity:VisualDensity.compact,
+        tapTargetSize:MaterialTapTargetSize.padded,
+      ),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[
+        Icon(icon,size:16),const SizedBox(width:7),
+        Flexible(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:220),child:Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13)))),
+      ]),
+    ),
   );
   Widget title(String s)=>Padding(padding:const EdgeInsets.only(top:12,bottom:8),child:Text(s.toUpperCase(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.4,color:Colors.white70)));
   Widget card(String name,List<Widget> children){
@@ -396,29 +404,29 @@ class _EditorScreenState extends State<EditorScreen>{
     final section = panel;
     final colors=Theme.of(context).colorScheme;
     return Card(
-      margin:const EdgeInsets.only(bottom:10), clipBehavior:Clip.antiAlias,
+      key:ValueKey('$section-$name'),margin:const EdgeInsets.only(bottom:6), clipBehavior:Clip.hardEdge,
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:BorderSide(color:colors.outlineVariant)),
       color:colors.surfaceContainer, elevation:0,
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Semantics(expanded:expanded,child:ListTile(
-          minTileHeight:50, onTap:()=>setState(()=>openSections[section]=expanded?null:name),
-          title:Text(name,style:const TextStyle(fontSize:14,fontWeight:FontWeight.w600)),
+          minTileHeight:46,dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10), onTap:()=>setState(()=>openSections[section]=expanded?null:name),
+          title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w600)),
           trailing:Icon(expanded?Icons.keyboard_arrow_up:Icons.keyboard_arrow_down,color:colors.onSurfaceVariant),
         )),
         if(expanded)...[
           Divider(height:1,color:colors.outlineVariant),
-          Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,
-            children:[for(final child in children)Padding(padding:const EdgeInsets.only(bottom:5),child:child)])),
+          Padding(padding:const EdgeInsets.fromLTRB(8,6,8,8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,
+            children:[for(final child in children)Padding(padding:const EdgeInsets.only(bottom:3),child:child)])),
         ],
       ]),
     );
   }
-  Widget row(List<Widget> children)=>Wrap(spacing:8,runSpacing:8,children:children);
-  Widget toggle(String name,bool value,ValueChanged<bool> cb)=>SwitchListTile(contentPadding:EdgeInsets.zero,title:Text(name,style:const TextStyle(fontSize:13)),value:value,onChanged:cb);
+  Widget row(List<Widget> children)=>PropertyStrip(children:children);
+  Widget toggle(String name,bool value,ValueChanged<bool> cb)=>SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13)),value:value,onChanged:cb);
   Widget range(String name,double value,double min,double max,void Function(Layer,double) setter,{double? reset}){
     final l=active!;
     return Column(children:[
-      Row(children:[Expanded(child:Text(name,style:const TextStyle(fontSize:12))),InkWell(onTap:l.locked?null:()async{final v=await preciseValue(name,value,min,max);if(v!=null&&mounted&&p.layers.contains(l)&&!l.locked)change(()=>setter(l,v));},borderRadius:BorderRadius.circular(6),child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:BoxDecoration(color:const Color(0xff272e32),borderRadius:BorderRadius.circular(6)),child:Text(value.toStringAsFixed(max<=5?2:0),style:const TextStyle(color:accent,fontSize:12)))),if(reset!=null)IconButton(visualDensity:VisualDensity.compact,tooltip:'Reset $name',onPressed:l.locked?null:()=>update((e)=>setter(e,reset)),icon:const Icon(Icons.restart_alt,size:16))]),
+      Row(children:[Expanded(child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12))),InkWell(onTap:l.locked?null:()async{final v=await preciseValue(name,value,min,max);if(v!=null&&mounted&&p.layers.contains(l)&&!l.locked)change(()=>setter(l,v));},borderRadius:BorderRadius.circular(6),child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:BoxDecoration(color:const Color(0xff272e32),borderRadius:BorderRadius.circular(6)),child:Text(value.toStringAsFixed(max<=5?2:0),style:const TextStyle(color:accent,fontSize:12)))),if(reset!=null)IconButton(visualDensity:VisualDensity.compact,tooltip:'Reset $name',onPressed:l.locked?null:()=>update((e)=>setter(e,reset)),icon:const Icon(Icons.restart_alt,size:16))]),
       Slider(value:value.clamp(min,max).toDouble(),min:min,max:max,
         onChangeStart:l.locked?null:(_)=>sliderBefore=p.snapshot(),
         onChanged:l.locked?null:(v){setState(()=>setter(l,v));redraw();},
@@ -443,11 +451,11 @@ class _EditorScreenState extends State<EditorScreen>{
         Text(pair.$1),Slider(min:0,max:255,value:[value.red,value.green,value.blue,value.alpha][pair.$2].toDouble(),onChanged:(v){local((){
           final a=[value.red,value.green,value.blue,value.alpha];a[pair.$2]=v.round();value=Color.fromARGB(a[3],a[0],a[1],a[2]);text.text=value.value.toRadixString(16).padLeft(8,'0').toUpperCase();
         });})],
-      Wrap(spacing:8,runSpacing:8,children:[0xffffffff,0xff000000,0xffb9f56a,0xffff5252,0xff7c4dff,0xff2196f3,0xffffd740,0xffff80ab,0x00000000].map((c)=>InkWell(onTap:()=>local((){value=Color(c);text.text=c.toRadixString(16).padLeft(8,'0');}),child:Container(width:30,height:30,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle)))).toList())
+      row([0xffffffff,0xff000000,0xffb9f56a,0xffff5252,0xff7c4dff,0xff2196f3,0xffffd740,0xffff80ab,0x00000000].map((c)=>InkWell(onTap:()=>local((){value=Color(c);text.text=c.toRadixString(16).padLeft(8,'0');}),child:Container(width:30,height:30,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle)))).toList())
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,value.value),child:const Text('Apply'))])));
     text.dispose();if(result!=null&&mounted)apply(result);
   }
-  Widget colorButton(String name,int value,ValueChanged<int> apply)=>ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name),trailing:Container(width:30,height:30,decoration:BoxDecoration(color:Color(value),border:Border.all(color:Colors.white38),borderRadius:BorderRadius.circular(8))),onTap:()=>colorDialog(name,value,apply));
+  Widget colorButton(String name,int value,ValueChanged<int> apply)=>ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis),trailing:Container(width:30,height:30,decoration:BoxDecoration(color:Color(value),border:Border.all(color:Colors.white38),borderRadius:BorderRadius.circular(8))),onTap:()=>colorDialog(name,value,apply));
   Future<void> editText(Layer l)async{
     final c=TextEditingController(text:l.text);
     final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Edit text'),content:TextField(controller:c,autofocus:true,maxLines:5,maxLength:1000,decoration:const InputDecoration(hintText:'Type here')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text),child:const Text('Apply'))]));
@@ -460,7 +468,7 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   List<Layer> get filteredLayers=>p.layers.reversed.where((l)=>(layerFilter=='All'||(layerFilter=='Locked'?l.locked:l.type==layerFilter.toLowerCase()))&&l.name.toLowerCase().contains(layerQuery.toLowerCase())).toList();
   Widget layerPanel()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Wrap(spacing:12,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
+    row([
       title('Layer stack · ${p.layers.length}'),
       FilterChip(label:const Text('Multi-select'),selected:multi,onSelected:(v)=>setState(()=>multi=v)),
     ]),
@@ -587,14 +595,14 @@ class _EditorScreenState extends State<EditorScreen>{
       for(final category in studioStickers.map((s)=>s.category).toSet())...[
         title(category),
         row([for(final sticker in studioStickers.where((s)=>s.category==category))SizedBox(
-          width:88,
+          width:96,
           child:OutlinedButton(
             onPressed:()=>add('sticker',shape:sticker.id,text:sticker.label),
             style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:5,vertical:10)),
             child:Column(mainAxisSize:MainAxisSize.min,children:[
               CustomPaint(painter:StudioStickerPainter(sticker),size:const Size.square(40)),
               const SizedBox(height:6),
-              Text(sticker.label,textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis),
+              Text(sticker.label,textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis),
             ]),
           ),
         )]),
@@ -639,7 +647,7 @@ class _EditorScreenState extends State<EditorScreen>{
       style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:12,vertical:9)),
       child:Row(children:[
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(label,style:Theme.of(context).textTheme.labelSmall),
+          Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall),
           Text(display(current),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodyMedium),
         ])),
         const SizedBox(width:8),const Icon(Icons.keyboard_arrow_down,size:20),
@@ -648,7 +656,7 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Widget extraRange(Layer l,String label,String key,double fallback,double min,double max)=>range(label,l.number(key,fallback,min,max),min,max,(e,v)=>e.extra[key]=v,reset:fallback);
   Widget projectRange(String label,String key,double fallback,double min,double max,{bool integer=false})=>Column(children:[
-    Row(children:[Expanded(child:Text(label)),Text(p.number(key,fallback,min,max).toStringAsFixed(integer||max>5?0:2),style:const TextStyle(color:accent)),IconButton(tooltip:'Reset',onPressed:()=>change(()=>p.extra.remove(key)),icon:const Icon(Icons.restart_alt,size:16))]),
+    Row(children:[Expanded(child:Text(label,maxLines:2,overflow:TextOverflow.ellipsis)),Text(p.number(key,fallback,min,max).toStringAsFixed(integer||max>5?0:2),style:const TextStyle(color:accent)),IconButton(tooltip:'Reset',onPressed:()=>change(()=>p.extra.remove(key)),icon:const Icon(Icons.restart_alt,size:16))]),
     Slider(value:p.number(key,fallback,min,max),min:min,max:max,divisions:integer?(max-min).round():null,onChangeStart:(_)=>sliderBefore=p.snapshot(),onChanged:(v){setState(()=>p.extra[key]=integer?v.round():v);redraw();},onChangeEnd:(_){if(sliderBefore!=null){history.record(sliderBefore!,p.snapshot());sliderBefore=null;}scheduleSave();setState((){});})
   ]);
   Future<void> addMenu()async{
@@ -869,8 +877,11 @@ class _EditorScreenState extends State<EditorScreen>{
         ]);}
     }
     final colors=Theme.of(context).colorScheme;
-    return Material(color:colors.surface,child:Column(children:[
-      Padding(padding:const EdgeInsets.fromLTRB(10,4,6,4),child:Row(children:[
+    return Material(color:colors.surface,child:LayoutBuilder(builder:(ctx,limits){
+      final compactHeight=limits.maxHeight<190;
+      if(limits.maxHeight<65)return ClipRect(child:SingleChildScrollView(child:TextButton(key:const ValueKey('inspector-section'),onPressed:choosePanel,child:Text('$panel · Tools',maxLines:1,overflow:TextOverflow.ellipsis))));
+      return ClipRect(child:Column(children:[
+      Padding(padding:const EdgeInsets.fromLTRB(6,0,4,0),child:Row(children:[
         Expanded(child:TextButton(
           key:const ValueKey('inspector-section'),
           onPressed:choosePanel,
@@ -878,7 +889,7 @@ class _EditorScreenState extends State<EditorScreen>{
           child:Row(children:[
             Icon(icons[panels.indexOf(panel)],size:19),const SizedBox(width:8),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('INSPECTOR',style:Theme.of(context).textTheme.labelSmall?.copyWith(letterSpacing:1.3,color:colors.onSurfaceVariant)),
+              if(!compactHeight)Text('INSPECTOR',maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall?.copyWith(letterSpacing:1.3,color:colors.onSurfaceVariant)),
               Text(panel,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleSmall),
             ])),
             const Icon(Icons.keyboard_arrow_down,size:20),
@@ -887,16 +898,26 @@ class _EditorScreenState extends State<EditorScreen>{
         IconButton(tooltip:'Hide inspector',onPressed:()=>setState(()=>inspectorVisible=false),icon:const Icon(Icons.unfold_less)),
       ])),
       const Divider(height:1),
-      if(l!=null&&panel!='Layers')SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:8),children:[for(final entry in [('Move',Icons.open_with),('Style',Icons.palette_outlined),('FX',Icons.tune),('Layers',Icons.layers_outlined)])Padding(padding:const EdgeInsets.only(right:5),child:TextButton.icon(onPressed:()=>showPanel(entry.$1),icon:Icon(entry.$2,size:16),label:Text(entry.$1),style:TextButton.styleFrom(foregroundColor:panel==entry.$1?accent:Colors.white70))),])),
+      if(!compactHeight)Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:PropertyStrip(
+        key:const ValueKey('inspector-quick-tabs'),
+        children:[for(final name in panels)TextButton.icon(
+          onPressed:()=>showPanel(name),icon:Icon(icons[panels.indexOf(name)],size:15),
+          label:Text(name,style:const TextStyle(fontSize:12)),
+          style:TextButton.styleFrom(minimumSize:const Size(44,40),padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
+            backgroundColor:panel==name?accent.withOpacity(.12):Colors.transparent,
+            foregroundColor:panel==name?accent:Colors.white70),
+        )],
+      )),
       Expanded(child:ClipRect(child:SingleChildScrollView(
         key:PageStorageKey('inspector-$panel'),
-        padding:const EdgeInsets.fromLTRB(12,10,12,20),
+        padding:const EdgeInsets.fromLTRB(8,6,8,14),
+        clipBehavior:Clip.hardEdge,
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(l?.locked==true)const Padding(padding:EdgeInsets.only(bottom:10),child:Text('Layer locked · Unlock in Layers',style:TextStyle(color:Colors.orangeAccent))),
           child,
         ]),
       ))),
-    ]));
+    ]));}));
   }
   Future<void> choosePanel()async{
     final next=await settledSheet<String>(
@@ -977,6 +998,39 @@ class _EditorScreenState extends State<EditorScreen>{
     ])));
   }
 }
+/// A clipped, single-line toolbar. Intrinsic control widths are preserved.
+class PropertyStrip extends StatefulWidget{
+  const PropertyStrip({super.key,required this.children});
+  final List<Widget> children;
+  @override State<PropertyStrip> createState()=>_PropertyStripState();
+}
+class _PropertyStripState extends State<PropertyStrip>{
+  final controller=ScrollController();
+  @override void dispose(){controller.dispose();super.dispose();}
+  @override Widget build(BuildContext context){
+    if(widget.children.isEmpty)return const SizedBox.shrink();
+    final behavior=ScrollConfiguration.of(context).copyWith(
+      dragDevices:{PointerDeviceKind.touch,PointerDeviceKind.mouse,PointerDeviceKind.stylus,PointerDeviceKind.trackpad,PointerDeviceKind.invertedStylus},
+      scrollbars:false,
+    );
+    return ClipRect(child:ScrollConfiguration(behavior:behavior,child:Scrollbar(
+      controller:controller,thumbVisibility:false,thickness:3,radius:const Radius.circular(3),
+      scrollbarOrientation:ScrollbarOrientation.bottom,
+      child:SingleChildScrollView(
+        controller:controller,primary:false,scrollDirection:Axis.horizontal,clipBehavior:Clip.hardEdge,
+        physics:const ClampingScrollPhysics(),
+        padding:const EdgeInsets.only(bottom:4),
+        child:Row(mainAxisSize:MainAxisSize.min,children:[
+          for(var i=0;i<widget.children.length;i++)...[
+            if(i>0)const SizedBox(width:6),
+            widget.children[i],
+          ],
+        ]),
+      ),
+    )));
+  }
+}
+
 class DrawingDialog extends StatefulWidget{
   const DrawingDialog({super.key});
   @override State<DrawingDialog> createState()=>_DrawingDialogState();

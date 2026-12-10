@@ -57,3 +57,6 @@ CI reads every ZIP entry and checks CRCs, confirms the native ABI, and verifies 
 
 ## 1.3 Creative tools
 Editable starter compositions, eight text styles, image texture fills, Arch/Circle text modes, new vector primitives, group-selection transforms, exact numeric entry, eight photo matrix presets, offline edge-connected color cutout (not semantic AI), halftone and light leaks, preview quality and an in-app quick guide. Full-quality exports retain original image bytes. Cutout is raster-derived and retains the original asset for undo/restore. This version does not implement AI semantic segmentation, SVG or full 3D mesh editing.
+
+## 1.3.1 responsive inspector
+Action groups use clipped horizontal scrolling rather than wrapping. Each control retains its intrinsic width, with compact padding and ellipsis on long labels. The inspector retains independent vertical scrolling, a horizontally scrolling tab rail, and a compact header for short windows. Export format/scale choices and color swatches use the same overflow behavior. Added narrow-screen and overflow regression tests; real-device accessibility and gesture testing remains recommended.

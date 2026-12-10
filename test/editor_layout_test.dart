@@ -134,4 +134,33 @@ void main() {
     }
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('property toolbar clips and scrolls without squeezing options', (tester) async {
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Align(alignment:Alignment.topLeft,child:SizedBox(width:220,child:PropertyStrip(children:[
+      for(var i=0;i<10;i++)SizedBox(width:112,height:48,child:TextButton(onPressed:(){},child:Text('Option $i')))
+    ]))))));
+    final first=find.text('Option 0'),last=find.text('Option 9');
+    expect(first.hitTestable(),findsOneWidget);
+    expect(last.hitTestable(),findsNothing);
+    final scroll=find.descendant(of:find.byType(PropertyStrip),matching:find.byType(SingleChildScrollView));
+    expect(scroll,findsOneWidget);
+    final state=tester.state<ScrollableState>(find.descendant(of:scroll,matching:find.byType(Scrollable)));
+    expect(state.position.maxScrollExtent,greaterThan(0));
+    state.position.jumpTo(state.position.maxScrollExtent);
+    await tester.pump();
+    expect(last.hitTestable(),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('compact inspector remains reachable at 280 dp', (tester) async {
+    await openEditor(tester,const Size(280,560),scale:1.4);
+    final tabs=find.byKey(const ValueKey('inspector-quick-tabs'));
+    expect(tabs,findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('inspector-section')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of:find.byType(BottomSheet),matching:find.text('Text')).hitTestable().first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Edit text'));
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
