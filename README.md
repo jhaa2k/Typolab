@@ -39,3 +39,11 @@ GitHub Actions runs these steps and uploads the debug APK. Android host scaffold
 - Smart resize, configurable grid and safe margins, pan, numeric zoom, sibling/edge snapping.
 - Global grade, vignette, grain and scanlines; WebP via Android Bitmap encoder; custom export dimensions.
 - Limits: raster merge is adjacent visible unlocked layers; blending with unselected layers may change appearance. Grouping remains selection-based. WebP encoder on Android below API 30 uses legacy codec. Local projects only; no cloud sync. SVG, true vector path editing, rich inline spans, AI segmentation and full 3D mesh lighting are not yet implemented.
+
+## Android APK downloads and integrity
+Get the direct APK from the latest GitHub Release instead of extracting the Actions ZIP:
+- [ARM64 APK](https://github.com/jhaa2k/Typolab/releases/latest/download/TypoLab-arm64-v8a.apk)
+- [Universal APK](https://github.com/jhaa2k/Typolab/releases/latest/download/TypoLab-universal.apk)
+- [SHA-256 checksums](https://github.com/jhaa2k/Typolab/releases/latest/download/SHA256SUMS.txt)
+
+CI reads every ZIP entry and checks CRCs, confirms the native ABI, and verifies the APK signature before publishing. Actions artifacts are retained without additional compression. The release files are debug-signed for testing, not production signing. Back up projects before uninstalling if Android reports a signature conflict. If the APK is incomplete or corrupt, download again and compare its SHA-256 checksum.

@@ -13,7 +13,9 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -33,10 +35,43 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Unit tests
         run: flutter test
-      - name: Build installable APK
-        run: flutter build apk --debug
+      - name: Build universal debug APK
+        run: |
+          set -euo pipefail
+          flutter build apk --debug
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-debug.apk dist/TypoLab-universal.apk
+      - name: Build ARM64 debug APK
+        run: |
+          set -euo pipefail
+          flutter build apk --debug --target-platform android-arm64
+          cp build/app/outputs/flutter-apk/app-debug.apk dist/TypoLab-arm64-v8a.apk
+      - name: Validate APK ZIP integrity, ABI and signatures
+        run: |
+          set -euo pipefail
+          python3 tool/verify_apks.py dist/TypoLab-universal.apk dist/TypoLab-arm64-v8a.apk
+          signer="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$signer"
+          for apk in dist/*.apk; do
+            "$signer" verify --verbose --print-certs "$apk"
+          done
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: TypoLab-debug-APK
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: TypoLab-verified-APKs
+          path: dist/
+          compression-level: 0
           if-no-files-found: error
+      - name: Publish direct APK downloads
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="android-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" dist/TypoLab-arm64-v8a.apk dist/TypoLab-universal.apk dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" \
+            --title "TypoLab Android build ${GITHUB_RUN_NUMBER}" \
+            --notes "Verified debug APKs. Download the ARM64 APK directly for ARM64 Android devices, or the universal APK for other supported ABIs. No ZIP extraction required. SHA-256 checksums included. Debug signing is intended for testing; back up projects before replacing a build signed with a different key." \
+            --latest
