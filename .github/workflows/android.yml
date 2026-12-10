@@ -1,7 +1,7 @@
 name: TypoLab Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, upgrade/typolab-clean-editor]
   pull_request:
     branches: [main]
   workflow_dispatch:

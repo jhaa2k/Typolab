@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:characters/characters.dart';
 import 'package:flutter/material.dart';
 import 'model.dart';
+import 'stickers.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
@@ -19,7 +20,12 @@ class StudioRenderer {
       textDirection:TextDirection.ltr,textAlign:l.align==0?TextAlign.left:l.align==1?TextAlign.center:l.align==2?TextAlign.right:TextAlign.justify)
       ..layout(minWidth:l.option('box','Wrap')=='Fixed box'?l.w:0,maxWidth:l.option('box','Wrap')=='Auto width'?double.infinity:math.max(1.0,l.w));
   }
+  StudioSticker? _sticker(Layer l) => l.type == 'sticker' ? stickerById(l.shape) : null;
   Rect bounds(Layer l){
+    if (_sticker(l) != null) {
+      final artwork = Rect.fromCenter(center: Offset.zero, width: l.size, height: l.size);
+      return l.flag('badge') ? Rect.fromLTRB(artwork.left-l.number('padL',20,0,400),artwork.top-l.number('padT',12,0,400),artwork.right+l.number('padR',20,0,400),artwork.bottom+l.number('padB',12,0,400)) : artwork;
+    }
     if(l.type=='text'||l.type=='sticker'){
       final t=textPainter(l,l.text);
       final b=Rect.fromCenter(center:Offset.zero,width:t.width+8,height:t.height+8);t.dispose();
@@ -86,7 +92,14 @@ class StudioRenderer {
     }return p;
   }
   void drawText(Canvas c,Layer l,Rect b){
+    final sticker = _sticker(l);
+    final box = Rect.fromCenter(center: Offset.zero, width: l.size, height: l.size);
+    final silhouette = sticker == null ? null : stickerPath(sticker, box);
     void draw(Paint p,Offset shift){
+      if (silhouette != null) {
+        c.drawPath(shift == Offset.zero ? silhouette : silhouette.shift(shift), p);
+        return;
+      }
       if(l.curve.abs()<1||l.text.contains('\n')){
         final t=textPainter(l,l.text,foreground:p);t.paint(c,Offset(-t.width/2,-t.height/2)+shift);t.dispose();return;
       }
@@ -118,11 +131,13 @@ class StudioRenderer {
       final tone=Color.lerp(Color(l.depthColor),Colors.black,i/math.max(1,count)*.4)!;
       draw(Paint()..color=tone,Offset(math.cos(angle)*i,math.sin(angle)*i));
     }
+    if (silhouette != null && l.stroke <= 0 && l.effects('outlines').isEmpty) drawStickerBorder(c, silhouette, l.size);
     for(final s in l.effects('outlines').reversed){
       draw(Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..style=PaintingStyle.stroke..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()],Offset.zero);
     }
     if(l.stroke>0)draw(Paint()..color=Color(l.strokeColor)..style=PaintingStyle.stroke..strokeWidth=l.stroke..strokeJoin=StrokeJoin.round,Offset.zero);
     draw(fill(l,b),Offset.zero);
+    if (sticker != null) drawStickerDetails(c, sticker, box);
   }
   List<double> multiply(List<double>a,List<double>b){
     final out=List<double>.filled(20,0);
