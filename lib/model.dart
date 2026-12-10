@@ -57,6 +57,7 @@ class Layer {
 }
 
 class Project {
+  Project();
   int width=1080,height=1350,bg=0xff15191e;
   String name='Untitled design';
   bool transparent=false;
