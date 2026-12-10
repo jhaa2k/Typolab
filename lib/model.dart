@@ -22,7 +22,16 @@ class Layer {
       shadowColor = 0x99000000, depthColor = 0xff404040, weight = 7, align = 1, blend = 0;
   bool visible = true, locked = false, flipX = false, flipY = false,
       gradient = false, italic = false, underline = false, contain = false;
+  Map<String,dynamic> extra={};
+  double number(String k,double fallback,[double lo=-10000,double hi=10000]) {
+    final v=extra[k];return v is num&&v.isFinite?v.toDouble().clamp(lo,hi).toDouble():fallback;
+  }
+  bool flag(String k)=>extra[k]==true;
+  String option(String k,String fallback)=>extra[k] is String?extra[k] as String:fallback;
+  int color(String k,int fallback)=>extra[k] is int?(extra[k] as int).clamp(0,0xffffffff).toInt():fallback;
+  List<Map<String,dynamic>> effects(String k)=>extra[k] is List?(extra[k] as List).whereType<Map>().take(12).map((e)=>Map<String,dynamic>.from(e)).toList():[];
   Map<String,dynamic> toJson() => {
+    'extra':extra,
     'id':id,'type':type,'name':name,'text':text,'font':font,'shape':shape,'asset':asset,'group':group,
     'x':x,'y':y,'w':w,'h':h,'size':size,'scale':scale,'rotation':rotation,'opacity':opacity,
     'spacing':spacing,'leading':leading,'radius':radius,'stroke':stroke,'shadow':shadow,
@@ -38,7 +47,8 @@ class Layer {
     String s(String k,String v) => j[k] is String ? j[k] as String : v;
     bool b(String k,bool v) => j[k] is bool ? j[k] as bool : v;
     final l=Layer(s('id',''),s('type','text'),s('name','Layer'),d('x',0,-32000,32000),d('y',0,-32000,32000));
-    if(l.id.isEmpty || !['text','shape','image','sticker'].contains(l.type)) throw const FormatException('Invalid layer');
+    if(l.id.isEmpty || !['text','shape','image','sticker','brush','qr'].contains(l.type)) throw const FormatException('Invalid layer');
+    l.extra=j['extra'] is Map?Map<String,dynamic>.from(j['extra'] as Map):{};
     return l..text=s('text','YOUR TEXT')..font=s('font','sans-serif')..shape=s('shape','Rectangle')
       ..asset=s('asset','')..group=s('group','')..w=d('w',400,1,8192)..h=d('h',240,1,8192)
       ..size=d('size',100,8,600)..scale=d('scale',1,.05,10)..rotation=d('rotation',0,-360,360)
@@ -50,7 +60,7 @@ class Layer {
       ..contrast=d('contrast',100,0,200)..saturation=d('saturation',100,0,200)..hue=d('hue',0,0,360)..glass=d('glass',0,0,60)
       ..fill=i('fill',0xffffffff,0,0xffffffff)..fill2=i('fill2',0xffb9f56a,0,0xffffffff)
       ..strokeColor=i('strokeColor',0xff000000,0,0xffffffff)..shadowColor=i('shadowColor',0x99000000,0,0xffffffff)
-      ..depthColor=i('depthColor',0xff404040,0,0xffffffff)..weight=i('weight',7,0,8)..align=i('align',1,0,2)..blend=i('blend',0,0,blends.length-1)
+      ..depthColor=i('depthColor',0xff404040,0,0xffffffff)..weight=i('weight',7,0,8)..align=i('align',1,0,3)..blend=i('blend',0,0,blends.length-1)
       ..visible=b('visible',true)..locked=b('locked',false)..flipX=b('flipX',false)..flipY=b('flipY',false)
       ..gradient=b('gradient',false)..italic=b('italic',false)..underline=b('underline',false)..contain=b('contain',false);
   }
@@ -62,8 +72,12 @@ class Project {
   String name='Untitled design';
   bool transparent=false;
   List<Layer> layers=[];
+  Map<String,dynamic> extra={};
+  double number(String k,double fallback,[double lo=-10000,double hi=10000]){final v=extra[k];return v is num&&v.isFinite?v.toDouble().clamp(lo,hi).toDouble():fallback;}
+  bool flag(String k)=>extra[k]==true;
+  int color(String k,int fallback)=>extra[k] is int?(extra[k] as int).clamp(0,0xffffffff).toInt():fallback;
   final Map<String,String> assets={},fonts={};
-  Map<String,dynamic> document()=>{'width':width,'height':height,'bg':bg,'name':name,'transparent':transparent,'layers':layers.map((l)=>l.toJson()).toList()};
+  Map<String,dynamic> document()=>{'width':width,'height':height,'bg':bg,'name':name,'transparent':transparent,'extra':extra,'layers':layers.map((l)=>l.toJson()).toList()};
   String snapshot()=>jsonEncode(document());
   void restore(String json) {
     final j=jsonDecode(json) as Map<String,dynamic>;
@@ -71,7 +85,7 @@ class Project {
     if(w<16||h<16||w>8192||h>8192) throw const FormatException('Canvas must be 16–8192 px');
     final ls=(j['layers'] as List).map((e)=>Layer.fromJson(Map<String,dynamic>.from(e as Map))).toList();
     if(ls.length>200||ls.map((l)=>l.id).toSet().length!=ls.length) throw const FormatException('Invalid layer stack');
-    width=w;height=h;bg=j['bg'] as int;name=j['name'] as String;transparent=j['transparent']==true;layers=ls;
+    width=w;height=h;bg=j['bg'] as int;name=j['name'] as String;transparent=j['transparent']==true;layers=ls;extra=j['extra'] is Map?Map<String,dynamic>.from(j['extra'] as Map):{};
   }
   String encode()=>jsonEncode({...document(),'version':1,'assets':assets,'fonts':fonts});
   factory Project.decode(String raw){

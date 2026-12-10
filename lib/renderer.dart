@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:characters/characters.dart';
 import 'package:flutter/material.dart';
 import 'model.dart';
+import 'package:qr/qr.dart';
 
 class StudioRenderer {
   StudioRenderer(this.project,this.images);
@@ -12,17 +13,18 @@ class StudioRenderer {
     return TextPainter(text:TextSpan(text:text,style:TextStyle(
       fontFamily:l.font,fontSize:l.size,fontWeight:FontWeight.values[l.weight],
       fontStyle:l.italic?FontStyle.italic:FontStyle.normal,
-      decoration:l.underline?TextDecoration.underline:TextDecoration.none,
+      decoration:TextDecoration.combine([if(l.underline)TextDecoration.underline,if(l.flag('strike'))TextDecoration.lineThrough]),wordSpacing:l.number('wordSpacing',0,-20,100),
       height:l.leading,letterSpacing:l.spacing,
       color:foreground==null?(color??Color(l.fill)):null,foreground:foreground)),
-      textDirection:TextDirection.ltr,textAlign:TextAlign.values[l.align==0?0:l.align==1?2:1])
-      ..layout(maxWidth:math.max(1.0,l.w));
+      textDirection:TextDirection.ltr,textAlign:l.align==0?TextAlign.left:l.align==1?TextAlign.center:l.align==2?TextAlign.right:TextAlign.justify)
+      ..layout(minWidth:l.option('box','Wrap')=='Fixed box'?l.w:0,maxWidth:l.option('box','Wrap')=='Auto width'?double.infinity:math.max(1.0,l.w));
   }
   Rect bounds(Layer l){
     if(l.type=='text'||l.type=='sticker'){
       final t=textPainter(l,l.text);
       final b=Rect.fromCenter(center:Offset.zero,width:t.width+8,height:t.height+8);t.dispose();
-      return l.curve.abs()>1?b.inflate(l.size+l.curve.abs()*1.2):b;
+      final tBounds=l.curve.abs()>1?b.inflate(l.size+l.curve.abs()*1.2):b;
+      return l.flag('badge')?Rect.fromLTRB(tBounds.left-l.number('padL',20,0,400),tBounds.top-l.number('padT',12,0,400),tBounds.right+l.number('padR',20,0,400),tBounds.bottom+l.number('padB',12,0,400)):tBounds;
     }
     return Rect.fromCenter(center:Offset.zero,width:l.w,height:l.h);
   }
@@ -44,12 +46,15 @@ class StudioRenderer {
     final p=Path();
     switch(l.shape){
       case 'Circle':p.addOval(r);break;
+      case 'Pill':p.addRRect(RRect.fromRectAndRadius(r,Radius.circular(math.min(r.width,r.height)/2)));break;
+      case 'Arrow':p.addPolygon([Offset(r.left,r.top+r.height*.35),Offset(r.center.dx,r.top+r.height*.35),Offset(r.center.dx,r.top),Offset(r.right,r.center.dy),Offset(r.center.dx,r.bottom),Offset(r.center.dx,r.bottom-r.height*.35),Offset(r.left,r.bottom-r.height*.35)],true);break;
+      case 'Blob':p.moveTo(r.left,r.center.dy);p.cubicTo(r.left,r.top,r.right,r.top-r.height*.2,r.right,r.center.dy);p.cubicTo(r.right,r.bottom,r.left,r.bottom+r.height*.2,r.left,r.center.dy);p.close();break;
       case 'Triangle':p.moveTo(r.center.dx,r.top);p.lineTo(r.right,r.bottom);p.lineTo(r.left,r.bottom);p.close();break;
       case 'Star':
       case 'Hexagon':
       case 'Diamond':
-        final n=l.shape=='Star'?10:l.shape=='Hexagon'?6:4;
-        for(var i=0;i<n;i++){final a=i*2*math.pi/n-math.pi/2;final k=l.shape=='Star'&&i.isOdd ? .45 : 1.0;
+        final n=l.shape=='Star'?l.number('points',5,3,24).round()*2:l.shape=='Hexagon'?6:4;
+        for(var i=0;i<n;i++){final a=i*2*math.pi/n-math.pi/2;final k=l.shape=='Star'&&i.isOdd ? l.number('innerRadius',.45,.05,.95) : 1.0;
           final x=r.center.dx+math.cos(a)*r.width/2*k,y=r.center.dy+math.sin(a)*r.height/2*k;
           if(i==0){p.moveTo(x,y);}else{p.lineTo(x,y);}}
         p.close();break;
@@ -61,14 +66,23 @@ class StudioRenderer {
       case 'Bubble':
         p.addRRect(RRect.fromRectAndRadius(Rect.fromLTRB(r.left,r.top,r.right,r.bottom-r.height*.2),Radius.circular(r.height*.15)));
         p.moveTo(r.left+r.width*.2,r.bottom-r.height*.25);p.lineTo(r.left+r.width*.15,r.bottom);p.lineTo(r.left+r.width*.45,r.bottom-r.height*.25);p.close();break;
-      default:p.addRRect(RRect.fromRectAndRadius(r,Radius.circular(math.min(l.radius,math.min(r.width,r.height)/2))));
+      default:
+        Radius corner(String k)=>Radius.circular(math.min(l.number(k,l.radius,0,2048),math.min(r.width,r.height)/2));
+        p.addRRect(RRect.fromRectAndCorners(r,topLeft:corner('tl'),topRight:corner('tr'),bottomLeft:corner('bl'),bottomRight:corner('br')));
     }return p;
   }
   Paint fill(Layer l,Rect b,{double alpha=1}){
     final p=Paint()..color=Color(l.fill).withOpacity(Color(l.fill).opacity*alpha);
     if(l.gradient){
       final a=rad(l.gradientAngle),v=Offset(math.cos(a)*b.width/2,math.sin(a)*b.height/2);
-      p.shader=ui.Gradient.linear(b.center-v,b.center+v,[Color(l.fill).withOpacity(Color(l.fill).opacity*alpha),Color(l.fill2).withOpacity(Color(l.fill2).opacity*alpha)]);
+      final values=l.extra['gradientColors'];
+      final colors=(values is List&&values.whereType<int>().length>=2?values.whereType<int>().take(24).toList():[l.fill,l.fill2]).map((v)=>Color(v).withOpacity(Color(v).opacity*alpha)).toList();
+      final raw=l.extra['gradientStops'];
+      List<double>? stops;
+      if(raw is List&&raw.length==colors.length&&raw.every((e)=>e is num)){stops=raw.map((e)=>(e as num).toDouble().clamp(0,1).toDouble()).toList()..sort();}
+      if(l.option('gradientType','Linear')=='Radial'){p.shader=ui.Gradient.radial(b.center,math.max(1.0,math.max(b.width,b.height)/2),colors,stops);}
+      else if(l.option('gradientType','Linear')=='Sweep'){p.shader=ui.Gradient.sweep(b.center,colors,stops,TileMode.clamp,a,a+2*math.pi);}
+      else{p.shader=ui.Gradient.linear(b.center-v,b.center+v,colors,stops);}
     }return p;
   }
   void drawText(Canvas c,Layer l,Rect b){
@@ -82,17 +96,30 @@ class StudioRenderer {
       double pos=-total/2;
       for(final t in glyphs){
         final a=(pos+t.width/2)/radius*(sweep<0?-1:1);
-        c.save();c.translate(math.sin(a)*radius*(sweep<0?-1:1)+shift.dx,(1-math.cos(a))*radius*(sweep<0?-1:1)+shift.dy);c.rotate(a);
+        c.save();
+        if(l.option('curveMode','Arc')=='Wave'){final x=pos+t.width/2;final z=x/math.max(1.0,total)*2*math.pi;c.translate(x+shift.dx,math.sin(z)*l.curve/2+shift.dy);c.rotate(math.atan(math.cos(z)*l.curve*math.pi/math.max(1.0,total)));}
+        else{c.translate(math.sin(a)*radius*(sweep<0?-1:1)+shift.dx,(1-math.cos(a))*radius*(sweep<0?-1:1)+shift.dy);c.rotate(a);}
         t.paint(c,Offset(-t.width/2,-t.height/2));c.restore();pos+=t.width;t.dispose();
       }
     }
     if(l.shadow>0||l.shadowX!=0||l.shadowY!=0){
       if(l.shadow>0){draw(Paint()..color=Color(l.shadowColor)..maskFilter=MaskFilter.blur(BlurStyle.normal,l.shadow/2),Offset(l.shadowX,l.shadowY));}
     }
+    for(final s in l.effects('shadows')){
+      final blur=(s['blur'] is num?(s['blur'] as num).toDouble():12.0).clamp(0,100).toDouble();
+      final p=Paint()..color=Color(s['color'] is int?s['color'] as int:0x88000000);
+      if(blur>0)p.maskFilter=MaskFilter.blur(BlurStyle.normal,blur/2);
+      draw(p,Offset(s['x'] is num?(s['x'] as num).toDouble():8,s['y'] is num?(s['y'] as num).toDouble():8));
+    }
+    final glow=l.number('glow',0,0,100);
+    if(glow>0)draw(Paint()..color=Color(l.color('glowColor',0xffb9f56a)).withOpacity(l.number('glowOpacity',.8,0,1))..maskFilter=MaskFilter.blur(BlurStyle.normal,glow/2),Offset.zero);
     final count=l.depth.round(),angle=rad(l.light);
     for(var i=count;i>0;i--){
       final tone=Color.lerp(Color(l.depthColor),Colors.black,i/math.max(1,count)*.4)!;
       draw(Paint()..color=tone,Offset(math.cos(angle)*i,math.sin(angle)*i));
+    }
+    for(final s in l.effects('outlines').reversed){
+      draw(Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..style=PaintingStyle.stroke..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()],Offset.zero);
     }
     if(l.stroke>0)draw(Paint()..color=Color(l.strokeColor)..style=PaintingStyle.stroke..strokeWidth=l.stroke..strokeJoin=StrokeJoin.round,Offset.zero);
     draw(fill(l,b),Offset.zero);
@@ -104,14 +131,15 @@ class StudioRenderer {
     }}return out;
   }
   ColorFilter? filter(Layer l){
-    if(l.brightness==100&&l.contrast==100&&l.saturation==100&&l.hue==0)return null;
-    final b=l.brightness/100,k=l.contrast/100,s=l.saturation/100,t=128*(1-k);
+    if(l.brightness==100&&l.contrast==100&&l.saturation==100&&l.hue==0&&l.number('exposure',0)==0&&l.number('warmth',0)==0&&l.number('tint',0)==0&&l.number('vibrance',0)==0)return null;
+    final b=l.brightness/100*math.pow(2,l.number('exposure',0,-2,2)).toDouble(),k=l.contrast/100,s=(l.saturation/100+l.number('vibrance',0,-100,100)/200).clamp(0,3).toDouble(),t=128*(1-k);
     final q=(1-s);final a=rad(l.hue),co=math.cos(a),si=math.sin(a);
     final hue=[.213+.787*co-.213*si,.715-.715*co-.715*si,.072-.072*co+.928*si,0.0,0.0,
       .213-.213*co+.143*si,.715+.285*co+.140*si,.072-.072*co-.283*si,0.0,0.0,
       .213-.213*co-.787*si,.715-.715*co+.715*si,.072+.928*co+.072*si,0.0,0.0,0.0,0.0,0.0,1.0,0.0];
     final sat=[.213*q+s,.715*q,.072*q,0.0,0.0,.213*q,.715*q+s,.072*q,0.0,0.0,.213*q,.715*q,.072*q+s,0.0,0.0,0.0,0.0,0.0,1.0,0.0];
-    final bc=[b*k,0.0,0.0,0.0,t,0.0,b*k,0.0,0.0,t,0.0,0.0,b*k,0.0,t,0.0,0.0,0.0,1.0,0.0];
+    final warmth=l.number('warmth',0,-100,100)*.7,tint=l.number('tint',0,-100,100)*.5;
+    final bc=[b*k,0.0,0.0,0.0,t+warmth,0.0,b*k,0.0,0.0,t-tint,0.0,0.0,b*k,0.0,t-warmth,0.0,0.0,0.0,1.0,0.0];
     return ColorFilter.matrix(multiply(bc,multiply(sat,hue)));
   }
   void layer(Canvas c,Layer l,{bool glassPass=false}){
@@ -122,27 +150,49 @@ class StudioRenderer {
     if(l.blur>0)p.imageFilter=ui.ImageFilter.blur(sigmaX:l.blur/2,sigmaY:l.blur/2);
     p.colorFilter=filter(l);
     c.saveLayer(null,p);
-    if(l.type=='text'||l.type=='sticker'){drawText(c,l,b);}
+    if(l.type=='text'||l.type=='sticker'){
+      if(l.flag('badge')){final rr=RRect.fromRectAndRadius(b,Radius.circular(l.number('badgeRadius',16,0,500)));c.drawRRect(rr,Paint()..color=Color(l.color('badgeColor',0x99000000)));final sw=l.number('badgeStroke',0,0,40);if(sw>0)c.drawRRect(rr,Paint()..color=Color(l.color('badgeStrokeColor',0xffffffff))..style=PaintingStyle.stroke..strokeWidth=sw);}
+      drawText(c,l,b);
+      if(l.flag('reflection')){c.save();c.translate(0,b.bottom*2+l.number('reflectionOffset',12,-200,500));c.scale(1,-1);c.saveLayer(b,Paint()..color=Colors.white.withOpacity(l.number('reflectionOpacity',.35,0,1)));drawText(c,l,b);c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.linear(Offset(0,b.bottom),Offset(0,b.bottom-l.number('reflectionFade',100,1,600)),[Colors.white,Colors.transparent]));c.restore();c.restore();}
+    }else if(l.type=='brush'){
+      final p=Paint()..color=Color(l.fill)..style=PaintingStyle.stroke..strokeWidth=l.stroke.clamp(1,100).toDouble()..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round;
+      final raw=l.extra['paths'];if(raw is List){for(final points in raw.whereType<List>().take(100)){final valid=points.whereType<List>().take(4000).where((pt)=>pt.length==2&&pt.every((e)=>e is num&&e.isFinite)).toList();if(valid.isEmpty)continue;
+        Offset pos(List pt)=>Offset((pt[0] as num).toDouble()*l.w,(pt[1] as num).toDouble()*l.h);
+        final first=pos(valid.first),path=Path()..moveTo(first.dx,first.dy);for(final pt in valid.skip(1)){final v=pos(pt);path.lineTo(v.dx,v.dy);}c.drawPath(path,p);if(valid.length==1)c.drawCircle(first,p.strokeWidth/2,Paint()..color=p.color);}}
+    }else if(l.type=='qr'){
+      try{final q=QrImage(QrCode.fromData(data:l.text,errorCorrectLevel:QrErrorCorrectLevel.M));final cell=math.min(b.width,b.height)/(q.moduleCount+8);final left=-cell*(q.moduleCount+8)/2;c.drawRect(Rect.fromLTWH(left,left,cell*(q.moduleCount+8),cell*(q.moduleCount+8)),Paint()..color=Color(l.fill2));for(var y=0;y<q.moduleCount;y++){for(var x=0;x<q.moduleCount;x++){if(q.isDark(y,x))c.drawRect(Rect.fromLTWH(left+(x+4)*cell,left+(y+4)*cell,cell,cell),Paint()..color=Color(l.fill));}}}catch(_){}
+    }
     else{
       final path=shape(l,b);
       if(l.shadow>0)c.drawPath(path.shift(Offset(l.shadowX,l.shadowY)),Paint()..color=Color(l.shadowColor)..maskFilter=MaskFilter.blur(BlurStyle.normal,l.shadow/2));
       if(l.type=='image'&&images[l.asset]!=null){
         c.save();c.clipPath(path);
-        paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:FilterQuality.high);c.restore();
+        c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:FilterQuality.high);c.restore();
       }else{c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
+      for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}
       if(l.stroke>0)c.drawPath(path,Paint()..color=Color(l.strokeColor)..strokeWidth=l.stroke..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.round);
     }
     c.restore();c.restore();
   }
+  void background(Canvas c,Rect r){
+    final p=Paint()..color=Color(project.bg);
+    if(project.flag('bgGradient')){final a=rad(project.number('bgAngle',90,0,360)),v=Offset(math.cos(a)*r.width/2,math.sin(a)*r.height/2);p.shader=ui.Gradient.linear(r.center-v,r.center+v,[Color(project.bg),Color(project.color('bg2',0xff536735))]);}
+    c.drawRect(r,p);
+  }
   void paint(Canvas c,{bool? transparent,Set<String> selected=const {},bool grid=false,bool checker=false}){
     final size=Size(project.width.toDouble(),project.height.toDouble()),r=Offset.zero&size;
     c.save();c.clipRect(r);
-    if(!(transparent??project.transparent)){c.drawRect(r,Paint()..color=Color(project.bg));}
-    else if(checker){
+    if((transparent??project.transparent)&&checker){
       const step=32.0;for(double y=0;y<size.height;y+=step){for(double x=0;x<size.width;x+=step){
         c.drawRect(Rect.fromLTWH(x,y,step,step),Paint()..color=((x~/step+y~/step).isEven?const Color(0xff343941):const Color(0xff292e35)));
       }}
     }
+    final grading=Layer('global','shape','Global',0,0)..brightness=project.number('brightness',100,0,200)..contrast=project.number('contrast',100,0,200)..saturation=project.number('saturation',100,0,200)..hue=project.number('hue',0,-180,180);
+    grading.extra['warmth']=project.number('warmth',0,-100,100);
+    final globalFilter=filter(grading);
+    // Isolate artwork from the checkerboard, and apply post effects before the guides.
+    c.saveLayer(r,Paint()..colorFilter=globalFilter);
+    if(!(transparent??project.transparent))background(c,r);
     for(var i=0;i<project.layers.length;i++){
       final l=project.layers[i];if(!l.visible)continue;
       // Repaint the lower composite into a clipped blur layer for frosted shapes.
@@ -150,16 +200,35 @@ class StudioRenderer {
         final transform=matrix(l),clip=shape(l,bounds(l)).transform(transform.storage);
         c.save();c.clipPath(clip);
         c.saveLayer(null,Paint()..imageFilter=ui.ImageFilter.blur(sigmaX:l.glass/2,sigmaY:l.glass/2));
-        if(!(transparent??project.transparent))c.drawRect(r,Paint()..color=Color(project.bg));
+        if(!(transparent??project.transparent))background(c,r);
         for(var j=0;j<i;j++){layer(c,project.layers[j]);}
         c.restore();c.restore();
       }
-      layer(c,l);
+      if(l.flag('clipBelow')&&i>0){
+        final below=project.layers[i-1];
+        c.saveLayer(r,Paint());layer(c,l);
+        c.saveLayer(r,Paint()..blendMode=BlendMode.dstIn);
+        final mask=Layer.fromJson(below.toJson())..blend=0;layer(c,mask);c.restore();c.restore();
+      }else{layer(c,l);}
     }
+    final vig=project.number('vignette',0,0,1);
+    if(vig>0)c.drawRect(r,Paint()..blendMode=BlendMode.srcATop..shader=ui.Gradient.radial(r.center,math.sqrt(r.width*r.width+r.height*r.height)/2,[Colors.transparent,Colors.transparent,Color(project.color('vignetteColor',0xff000000)).withOpacity(vig)],[0,project.number('vignetteMid',.55,0,.95),1]));
+    final grain=project.number('grain',0,0,1);
+    if(grain>0){
+      c.saveLayer(r,Paint()..blendMode=BlendMode.srcATop);
+      final rng=math.Random(137),step=math.max(project.number('grainSize',2,1,20),math.sqrt(r.width*r.height/20000));
+      final dot=Paint();for(double y=0;y<r.height;y+=step){for(double x=0;x<r.width;x+=step){final v=rng.nextInt(256);dot.color=Color.fromARGB((grain*80).round(),v,project.flag('colorGrain')?rng.nextInt(256):v,project.flag('colorGrain')?rng.nextInt(256):v);c.drawRect(Rect.fromLTWH(x,y,step,step),dot);}}
+      c.restore();
+    }
+    final scan=project.number('scanlines',0,0,1);
+    if(scan>0){final p=Paint()..color=Colors.black.withOpacity(scan)..blendMode=BlendMode.srcATop;for(double y=0;y<r.height;y+=project.number('scanSpacing',10,2,100))c.drawRect(Rect.fromLTWH(0,y,r.width,1),p);}
+    c.restore();
     if(grid){final p=Paint()..color=accent.withOpacity(.25)..strokeWidth=1.5;
-      for(double x=0;x<size.width;x+=50){c.drawLine(Offset(x,0),Offset(x,size.height),p);}
-      for(double y=0;y<size.height;y+=50){c.drawLine(Offset(0,y),Offset(size.width,y),p);}
+      for(double x=0;x<size.width;x+=size.width/project.number('gridCols',8,1,50)){c.drawLine(Offset(x,0),Offset(x,size.height),p);}
+      for(double y=0;y<size.height;y+=size.height/project.number('gridRows',8,1,50)){c.drawLine(Offset(0,y),Offset(size.width,y),p);}
     }
+    final margin=project.number('safeMargin',0,0,.45);
+    if(grid&&margin>0)c.drawRect(Rect.fromLTRB(r.width*margin,r.height*margin,r.width*(1-margin),r.height*(1-margin)),Paint()..color=Colors.orange..style=PaintingStyle.stroke..strokeWidth=3);
     for(final l in project.layers.where((e)=>selected.contains(e.id)&&e.visible)){
       c.save();c.transform(matrix(l).storage);final b=bounds(l);
       c.drawRect(b,Paint()..color=accent..style=PaintingStyle.stroke..strokeWidth=3/l.scale);
