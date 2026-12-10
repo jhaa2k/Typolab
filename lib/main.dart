@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:archive/archive.dart';
 import 'package:qr/qr.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
@@ -17,6 +18,8 @@ import 'package:share_plus/share_plus.dart';
 import 'model.dart';
 import 'renderer.dart';
 import 'stickers.dart';
+
+Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
 void main(){
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,7 +53,11 @@ class EditorScreen extends StatefulWidget{
 class _EditorScreenState extends State<EditorScreen>{
   Project p=Project();
   final history=History();
-  final images=<String,ui.Image>{};
+  Map<String,ui.Image> images=<String,ui.Image>{};
+  final canvasRevision=ValueNotifier<int>(0);
+  void redraw()=>canvasRevision.value++;
+  final snapX=<double>[],snapY=<double>[];
+  Rect? dragLocalBounds;
   final selected=<String>{};
   final panels=['Projects','Text','Objects','Canvas','Finish','Layers','Move','Style','FX','Setup'];
   final icons=[Icons.folder_open,Icons.text_fields,Icons.category_outlined,Icons.crop_free,Icons.auto_awesome,Icons.layers_outlined,Icons.open_with,Icons.palette_outlined,Icons.tune,Icons.settings_outlined];
@@ -78,16 +85,41 @@ class _EditorScreenState extends State<EditorScreen>{
   StudioRenderer get renderer=>StudioRenderer(p,images);
   String uid()=> 'l'+DateTime.now().microsecondsSinceEpoch.toString()+'_'+(sequence++).toString();
   @override void initState(){super.initState(); load();}
-  @override void dispose(){saveTimer?.cancel();for(final im in images.values){im.dispose();}super.dispose();}
+  @override void dispose(){saveTimer?.cancel();canvasRevision.dispose();for(final im in images.values){im.dispose();}super.dispose();}
   Future<File> storage()async=>File('${(await getApplicationDocumentsDirectory()).path}/typolab.json');
-  Future<void> hydrate(Project project)async{
+  Future<T?> settledDialog<T>({required BuildContext context,required WidgetBuilder builder})async{
+    if(!mounted||!context.mounted)return null;
+    final route=DialogRoute<T>(context:context,builder:builder);
+    final result=await Navigator.of(context,rootNavigator:true).push(route);
+    await route.completed;
+    return result;
+  }
+  Future<T?> settledSheet<T>({required BuildContext context,required WidgetBuilder builder,bool isScrollControlled=false,bool useSafeArea=false,bool? showDragHandle})async{
+    if(!mounted||!context.mounted)return null;
+    ModalRoute<dynamic>? route;
+    final result=await showModalBottomSheet<T>(context:context,isScrollControlled:isScrollControlled,useSafeArea:useSafeArea,showDragHandle:showDragHandle,builder:(ctx){route=ModalRoute.of(ctx);return builder(ctx);});
+    await route?.completed;
+    return result;
+  }
+  Future<void> hydrate(Project project,{Map<String,ui.Image>? target})async{
+    final cache=target??images;
     for(final e in project.fonts.entries){
       try{final loader=FontLoader(e.key)..addFont(Future.value(ByteData.sublistView(base64Decode(e.value))));await loader.load();}catch(_){}
     }
     for(final e in project.assets.entries){
-      if(images.containsKey(e.key))continue;
-      try{final codec=await ui.instantiateImageCodec(base64Decode(e.value));final frame=await codec.getNextFrame();images[e.key]=frame.image;codec.dispose();}catch(_){}
+      if(cache.containsKey(e.key))continue;
+      ui.Codec? codec;
+      try{codec=await ui.instantiateImageCodec(base64Decode(e.value));final frame=await codec.getNextFrame();if(!mounted){frame.image.dispose();return;}cache[e.key]=frame.image;}catch(_){}finally{codec?.dispose();}
     }
+  }
+  Future<void> replaceProject(Project next)async{
+    final fresh=<String,ui.Image>{};
+    await hydrate(next,target:fresh);
+    if(!mounted){for(final im in fresh.values){im.dispose();}return;}
+    final previous=images;
+    setState((){p=next;images=fresh;selected.clear();history.clear();viewZoom=1;viewPan=Offset.zero;});
+    redraw();
+    WidgetsBinding.instance.addPostFrameCallback((_){for(final im in previous.values){im.dispose();}});
   }
   Future<void> load()async{
     bool restored=false;
@@ -101,23 +133,38 @@ class _EditorScreenState extends State<EditorScreen>{
     await Future<void>.delayed(const Duration(milliseconds:450));
     if(mounted)setState(()=>ready=true);
   }
-  void notice(String s){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s),duration:const Duration(seconds:2)));}
-  void scheduleSave(){if(!autoSave)return;saveTimer?.cancel();saveTimer=Timer(const Duration(milliseconds:550),()=>persist());}
-  Future<void> persist()async{
-    try{final f=await storage();final tmp=File('${f.path}.tmp');await tmp.writeAsString(p.encode(),flush:true);if(await f.exists()){await f.copy('${f.path}.recovery');}await tmp.rename(f.path);}
-    catch(e){notice('Save failed: $e');}
+  void notice(String s){if(!mounted)return;final messenger=ScaffoldMessenger.maybeOf(context);if(messenger!=null)messenger.showSnackBar(SnackBar(content:Text(s),duration:const Duration(seconds:2)));}
+  void scheduleSave(){if(!autoSave||!mounted)return;saveTimer?.cancel();saveTimer=Timer(const Duration(milliseconds:1200),()=>persist());}
+  Future<void> saveQueue=Future<void>.value();
+  Future<void> persist(){
+    final project=p;
+    saveQueue=saveQueue.then((_)async{
+      if(!mounted||!identical(project,p))return;
+      try{
+        final document={...project.document(),'version':1,'assets':Map<String,String>.of(project.assets),'fonts':Map<String,String>.of(project.fonts)};
+        final encoded=await compute<Map<String,dynamic>,String>(jsonEncode,document);
+        if(!mounted||!identical(project,p))return;
+        final f=await storage(),tmp=File('${f.path}.tmp');
+        await tmp.writeAsString(encoded,flush:true);
+        if(await f.exists())await f.copy('${f.path}.recovery');
+        await tmp.rename(f.path);
+      }catch(e){notice('Save failed: $e');}
+    });
+    return saveQueue;
   }
   void change(VoidCallback action){
-    final before=p.snapshot();setState(action);history.record(before,p.snapshot());scheduleSave();
+    if(!mounted)return;
+    final before=p.snapshot();setState(action);redraw();history.record(before,p.snapshot());scheduleSave();
   }
-  void update(void Function(Layer) action){final l=active;if(l==null||l.locked)return;change(()=>action(l));}
+  void update(void Function(Layer) action){if(!mounted)return;final l=active;if(l==null||l.locked)return;change(()=>action(l));}
   void updateAll(void Function(Layer) action)=>change(()=>p.layers.where((l)=>selected.contains(l.id)&&!l.locked).forEach(action));
   void cleanSelection()=>selected.removeWhere((id)=>!p.layers.any((l)=>l.id==id));
   void undo(bool redo){
     final result=redo?history.redo(p.snapshot()):history.undo(p.snapshot());
-    if(result==null)return;setState((){p.restore(result);cleanSelection();});scheduleSave();
+    if(result==null)return;setState((){p.restore(result);cleanSelection();});redraw();scheduleSave();
   }
   void add(String type,{String shape='Rectangle',String text='YOUR TEXT',String asset='',double? width,double? height}){
+    if(!mounted)return;
     if(p.layers.length>=200){notice('Layer limit reached');return;}
     change((){
       final l=Layer(uid(),type,type=='shape'?shape:type=='sticker'?'Sticker':type=='image'?'Image':'Text',p.width/2,p.height/2)
@@ -156,7 +203,7 @@ class _EditorScreenState extends State<EditorScreen>{
       if(picked==null)return;final file=picked.files.single;final bytes=file.bytes??await File(file.path!).readAsBytes();
       if(bytes.length>30*1024*1024){notice('Image must be under 30 MB');return;}
       final codec=await ui.instantiateImageCodec(bytes);final frame=await codec.getNextFrame();codec.dispose();
-      final im=frame.image;final id=uid();images[id]=im;p.assets[id]=base64Encode(bytes);
+      final im=frame.image;if(!mounted){im.dispose();return;}final id=uid();final project=p;final encoded=await compute(base64Encode,bytes);if(!mounted||!identical(project,p)){im.dispose();return;}images[id]=im;p.assets[id]=encoded;
       final scale=math.min(p.width*.85/im.width,p.height*.85/im.height);
       if(mounted)add('image',asset:id,width:im.width*scale,height:im.height*scale);
     }catch(e){notice('Image import failed: $e');}
@@ -183,10 +230,8 @@ class _EditorScreenState extends State<EditorScreen>{
       final bytes=f.bytes??await File(f.path!).readAsBytes();
       if(bytes.length>100*1024*1024)throw const FormatException('Project too large');
       final next=decodeBundle(bytes);
-      // Avoid stale images when imported IDs overlap.
-      for(final im in images.values){im.dispose();}images.clear();
-      await hydrate(next);if(!mounted)return;
-      setState((){p=next;selected.clear();history.clear();viewZoom=1;});scheduleSave();notice('Project opened');
+      await replaceProject(next);if(!mounted)return;
+      scheduleSave();notice('Project opened');
     }catch(e){notice('Import failed: $e');}
   }
   Future<void> shareFile(Uint8List bytes,String ext)async{
@@ -213,13 +258,13 @@ class _EditorScreenState extends State<EditorScreen>{
     try{await shareFile(bundle(p),'tlp');}catch(e){notice('Project export failed: $e');}
   }
   Future<void> newProject()async{
-    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('New project?'),content:const Text('Export the current project first if you want to keep it.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('New'))]));
+    final yes=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('New project?'),content:const Text('Export the current project first if you want to keep it.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('New'))]));
     if(yes!=true||!mounted)return;
-    setState((){p=Project()..name='New design';selected.clear();history.clear();viewZoom=1;viewPan=Offset.zero;});scheduleSave();
+    await replaceProject(Project()..name='New design');scheduleSave();
   }
   Future<void> exportDialog()async{
     String format='PNG';double scale=1,quality=95,dpi=300;bool transparent=p.transparent,custom=false;int customW=p.width,customH=p.height;
-    await showModalBottomSheet<void>(context:context,isScrollControlled:true,builder:(ctx)=>StatefulBuilder(builder:(ctx,setLocal){
+    final request=await settledSheet<(String,int,int,int,bool,double)>(context:context,isScrollControlled:true,builder:(ctx)=>StatefulBuilder(builder:(ctx,setLocal){
       final w=custom?customW:(p.width*scale).round(),h=custom?customH:(p.height*scale).round();
       final safe=w>0&&h>0&&w<=8192&&h<=8192&&w*h<=20000000;
       return SafeArea(child:Padding(padding:const EdgeInsets.all(20),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -236,9 +281,10 @@ class _EditorScreenState extends State<EditorScreen>{
         if(format=='PDF')... [const Text('PDF print resolution'),Wrap(spacing:8,children:[72.0,150.0,300.0,600.0].map((v)=>ChoiceChip(label:Text('${v.toInt()} DPI'),selected:dpi==v,onSelected:(_)=>setLocal(()=>dpi=v))).toList()),Text('${(w/dpi).toStringAsFixed(2)} × ${(h/dpi).toStringAsFixed(2)} inches')],
         if(!safe)const Text('Reduce output size: mobile safety limit is 20 MP / 8192 px per edge.',style:TextStyle(color:Colors.orange)),
         const SizedBox(height:16),
-        FilledButton.icon(onPressed:!safe?null:(){Navigator.pop(ctx);export(format,w,h,quality.round(),transparent,dpi);},icon:const Icon(Icons.ios_share),label:const Text('Export & share'))
+        FilledButton.icon(onPressed:!safe?null:()=>Navigator.pop(ctx,(format,w,h,quality.round(),transparent,dpi)),icon:const Icon(Icons.ios_share),label:const Text('Export & share'))
       ]))));
     }));
+    if(request!=null&&mounted)await export(request.$1,request.$2,request.$3,request.$4,request.$5,request.$6);
   }
   Future<void> export(String format,int w,int h,int quality,bool transparent,double dpi)async{
     if(busy)return;setState(()=>busy=true);ui.Image? output;
@@ -247,7 +293,7 @@ class _EditorScreenState extends State<EditorScreen>{
       final data=await output.toByteData(format:ui.ImageByteFormat.png);
       if(data==null)throw StateError('Renderer returned no image');
       var bytes=data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);
-      if(format=='JPG'){final decoded=img.decodePng(bytes);if(decoded==null)throw StateError('Image conversion failed');bytes=img.encodeJpg(decoded,quality:quality);}
+      if(format=='JPG')bytes=await compute(encodeJpeg,(bytes,quality));
       if(format=='WEBP'){final encoded=await const MethodChannel('typolab/export').invokeMethod<Uint8List>('webp',{'png':bytes,'quality':quality,'lossless':transparent});if(encoded==null)throw StateError('WebP conversion failed');bytes=encoded;}
       if(format=='PDF'){final doc=pw.Document();final memory=pw.MemoryImage(bytes);
         doc.addPage(pw.Page(pageFormat:PdfPageFormat(w/dpi*72,h/dpi*72,marginAll:0),build:(_)=>pw.Image(memory,fit:pw.BoxFit.fill)));bytes=await doc.save();}
@@ -260,25 +306,36 @@ class _EditorScreenState extends State<EditorScreen>{
     if(hit!=null&&!selected.contains(hit.id))select(hit);
     if(hit==null&&!multi&&!panMode)setState(()=>selected.clear());
     starts.clear();if(hit!=null){for(final l in p.layers.where((l)=>selected.contains(l.id)&&!l.locked)){starts[l.id]=Layer.fromJson(l.toJson());}}
-    gestureBefore=p.snapshot();startPoint=d.localFocalPoint;startZoom=viewZoom;panStart=viewPan;
+    gestureBefore=starts.isEmpty?null:p.snapshot();startPoint=d.localFocalPoint;startZoom=viewZoom;panStart=viewPan;
+    snapX..clear()..addAll([0.0,p.width/2,p.width.toDouble()]);
+    snapY..clear()..addAll([0.0,p.height/2,p.height.toDouble()]);
+    dragLocalBounds=null;
+    if(snap&&starts.length==1){
+      final moving=p.layers.firstWhere((l)=>starts.containsKey(l.id));
+      dragLocalBounds=renderer.bounds(moving);
+      for(final sibling in p.layers.where((e)=>e.id!=moving.id&&e.visible)){
+        final b=MatrixUtils.transformRect(renderer.matrix(sibling),renderer.bounds(sibling));
+        snapX.addAll([b.left,b.center.dx,b.right]);snapY.addAll([b.top,b.center.dy,b.bottom]);
+      }
+    }
   }
   void gestureMove(ScaleUpdateDetails d,double zoom){
     if(starts.isEmpty){setState((){if(d.pointerCount>1)viewZoom=(startZoom*d.scale).clamp(.1,30).toDouble();viewPan=panStart+d.localFocalPoint-startPoint;});return;}
     final delta=(d.localFocalPoint-startPoint)/zoom;
-    setState((){
+    {
       for(final l in p.layers){final start=starts[l.id];if(start==null)continue;
         l.x=start.x+delta.dx;l.y=start.y+delta.dy;
         if(snap&&starts.length==1){
-          final bb=MatrixUtils.transformRect(renderer.matrix(l),renderer.bounds(l));
+          final bb=MatrixUtils.transformRect(renderer.matrix(l),dragLocalBounds??renderer.bounds(l));
           final dx=[l.x-bb.left,0.0,l.x-bb.right],dy=[l.y-bb.top,0.0,l.y-bb.bottom];
-          final xs=[0.0,p.width/2,p.width.toDouble()],ys=[0.0,p.height/2,p.height.toDouble()];
-          for(final sibling in p.layers.where((e)=>e.id!=l.id&&e.visible)){final b=MatrixUtils.transformRect(renderer.matrix(sibling),renderer.bounds(sibling));xs.addAll([b.left,b.center.dx,b.right]);ys.addAll([b.top,b.center.dy,b.bottom]);}
+          final xs=snapX,ys=snapY;
           double closest(double value,List<double> targets,List<double> offsets){double best=value,dist=8/zoom;for(final t in targets){for(final o in offsets){final v=t+o;if((v-value).abs()<dist){dist=(v-value).abs();best=v;}}}return best;}
           l.x=closest(l.x,xs,dx);l.y=closest(l.y,ys,dy);
         }
         if(d.pointerCount>1){l.scale=(start.scale*d.scale).clamp(.05,10).toDouble();l.rotation=(start.rotation+d.rotation*180/math.pi).clamp(-360,360).toDouble();}
       }
-    });
+    }
+    redraw();
   }
   void gestureEnd(ScaleEndDetails d){if(gestureBefore!=null){history.record(gestureBefore!,p.snapshot());gestureBefore=null;scheduleSave();setState((){});}starts.clear();}
   Widget viewport()=>LayoutBuilder(builder:(context,b){
@@ -288,9 +345,10 @@ class _EditorScreenState extends State<EditorScreen>{
     final zoom=(fit*viewZoom).clamp(.001,10).toDouble();
     final size=Size(p.width*zoom,p.height*zoom);
     canvasOrigin=Offset((b.maxWidth-size.width)/2,(workspaceHeight-size.height)/2)+viewPan;
+    if(b.maxHeight<dockHeight+8)return const ColoredBox(color:Color(0xff090b0d));
     return ColoredBox(color:const Color(0xff090b0d),child:Stack(clipBehavior:Clip.hardEdge,children:[
       Positioned(left:0,top:0,right:0,height:workspaceHeight.toDouble(),child:Stack(clipBehavior:Clip.hardEdge,children:[
-        Positioned(left:canvasOrigin.dx,top:canvasOrigin.dy,width:size.width,height:size.height,child:CustomPaint(painter:ArtPainter(renderer,Set.of(selected),grid,zoom))),
+        Positioned(left:canvasOrigin.dx,top:canvasOrigin.dy,width:size.width,height:size.height,child:CustomPaint(painter:ArtPainter(renderer,Set.of(selected),grid,zoom,revision:canvasRevision))),
         Positioned.fill(child:GestureDetector(behavior:HitTestBehavior.opaque,onScaleStart:(d)=>gestureStart(d,zoom),onScaleUpdate:(d)=>gestureMove(d,zoom),onScaleEnd:gestureEnd)),
       ])),
       Positioned(left:8,right:8,bottom:6,child:Row(children:[
@@ -298,7 +356,7 @@ class _EditorScreenState extends State<EditorScreen>{
           key:const ValueKey('workspace-zoom'),
           onPressed:()async{
             double v=(zoom*100).clamp(10,1000).toDouble();
-            final result=await showDialog<double>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:Text('Zoom ${v.round()}%'),content:Slider(min:10,max:1000,value:v,onChanged:(x)=>local(()=>v=x)),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,v),child:const Text('Apply'))])));
+            final result=await settledDialog<double>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:Text('Zoom ${v.round()}%'),content:Slider(min:10,max:1000,value:v,onChanged:(x)=>local(()=>v=x)),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,v),child:const Text('Apply'))])));
             if(result!=null&&mounted)setState(()=>viewZoom=result/100/fit);
           },
           style:TextButton.styleFrom(backgroundColor:const Color(0xff191d22),minimumSize:const Size(48,48),padding:const EdgeInsets.symmetric(horizontal:12)),
@@ -362,13 +420,13 @@ class _EditorScreenState extends State<EditorScreen>{
       Row(children:[Expanded(child:Text(name,style:const TextStyle(fontSize:12))),Text(value.toStringAsFixed(max<=5?2:0),style:const TextStyle(color:accent,fontSize:12)),if(reset!=null)IconButton(visualDensity:VisualDensity.compact,tooltip:'Reset $name',onPressed:l.locked?null:()=>update((e)=>setter(e,reset)),icon:const Icon(Icons.restart_alt,size:16))]),
       Slider(value:value.clamp(min,max).toDouble(),min:min,max:max,
         onChangeStart:l.locked?null:(_)=>sliderBefore=p.snapshot(),
-        onChanged:l.locked?null:(v)=>setState(()=>setter(l,v)),
+        onChanged:l.locked?null:(v){setState(()=>setter(l,v));redraw();},
         onChangeEnd:l.locked?null:(_){if(sliderBefore!=null){history.record(sliderBefore!,p.snapshot());sliderBefore=null;}scheduleSave();setState((){});})
     ]);
   }
   Future<void> colorDialog(String title,int initial,ValueChanged<int> apply)async{
     var value=Color(initial);final text=TextEditingController(text:initial.toRadixString(16).padLeft(8,'0').toUpperCase());
-    final result=await showDialog<int>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    final result=await settledDialog<int>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       Container(height:38,color:value),const SizedBox(height:10),
       TextField(controller:text,decoration:const InputDecoration(labelText:'AARRGGBB hex'),onChanged:(s){final v=int.tryParse(s.replaceAll('#',''),radix:16);if(v!=null&&(s.length==6||s.length==8||s.length==7||s.length==9)){local(()=>value=Color(s.replaceAll('#','').length==6?v|0xff000000:v));}}),
       for(final pair in [('Hue',0,360.0),('Saturation',1,1.0),('Lightness',2,1.0)])...[
@@ -384,12 +442,12 @@ class _EditorScreenState extends State<EditorScreen>{
   Widget colorButton(String name,int value,ValueChanged<int> apply)=>ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name),trailing:Container(width:30,height:30,decoration:BoxDecoration(color:Color(value),border:Border.all(color:Colors.white38),borderRadius:BorderRadius.circular(8))),onTap:()=>colorDialog(name,value,apply));
   Future<void> editText(Layer l)async{
     final c=TextEditingController(text:l.text);
-    final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Edit text'),content:TextField(controller:c,autofocus:true,maxLines:5,maxLength:1000,decoration:const InputDecoration(hintText:'Type here')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text),child:const Text('Apply'))]));
-    c.dispose();if(result!=null&&mounted)update((e)=>e.text=result);
+    final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Edit text'),content:TextField(controller:c,autofocus:true,maxLines:5,maxLength:1000,decoration:const InputDecoration(hintText:'Type here')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text),child:const Text('Apply'))]));
+    c.dispose();if(result!=null&&mounted&&p.layers.contains(l)&&!l.locked)change(()=>l.text=result);
   }
   Future<void> nameDialog(String initial,ValueChanged<String> apply)async{
     final c=TextEditingController(text:initial);
-    final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Rename'),content:TextField(controller:c,autofocus:true,maxLength:80),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Save'))]));
+    final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Rename'),content:TextField(controller:c,autofocus:true,maxLength:80),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Save'))]));
     c.dispose();if(result!=null&&result.isNotEmpty&&mounted)apply(result);
   }
   List<Layer> get filteredLayers=>p.layers.reversed.where((l)=>(layerFilter=='All'||(layerFilter=='Locked'?l.locked:l.type==layerFilter.toLowerCase()))&&l.name.toLowerCase().contains(layerQuery.toLowerCase())).toList();
@@ -499,7 +557,7 @@ class _EditorScreenState extends State<EditorScreen>{
   void resize(int w,int h){if(w<16||h<16||w>8192||h>8192){notice('Use 16–8192 pixels');return;}change((){if(p.flag('smartResize')){final sx=w/p.width,sy=h/p.height;for(final l in p.layers){l.x*=sx;l.y*=sy;l.scale=(l.scale*math.min(sx,sy)).clamp(.05,10).toDouble();}}p.width=w;p.height=h;viewZoom=1;viewPan=Offset.zero;});}
   Future<void> customSize()async{
     final w=TextEditingController(text:p.width.toString()),h=TextEditingController(text:p.height.toString());
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Canvas dimensions'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:w,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Width (px)')),const SizedBox(height:10),TextField(controller:h,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Height (px)'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Apply'))]));
+    final ok=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Canvas dimensions'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:w,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Width (px)')),const SizedBox(height:10),TextField(controller:h,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Height (px)'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Apply'))]));
     if(ok==true&&mounted)resize(int.tryParse(w.text)??0,int.tryParse(h.text)??0);w.dispose();h.dispose();
   }
   Widget canvasPanel()=>Column(children:[
@@ -546,7 +604,7 @@ class _EditorScreenState extends State<EditorScreen>{
     final current=options.contains(value)?value:options.first;
     return Padding(padding:const EdgeInsets.symmetric(vertical:4),child:OutlinedButton(
       onPressed:changed==null?null:()async{
-        final next=await showModalBottomSheet<T>(context:context,useSafeArea:true,isScrollControlled:true,showDragHandle:true,
+        final next=await settledSheet<T>(context:context,useSafeArea:true,isScrollControlled:true,showDragHandle:true,
           builder:(ctx)=>SafeArea(top:false,child:FractionallySizedBox(heightFactor:.64,
             child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               Padding(padding:const EdgeInsets.fromLTRB(20,0,20,8),child:Text(label,style:Theme.of(ctx).textTheme.titleLarge)),
@@ -574,31 +632,32 @@ class _EditorScreenState extends State<EditorScreen>{
   Widget extraRange(Layer l,String label,String key,double fallback,double min,double max)=>range(label,l.number(key,fallback,min,max),min,max,(e,v)=>e.extra[key]=v,reset:fallback);
   Widget projectRange(String label,String key,double fallback,double min,double max,{bool integer=false})=>Column(children:[
     Row(children:[Expanded(child:Text(label)),Text(p.number(key,fallback,min,max).toStringAsFixed(integer||max>5?0:2),style:const TextStyle(color:accent)),IconButton(tooltip:'Reset',onPressed:()=>change(()=>p.extra.remove(key)),icon:const Icon(Icons.restart_alt,size:16))]),
-    Slider(value:p.number(key,fallback,min,max),min:min,max:max,divisions:integer?(max-min).round():null,onChangeStart:(_)=>sliderBefore=p.snapshot(),onChanged:(v)=>setState(()=>p.extra[key]=integer?v.round():v),onChangeEnd:(_){if(sliderBefore!=null){history.record(sliderBefore!,p.snapshot());sliderBefore=null;}scheduleSave();setState((){});})
+    Slider(value:p.number(key,fallback,min,max),min:min,max:max,divisions:integer?(max-min).round():null,onChangeStart:(_)=>sliderBefore=p.snapshot(),onChanged:(v){setState(()=>p.extra[key]=integer?v.round():v);redraw();},onChangeEnd:(_){if(sliderBefore!=null){history.record(sliderBefore!,p.snapshot());sliderBefore=null;}scheduleSave();setState((){});})
   ]);
   Future<void> addMenu()async{
-    await showModalBottomSheet<void>(context:context,showDragHandle:true,useSafeArea:true,isScrollControlled:true,builder:(ctx)=>SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(16),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    final action=await settledSheet<VoidCallback>(context:context,showDragHandle:true,useSafeArea:true,isScrollControlled:true,builder:(ctx)=>SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(16),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Text('Add to canvas',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
       for(final item in <(String,IconData,VoidCallback)>[
         ('Text',Icons.text_fields,()=>add('text')),('Curved text',Icons.title,(){add('text');update((l)=>l.curve=65);}),
         ('Photo',Icons.image_outlined,importImage),('Vector shape',Icons.category_outlined,()=>showPanel('Objects',section:'Shapes')),('Sticker',Icons.auto_awesome_outlined,()=>showPanel('Objects',section:'Stickers')),
         ('Freehand draw',Icons.draw,drawDialog),('QR code',Icons.qr_code,qrDialog),('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first)),('Quotes',Icons.format_quote,quotes)
-      ])ListTile(leading:Icon(item.$2),title:Text(item.$1),onTap:(){Navigator.pop(ctx);item.$3();})
+      ])ListTile(leading:Icon(item.$2),title:Text(item.$1),onTap:()=>Navigator.pop(ctx,item.$3))
     ]))));
+    if(mounted)action?.call();
   }
   Future<void> quotes()async{
     final values=['Make it happen.','Less, but better.','Create something today.','Progress over perfection.','Dream. Design. Do.','Stay curious.'];
-    final result=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Quote library'),children:values.map((v)=>SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,v),child:Text(v))).toList()));
+    final result=await settledDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Quote library'),children:values.map((v)=>SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,v),child:Text(v))).toList()));
     if(result!=null&&mounted)add('text',text:result);
   }
   Future<void> qrDialog()async{
     final c=TextEditingController();
-    final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('QR code'),content:TextField(controller:c,maxLength:500,maxLines:3,decoration:const InputDecoration(hintText:'URL or text')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Generate'))]));
+    final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('QR code'),content:TextField(controller:c,maxLength:500,maxLines:3,decoration:const InputDecoration(hintText:'URL or text')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Generate'))]));
     c.dispose();if(result==null||result.isEmpty||!mounted)return;
     try{QrCode.fromData(data:result,errorCorrectLevel:QrErrorCorrectLevel.M);add('qr',text:result,width:400,height:400);update((l){l.fill=0xff000000;l.fill2=0xffffffff;l.name='QR code';});setState(()=>panel='Style');}catch(e){notice('QR content too long');}
   }
   Future<void> drawDialog()async{
-    final result=await showDialog<List<List<List<double>>>>(context:context,builder:(ctx)=>const DrawingDialog());
+    final result=await settledDialog<List<List<List<double>>>>(context:context,builder:(ctx)=>const DrawingDialog());
     if(result==null||result.isEmpty||!mounted)return;
     add('brush',width:p.width*.8,height:p.width*.8);update((l){l.name='Freehand drawing';l.stroke=12;l.extra['paths']=result;});
     setState(()=>panel='Style');
@@ -613,7 +672,7 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Future<void> reorderDialog()async{
     final items=p.layers.reversed.toList();
-    final result=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:const Text('Reorder layers'),content:SizedBox(width:300,height:320,child:ReorderableListView(onReorder:(old,next)=>local((){if(next>old)next--;final l=items.removeAt(old);items.insert(next,l);}),children:[for(final l in items)ListTile(key:ValueKey(l.id),title:Text(l.name),leading:const Icon(Icons.drag_handle))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Apply'))])));
+    final result=await settledDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:const Text('Reorder layers'),content:SizedBox(width:300,height:320,child:ReorderableListView(onReorder:(old,next)=>local((){if(next>old)next--;final l=items.removeAt(old);items.insert(next,l);}),children:[for(final l in items)ListTile(key:ValueKey(l.id),title:Text(l.name),leading:const Icon(Icons.drag_handle))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Apply'))])));
     if(result==true&&mounted)change(()=>p.layers=items.reversed.toList());
   }
   Future<void> mergeSelected()async{
@@ -663,7 +722,7 @@ class _EditorScreenState extends State<EditorScreen>{
     final raw=l.extra['gradientColors'];final colors=raw is List&&raw.whereType<int>().length>=2?raw.whereType<int>().take(24).toList():[l.fill,l.fill2];
     final old=l.extra['gradientStops'];
     final stops=old is List&&old.length==colors.length&&old.every((x)=>x is num)?old.map((x)=>(x as num).toDouble().clamp(0,1).toDouble()).toList():List.generate(colors.length,(i)=>i/(colors.length-1));
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:const Text('Gradient stops'),content:SizedBox(width:300,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    final ok=await settledDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:const Text('Gradient stops'),content:SizedBox(width:300,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       for(var i=0;i<colors.length;i++)...[
         Row(children:[Expanded(child:colorButton('Stop ${i+1}',colors[i],(v)=>local(()=>colors[i]=v))),if(colors.length>2)IconButton(onPressed:()=>local((){colors.removeAt(i);stops.removeAt(i);}),icon:const Icon(Icons.remove_circle_outline))]),
         Slider(value:stops[i],min:0,max:1,onChanged:(v)=>local(()=>stops[i]=v))
@@ -680,7 +739,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Scanlines',[projectRange('Opacity','scanlines',0,0,1),projectRange('Spacing','scanSpacing',10,2,100)])
   ]);
   Future<void> recoverAutosave()async{
-    try{final f=await storage(),backup=File('${f.path}.recovery');if(!await backup.exists()){notice('No recovery snapshot');return;}final next=Project.decode(await backup.readAsString());await hydrate(next);if(!mounted)return;setState((){p=next;selected.clear();history.clear();});notice('Recovered previous autosave');}catch(e){notice('Recovery failed: $e');}
+    try{final f=await storage(),backup=File('${f.path}.recovery');if(!await backup.exists()){notice('No recovery snapshot');return;}final next=Project.decode(await backup.readAsString());await replaceProject(next);if(!mounted)return;notice('Recovered previous autosave');}catch(e){notice('Recovery failed: $e');}
   }
   Future<Directory> projectDir()async{final dir=Directory('${(await getApplicationDocumentsDirectory()).path}/projects');await dir.create(recursive:true);return dir;}
   Future<void> checkpoint()async{
@@ -688,7 +747,7 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Future<List<File>> versions()async{final dir=await projectDir();final files=await dir.list().where((e)=>e is File&&e.path.endsWith('.tlp')).cast<File>().toList();files.sort((a,b)=>b.lastModifiedSync().compareTo(a.lastModifiedSync()));return files;}
   Future<void> openVersion(File file)async{
-    try{final next=decodeBundle(await file.readAsBytes());await hydrate(next);if(!mounted)return;setState((){p=next;selected.clear();history.clear();viewZoom=1;viewPan=Offset.zero;});scheduleSave();notice('Project version opened');}catch(e){notice('Open failed: $e');}
+    try{final next=decodeBundle(await file.readAsBytes());await replaceProject(next);if(!mounted)return;scheduleSave();notice('Project version opened');}catch(e){notice('Open failed: $e');}
   }
   List<int> get brandColors=>p.extra['palette'] is List?(p.extra['palette'] as List).whereType<int>().take(40).toList():[0xffb9f56a,0xff101215,0xffffffff];
   Widget projectsPanel()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -757,7 +816,7 @@ class _EditorScreenState extends State<EditorScreen>{
     ]));
   }
   Future<void> choosePanel()async{
-    final next=await showModalBottomSheet<String>(
+    final next=await settledSheet<String>(
       context:context,useSafeArea:true,isScrollControlled:true,showDragHandle:true,
       builder:(ctx)=>SafeArea(top:false,child:FractionallySizedBox(heightFactor:.75,child:Column(children:[
         Align(alignment:Alignment.centerLeft,child:Padding(padding:const EdgeInsets.fromLTRB(20,0,20,8),
@@ -811,22 +870,24 @@ class _EditorScreenState extends State<EditorScreen>{
     ]),actions:[editorActions(roomy)]),body:SafeArea(top:false,child:Stack(children:[
       LayoutBuilder(builder:(ctx,b){
         final art = RepaintBoundary(key:const ValueKey('artboard'),child:viewport());
-        if(!inspectorVisible)return Stack(fit:StackFit.expand,children:[
-          art,
-          Positioned(right:8,top:8,child:FilledButton.tonalIcon(
+        final screen=MediaQuery.sizeOf(ctx);
+        final landscape=screen.width>=580&&screen.width>screen.height*1.15;
+        final keyboard=MediaQuery.viewInsetsOf(ctx).bottom>0;
+        final fraction = keyboard && !landscape ? .20 : (b.maxHeight < 560 ? .42 : .51);
+        final inspectorWidth=(b.maxWidth*.42).clamp(286.0,440.0).toDouble();
+        // Preserve the same widget ancestry during IME and inspector transitions.
+        return Stack(fit:StackFit.expand,children:[
+          Flex(direction:landscape?Axis.horizontal:Axis.vertical,children:[
+            Expanded(flex:inspectorVisible?(landscape?58:(fraction*100).round()):100,child:art),
+            if(inspectorVisible)...[
+              if(landscape)const VerticalDivider(width:1)else const Divider(height:1),
+              if(landscape)SizedBox(width:inspectorWidth,child:properties())else Expanded(flex:100-(fraction*100).round(),child:properties()),
+            ],
+          ]),
+          if(!inspectorVisible)Positioned(right:8,top:8,child:FilledButton.tonalIcon(
             onPressed:()=>setState(()=>inspectorVisible=true),
             icon:const Icon(Icons.tune),label:const Text('Show inspector'),
           )),
-        ]);
-        if(b.maxWidth>=580 && b.maxWidth>b.maxHeight*1.15){
-          final width=(b.maxWidth*.42).clamp(286.0,440.0).toDouble();
-          return Row(children:[Expanded(child:art),const VerticalDivider(width:1),SizedBox(width:width,child:properties())]);
-        }
-        if(b.maxHeight<340&&MediaQuery.viewInsetsOf(ctx).bottom>0)return properties();
-        final fraction = b.maxHeight < 560 ? .42 : .51;
-        return Column(children:[
-          SizedBox(height:b.maxHeight*fraction,child:art),
-          const Divider(height:1),Expanded(child:properties()),
         ]);
       }),
       if(busy)const Positioned.fill(child:ColoredBox(color:Colors.black87,child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[CircularProgressIndicator(),SizedBox(height:16),Text('Rendering artwork…')]))))

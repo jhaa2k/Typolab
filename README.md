@@ -47,3 +47,10 @@ Get the direct APK from the latest GitHub Release instead of extracting the Acti
 - [SHA-256 checksums](https://github.com/jhaa2k/Typolab/releases/latest/download/SHA256SUMS.txt)
 
 CI reads every ZIP entry and checks CRCs, confirms the native ABI, and verifies the APK signature before publishing. Actions artifacts are retained without additional compression. The release files are debug-signed for testing, not production signing. Back up projects before uninstalling if Android reports a signature conflict. If the APK is incomplete or corrupt, download again and compare its SHA-256 checksum.
+
+## 1.2.1 stability and performance
+- Await dialog/sheet route disposal before freeing text controllers or starting another modal.
+- Stable workspace ancestry while keyboard opens; no portrait layout subtree replacement on IME inset changes.
+- Canvas-only repaint during layer drag, cached snap targets, cheaper preview compositing and extrusion sampling. Full-resolution export still uses the full-quality renderer.
+- Serialized autosave and off-main-isolate encoding, safe project image cache swap and disposal.
+- CI runs debug widget regression tests, then distributes optimized release-mode APKs with integrity and signature checks. The exact intermittent device crash still requires device verification and the first exception from logcat if it recurs.

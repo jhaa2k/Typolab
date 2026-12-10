@@ -35,17 +35,17 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Unit tests
         run: flutter test
-      - name: Build universal debug APK
+      - name: Build universal release APK
         run: |
           set -euo pipefail
-          flutter build apk --debug
+          flutter build apk --release
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-debug.apk dist/TypoLab-universal.apk
-      - name: Build ARM64 debug APK
+          cp build/app/outputs/flutter-apk/app-release.apk dist/TypoLab-universal.apk
+      - name: Build ARM64 release APK
         run: |
           set -euo pipefail
-          flutter build apk --debug --target-platform android-arm64
-          cp build/app/outputs/flutter-apk/app-debug.apk dist/TypoLab-arm64-v8a.apk
+          flutter build apk --release --target-platform android-arm64
+          cp build/app/outputs/flutter-apk/app-release.apk dist/TypoLab-arm64-v8a.apk
       - name: Validate APK ZIP integrity, ABI and signatures
         run: |
           set -euo pipefail
@@ -73,5 +73,5 @@ jobs:
           gh release create "$tag" dist/TypoLab-arm64-v8a.apk dist/TypoLab-universal.apk dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" \
             --title "TypoLab Android build ${GITHUB_RUN_NUMBER}" \
-            --notes "Verified debug APKs. Download the ARM64 APK directly for ARM64 Android devices, or the universal APK for other supported ABIs. No ZIP extraction required. SHA-256 checksums included. Debug signing is intended for testing; back up projects before replacing a build signed with a different key." \
+            --notes "Verified optimized release-mode APKs. Download the ARM64 APK directly for ARM64 Android devices, or the universal APK for other supported ABIs. No ZIP extraction required. SHA-256 checksums included. The generated Android host uses test signing; back up projects before replacing a build signed with a different key." \
             --latest

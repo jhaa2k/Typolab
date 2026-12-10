@@ -2,12 +2,16 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:characters/characters.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'model.dart';
 import 'stickers.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
-  StudioRenderer(this.project,this.images);
+  StudioRenderer(this.project,this.images,{this.preview=false,this.previewZoom=1});
+  final bool preview;
+  final double previewZoom;
+  final _bounds=<String,Rect>{};
   final Project project;
   final Map<String,ui.Image> images;
   TextPainter textPainter(Layer l,String text,{Paint? foreground,Color? color}){
@@ -21,7 +25,8 @@ class StudioRenderer {
       ..layout(minWidth:l.option('box','Wrap')=='Fixed box'?l.w:0,maxWidth:l.option('box','Wrap')=='Auto width'?double.infinity:math.max(1.0,l.w));
   }
   StudioSticker? _sticker(Layer l) => l.type == 'sticker' ? stickerById(l.shape) : null;
-  Rect bounds(Layer l){
+  Rect bounds(Layer l)=>_bounds.putIfAbsent(l.id,()=>_measure(l));
+  Rect _measure(Layer l){
     if (_sticker(l) != null) {
       final artwork = Rect.fromCenter(center: Offset.zero, width: l.size, height: l.size);
       return l.flag('badge') ? Rect.fromLTRB(artwork.left-l.number('padL',20,0,400),artwork.top-l.number('padT',12,0,400),artwork.right+l.number('padR',20,0,400),artwork.bottom+l.number('padB',12,0,400)) : artwork;
@@ -127,7 +132,8 @@ class StudioRenderer {
     final glow=l.number('glow',0,0,100);
     if(glow>0)draw(Paint()..color=Color(l.color('glowColor',0xffb9f56a)).withOpacity(l.number('glowOpacity',.8,0,1))..maskFilter=MaskFilter.blur(BlurStyle.normal,glow/2),Offset.zero);
     final count=l.depth.round(),angle=rad(l.light);
-    for(var i=count;i>0;i--){
+    final step=preview?math.max(1,(1/(previewZoom*l.scale).clamp(.05,1)).floor()):1;
+    for(var i=count;i>0;i-=step){
       final tone=Color.lerp(Color(l.depthColor),Colors.black,i/math.max(1,count)*.4)!;
       draw(Paint()..color=tone,Offset(math.cos(angle)*i,math.sin(angle)*i));
     }
@@ -158,13 +164,14 @@ class StudioRenderer {
     return ColorFilter.matrix(multiply(bc,multiply(sat,hue)));
   }
   void layer(Canvas c,Layer l,{bool glassPass=false}){
-    if(!l.visible)return;
+    if(!l.visible||l.opacity<=0)return;
     final b=bounds(l);
     c.save();c.transform(matrix(l).storage);
     final p=Paint()..color=Colors.white.withOpacity(l.opacity)..blendMode=blends[l.blend];
     if(l.blur>0)p.imageFilter=ui.ImageFilter.blur(sigmaX:l.blur/2,sigmaY:l.blur/2);
     p.colorFilter=filter(l);
-    c.saveLayer(null,p);
+    final composite=l.opacity<1||l.blend!=0||l.blur>0||p.colorFilter!=null;
+    if(composite)c.saveLayer(null,p);
     if(l.type=='text'||l.type=='sticker'){
       if(l.flag('badge')){final rr=RRect.fromRectAndRadius(b,Radius.circular(l.number('badgeRadius',16,0,500)));c.drawRRect(rr,Paint()..color=Color(l.color('badgeColor',0x99000000)));final sw=l.number('badgeStroke',0,0,40);if(sw>0)c.drawRRect(rr,Paint()..color=Color(l.color('badgeStrokeColor',0xffffffff))..style=PaintingStyle.stroke..strokeWidth=sw);}
       drawText(c,l,b);
@@ -182,12 +189,12 @@ class StudioRenderer {
       if(l.shadow>0)c.drawPath(path.shift(Offset(l.shadowX,l.shadowY)),Paint()..color=Color(l.shadowColor)..maskFilter=MaskFilter.blur(BlurStyle.normal,l.shadow/2));
       if(l.type=='image'&&images[l.asset]!=null){
         c.save();c.clipPath(path);
-        c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:FilterQuality.high);c.restore();
+        c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);c.restore();
       }else{c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
       for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}
       if(l.stroke>0)c.drawPath(path,Paint()..color=Color(l.strokeColor)..strokeWidth=l.stroke..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.round);
     }
-    c.restore();c.restore();
+    if(composite)c.restore();c.restore();
   }
   void background(Canvas c,Rect r){
     final p=Paint()..color=Color(project.bg);
@@ -195,10 +202,11 @@ class StudioRenderer {
     c.drawRect(r,p);
   }
   void paint(Canvas c,{bool? transparent,Set<String> selected=const {},bool grid=false,bool checker=false}){
+    _bounds.clear();
     final size=Size(project.width.toDouble(),project.height.toDouble()),r=Offset.zero&size;
     c.save();c.clipRect(r);
     if((transparent??project.transparent)&&checker){
-      const step=32.0;for(double y=0;y<size.height;y+=step){for(double x=0;x<size.width;x+=step){
+      final step=preview?math.max(32.0,8/previewZoom):32.0;for(double y=0;y<size.height;y+=step){for(double x=0;x<size.width;x+=step){
         c.drawRect(Rect.fromLTWH(x,y,step,step),Paint()..color=((x~/step+y~/step).isEven?const Color(0xff343941):const Color(0xff292e35)));
       }}
     }
@@ -206,7 +214,8 @@ class StudioRenderer {
     grading.extra['warmth']=project.number('warmth',0,-100,100);
     final globalFilter=filter(grading);
     // Isolate artwork from the checkerboard, and apply post effects before the guides.
-    c.saveLayer(r,Paint()..colorFilter=globalFilter);
+    final isolate=globalFilter!=null||((transparent??project.transparent)&&(checker||project.number('vignette',0)>0||project.number('grain',0)>0||project.number('scanlines',0)>0));
+    if(isolate)c.saveLayer(r,Paint()..colorFilter=globalFilter);
     if(!(transparent??project.transparent))background(c,r);
     for(var i=0;i<project.layers.length;i++){
       final l=project.layers[i];if(!l.visible)continue;
@@ -231,13 +240,13 @@ class StudioRenderer {
     final grain=project.number('grain',0,0,1);
     if(grain>0){
       c.saveLayer(r,Paint()..blendMode=BlendMode.srcATop);
-      final rng=math.Random(137),step=math.max(project.number('grainSize',2,1,20),math.sqrt(r.width*r.height/20000));
+      final rng=math.Random(137),step=math.max(project.number('grainSize',2,1,20),math.sqrt(r.width*r.height/(preview?3000:20000)));
       final dot=Paint();for(double y=0;y<r.height;y+=step){for(double x=0;x<r.width;x+=step){final v=rng.nextInt(256);dot.color=Color.fromARGB((grain*80).round(),v,project.flag('colorGrain')?rng.nextInt(256):v,project.flag('colorGrain')?rng.nextInt(256):v);c.drawRect(Rect.fromLTWH(x,y,step,step),dot);}}
       c.restore();
     }
     final scan=project.number('scanlines',0,0,1);
     if(scan>0){final p=Paint()..color=Colors.black.withOpacity(scan)..blendMode=BlendMode.srcATop;for(double y=0;y<r.height;y+=project.number('scanSpacing',10,2,100))c.drawRect(Rect.fromLTWH(0,y,r.width,1),p);}
-    c.restore();
+    if(isolate)c.restore();
     if(grid){final p=Paint()..color=accent.withOpacity(.25)..strokeWidth=1.5;
       for(double x=0;x<size.width;x+=size.width/project.number('gridCols',8,1,50)){c.drawLine(Offset(x,0),Offset(x,size.height),p);}
       for(double y=0;y<size.height;y+=size.height/project.number('gridRows',8,1,50)){c.drawLine(Offset(0,y),Offset(size.width,y),p);}
@@ -261,8 +270,9 @@ class StudioRenderer {
 }
 
 class ArtPainter extends CustomPainter{
-  ArtPainter(this.renderer,this.selected,this.grid,this.zoom);
+  ArtPainter(this.renderer,this.selected,this.grid,this.zoom,{this.revision}) : super(repaint:revision);
   final StudioRenderer renderer;final Set<String> selected;final bool grid;final double zoom;
-  @override void paint(Canvas canvas,Size size){canvas.scale(zoom);renderer.paint(canvas,selected:selected,grid:grid,checker:true);}
-  @override bool shouldRepaint(covariant ArtPainter oldDelegate)=>true;
+  final ValueNotifier<int>? revision;
+  @override void paint(Canvas canvas,Size size){canvas.scale(zoom);StudioRenderer(renderer.project,renderer.images,preview:true,previewZoom:zoom).paint(canvas,selected:selected,grid:grid,checker:true);}
+  @override bool shouldRepaint(covariant ArtPainter oldDelegate)=>!identical(renderer.project,oldDelegate.renderer.project)||!identical(renderer.images,oldDelegate.renderer.images)||zoom!=oldDelegate.zoom||grid!=oldDelegate.grid||!setEquals(selected,oldDelegate.selected)||!identical(revision,oldDelegate.revision);
 }

@@ -99,4 +99,39 @@ void main() {
     }
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('repeated text dialog apply and cancel survives route teardown', (tester) async {
+    await openEditor(tester,const Size(390,760));
+    await tester.tap(find.byKey(const ValueKey('inspector-section')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Text').last);
+    await tester.pumpAndSettle();
+    for(var i=0;i<3;i++){
+      await tester.ensureVisible(find.text('Edit text'));
+      await tester.tap(find.text('Edit text'));
+      await tester.pumpAndSettle();
+      final field=find.descendant(of:find.byType(AlertDialog),matching:find.byType(TextField));
+      await tester.enterText(field,'Test title $i');
+      await tester.tap(find.text(i.isEven?'Apply':'Cancel'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(),isNull,reason:'text dialog iteration $i');
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('add menu closes before QR editor opens and cancels', (tester) async {
+    await openEditor(tester,const Size(390,760));
+    for(var i=0;i<3;i++){
+      await tester.tap(find.byTooltip('Add object'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('QR code'));
+      await tester.tap(find.text('QR code'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog),findsOneWidget);
+      await tester.enterText(find.descendant(of:find.byType(AlertDialog),matching:find.byType(TextField)),'https://example.com');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(),isNull,reason:'QR iteration $i');
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
 }
