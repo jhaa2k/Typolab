@@ -28,3 +28,14 @@ GitHub Actions runs these steps and uploads the debug APK. Android host scaffold
 
 ## Limits
 3D text is layered extrusion with perspective, not a mesh renderer. Curved text currently supports single-line strings with grapheme placement; complex-script shaping may differ from straight text. The frost pass re-renders underlying layers and does not recursively reapply earlier glass effects. Export is limited to 8192 px per edge and 20 megapixels to reduce memory failures. PDF is rasterized, not editable vector or CMYK. Device testing is required before production release.
+
+## 1.1 — Extended editor
+- Local project versions, previous autosave recovery, ZIP-based .tlp bundle with embedded assets and fonts; legacy JSON import.
+- Projects / Text / Objects / Canvas / Finish tabs, plus existing editing panels.
+- Layer search/filter, drag reorder dialog, batch delete, adjacent-layer raster merge, alignment and center distribution.
+- Arc/wave text, case conversion, text box modes, justify, word spacing, badge padding and border, saved styles.
+- Linear/radial/sweep gradient up to 24 stops, alpha, individual shape corners, parametric star, stacked outlines, multiple text shadows, glow and reflection.
+- Freehand strokes and QR codes; crop offsets/zoom and shape frames; locked image backdrop.
+- Smart resize, configurable grid and safe margins, pan, numeric zoom, sibling/edge snapping.
+- Global grade, vignette, grain and scanlines; WebP via Android Bitmap encoder; custom export dimensions.
+- Limits: raster merge is adjacent visible unlocked layers; blending with unselected layers may change appearance. Grouping remains selection-based. WebP encoder on Android below API 30 uses legacy codec. Local projects only; no cloud sync. SVG, true vector path editing, rich inline spans, AI segmentation and full 3D mesh lighting are not yet implemented.

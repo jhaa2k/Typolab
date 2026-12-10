@@ -14,5 +14,12 @@ void main(){
     h.record(before,p.snapshot());p.restore(h.undo(p.snapshot())!);expect(p.width,1080);
     p.restore(h.redo(p.snapshot())!);expect(p.width,720);
   });
+  test('Advanced properties survive project and undo roundtrip',(){
+    final p=Project();final l=Layer('a','text','Text',20,30);
+    l.extra={'gradientColors':[0xffff0000,0xff00ff00,0xff0000ff],'gradientStops':[0.0,.5,1.0],'badge':true,'outlines':[{'width':12.0,'color':0xff000000}]};
+    p.layers.add(l);p.extra={'vignette':.5,'gridRows':12};
+    final q=Project.decode(p.encode());expect(q.layers.single.flag('badge'),true);expect(q.layers.single.effects('outlines').single['width'],12.0);expect(q.number('vignette',0),.5);
+    final h=History(),before=q.snapshot();q.extra['vignette']=.8;h.record(before,q.snapshot());q.restore(h.undo(q.snapshot())!);expect(q.number('vignette',0),.5);
+  });
   test('Rejects unsupported project version',(){expect(()=>Project.decode('{"version":2}'),throwsFormatException);});
 }

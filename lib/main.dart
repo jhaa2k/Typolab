@@ -86,7 +86,7 @@ class _EditorScreenState extends State<EditorScreen>{
   void notice(String s){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s),duration:const Duration(seconds:2)));}
   void scheduleSave(){if(!autoSave)return;saveTimer?.cancel();saveTimer=Timer(const Duration(milliseconds:550),()=>persist());}
   Future<void> persist()async{
-    try{final f=await storage();final tmp=File('${f.path}.tmp');await tmp.writeAsString(p.encode(),flush:true);await tmp.rename(f.path);}
+    try{final f=await storage();final tmp=File('${f.path}.tmp');await tmp.writeAsString(p.encode(),flush:true);if(await f.exists()){await f.copy('${f.path}.recovery');}await tmp.rename(f.path);}
     catch(e){notice('Save failed: $e');}
   }
   void change(VoidCallback action){
@@ -107,7 +107,7 @@ class _EditorScreenState extends State<EditorScreen>{
       if(type=='shape')l.fill=0xffb9f56a;
       if(type=='sticker')l.size=150;
       p.layers.add(l);selected..clear()..add(l.id);
-      panel=type=='text'?'Text':type=='shape'?'Shapes':'Layers';
+      panel=type=='text'?'Text':type=='shape'?'Objects':'Layers';
     });
   }
   void select(Layer l){
@@ -141,12 +141,17 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Future<void> importFont()async{
     try{
-      final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['ttf','otf'],withData:true);
-      if(picked==null)return;final file=picked.files.single;final bytes=file.bytes??await File(file.path!).readAsBytes();
-      if(bytes.length>20*1024*1024){notice('Font must be under 20 MB');return;}
-      final family=file.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'),'_')+'_'+uid();
-      final loader=FontLoader(family)..addFont(Future.value(ByteData.sublistView(bytes)));await loader.load();
-      p.fonts[family]=base64Encode(bytes);if(mounted){update((l)=>l.font=family);setState((){});scheduleSave();}
+      final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['ttf','otf'],withData:true,allowMultiple:true);
+      if(picked==null)return;
+      String? last;int loaded=0;
+      for(final file in picked.files){
+        try{final bytes=file.bytes??await File(file.path!).readAsBytes();if(bytes.length>20*1024*1024)continue;
+          final family=file.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'),'_')+'_'+uid();
+          final loader=FontLoader(family)..addFont(Future.value(ByteData.sublistView(bytes)));await loader.load();
+          p.fonts[family]=base64Encode(bytes);last=family;loaded++;
+        }catch(_){}
+      }
+      if(mounted){if(last!=null)update((l)=>l.font=last!);setState((){});scheduleSave();notice('Loaded $loaded of ${picked.files.length} fonts');}
     }catch(e){notice('Font import failed: $e');}
   }
   Future<void> importProject()async{
@@ -171,7 +176,7 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Uint8List bundle(Project project){
     final bytes=utf8.encode(project.encode()),archive=Archive()..addFile(ArchiveFile('project.json',bytes.length,bytes));
-    return Uint8List.fromList(ZipEncoder().encode(archive));
+    return Uint8List.fromList(ZipEncoder().encodeBytes(archive));
   }
   Project decodeBundle(Uint8List bytes){
     if(bytes.length>=2&&bytes[0]==80&&bytes[1]==75){
@@ -198,13 +203,13 @@ class _EditorScreenState extends State<EditorScreen>{
       return SafeArea(child:Padding(padding:const EdgeInsets.all(20),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('Export artwork',style:Theme.of(ctx).textTheme.headlineSmall),
         const SizedBox(height:12),
-        Wrap(spacing:8,children:['PNG','JPG','PDF'].map((f)=>ChoiceChip(label:Text(f),selected:f==format,onSelected:(_)=>setLocal(()=>format=f))).toList()),
+        Wrap(spacing:8,children:['PNG','JPG','WEBP','PDF'].map((f)=>ChoiceChip(label:Text(f),selected:f==format,onSelected:(_)=>setLocal(()=>format=f))).toList()),
         const SizedBox(height:12),const Text('Output scale'),
         Wrap(spacing:8,children:[1.0,2.0,3.0,4.0].map((s)=>ChoiceChip(label:Text('${s.toInt()}×'),selected:s==scale,onSelected:(_)=>setLocal(()=>scale=s))).toList()),
         SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Custom output dimensions'),value:custom,onChanged:(v)=>setLocal(()=>custom=v)),
         if(custom)Row(children:[Expanded(child:TextFormField(initialValue:customW.toString(),keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Width'),onChanged:(v)=>setLocal(()=>customW=int.tryParse(v)??0))),const SizedBox(width:8),Expanded(child:TextFormField(initialValue:customH.toString(),keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Height'),onChanged:(v)=>setLocal(()=>customH=int.tryParse(v)??0)))]),
         Text('$w × $h pixels',style:const TextStyle(color:accent)),
-        if(format=='JPG')... [Text('JPEG quality: ${quality.round()}%'),Slider(value:quality,min:10,max:100,onChanged:(v)=>setLocal(()=>quality=v))],
+        if(format=='JPG'||format=='WEBP')... [Text('Quality: ${quality.round()}%'),Slider(value:quality,min:10,max:100,onChanged:(v)=>setLocal(()=>quality=v))],
         if(format!='JPG')SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Transparent background'),value:transparent,onChanged:(v)=>setLocal(()=>transparent=v)),
         if(format=='PDF')... [const Text('PDF print resolution'),Wrap(spacing:8,children:[72.0,150.0,300.0,600.0].map((v)=>ChoiceChip(label:Text('${v.toInt()} DPI'),selected:dpi==v,onSelected:(_)=>setLocal(()=>dpi=v))).toList()),Text('${(w/dpi).toStringAsFixed(2)} × ${(h/dpi).toStringAsFixed(2)} inches')],
         if(!safe)const Text('Reduce output size: mobile safety limit is 20 MP / 8192 px per edge.',style:TextStyle(color:Colors.orange)),
@@ -221,6 +226,7 @@ class _EditorScreenState extends State<EditorScreen>{
       if(data==null)throw StateError('Renderer returned no image');
       var bytes=data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);
       if(format=='JPG'){final decoded=img.decodePng(bytes);if(decoded==null)throw StateError('Image conversion failed');bytes=img.encodeJpg(decoded,quality:quality);}
+      if(format=='WEBP'){final encoded=await const MethodChannel('typolab/export').invokeMethod<Uint8List>('webp',{'png':bytes,'quality':quality,'lossless':transparent});if(encoded==null)throw StateError('WebP conversion failed');bytes=encoded;}
       if(format=='PDF'){final doc=pw.Document();final memory=pw.MemoryImage(bytes);
         doc.addPage(pw.Page(pageFormat:PdfPageFormat(w/dpi*72,h/dpi*72,marginAll:0),build:(_)=>pw.Image(memory,fit:pw.BoxFit.fill)));bytes=await doc.save();}
       await shareFile(bytes,format.toLowerCase());notice('Export prepared');
@@ -275,7 +281,7 @@ class _EditorScreenState extends State<EditorScreen>{
   });
   Widget button(String label,IconData icon,VoidCallback? action)=>OutlinedButton.icon(onPressed:action,icon:Icon(icon,size:17),label:Text(label,style:const TextStyle(fontSize:12)));
   Widget title(String s)=>Padding(padding:const EdgeInsets.only(top:12,bottom:6),child:Text(s.toUpperCase(),style:const TextStyle(fontSize:10,fontWeight:FontWeight.w700,letterSpacing:1.6,color:Colors.white54)));
-  Widget card(String name,List<Widget> children)=>Card(margin:const EdgeInsets.only(bottom:10),child:ExpansionTile(key:PageStorageKey(name),initiallyExpanded:false,tilePadding:const EdgeInsets.symmetric(horizontal:12),title:Text(name,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w600)),childrenPadding:const EdgeInsets.fromLTRB(12,0,12,12),children:children));
+  Widget card(String name,List<Widget> children)=>Card(margin:const EdgeInsets.only(bottom:10),child:ExpansionTile(key:PageStorageKey(name),initiallyExpanded:['Typography','My projects','Shapes','Canvas size','Master color grading','Position & alignment','Fill & gradient','Compositing','Project'].contains(name),tilePadding:const EdgeInsets.symmetric(horizontal:12),title:Text(name,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w600)),childrenPadding:const EdgeInsets.fromLTRB(12,0,12,12),children:children));
   Widget row(List<Widget> children)=>Wrap(spacing:7,runSpacing:6,children:children);
   Widget toggle(String name,bool value,ValueChanged<bool> cb)=>SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name,style:const TextStyle(fontSize:13)),value:value,onChanged:cb);
   Widget range(String name,double value,double min,double max,void Function(Layer,double) setter,{double? reset}){
@@ -293,6 +299,8 @@ class _EditorScreenState extends State<EditorScreen>{
     final result=await showDialog<int>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       Container(height:38,color:value),const SizedBox(height:10),
       TextField(controller:text,decoration:const InputDecoration(labelText:'AARRGGBB hex'),onChanged:(s){final v=int.tryParse(s.replaceAll('#',''),radix:16);if(v!=null&&(s.length==6||s.length==8||s.length==7||s.length==9)){local(()=>value=Color(s.replaceAll('#','').length==6?v|0xff000000:v));}}),
+      for(final pair in [('Hue',0,360.0),('Saturation',1,1.0),('Lightness',2,1.0)])...[
+        Text(pair.$1),Slider(min:0,max:pair.$3,value:[HSLColor.fromColor(value).hue,HSLColor.fromColor(value).saturation,HSLColor.fromColor(value).lightness][pair.$2].clamp(0,pair.$3).toDouble(),onChanged:(v){local((){final h=HSLColor.fromColor(value);value=(pair.$2==0?h.withHue(v):pair.$2==1?h.withSaturation(v):h.withLightness(v)).toColor();text.text=value.value.toRadixString(16).padLeft(8,'0').toUpperCase();});})],
       for(final pair in [('Red',0),('Green',1),('Blue',2),('Alpha',3)])...[
         Text(pair.$1),Slider(min:0,max:255,value:[value.red,value.green,value.blue,value.alpha][pair.$2].toDouble(),onChanged:(v){local((){
           final a=[value.red,value.green,value.blue,value.alpha];a[pair.$2]=v.round();value=Color.fromARGB(a[3],a[0],a[1],a[2]);text.text=value.value.toRadixString(16).padLeft(8,'0').toUpperCase();
@@ -314,7 +322,7 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   List<Layer> get filteredLayers=>p.layers.reversed.where((l)=>(layerFilter=='All'||(layerFilter=='Locked'?l.locked:l.type==layerFilter.toLowerCase()))&&l.name.toLowerCase().contains(layerQuery.toLowerCase())).toList();
   Widget layerPanel()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    row([button('Text',Icons.add,()=>add('text')),button('Image',Icons.image_outlined,importImage),button('Shape',Icons.category_outlined,()=>setState(()=>panel='Shapes')),button('Sticker',Icons.emoji_emotions_outlined,()=>setState(()=>panel='Shapes'))]),
+    row([button('Text',Icons.add,()=>add('text')),button('Image',Icons.image_outlined,importImage),button('Shape',Icons.category_outlined,()=>setState(()=>panel='Objects')),button('Sticker',Icons.emoji_emotions_outlined,()=>setState(()=>panel='Objects'))]),
     Row(children:[Expanded(child:title('Layer stack · ${p.layers.length}')),FilterChip(label:const Text('Multi-select'),selected:multi,onSelected:(v)=>setState(()=>multi=v))]),
     TextField(onChanged:(v)=>setState(()=>layerQuery=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search layers')),
     row([for(final s in ['All','Text','Image','Shape','Locked'])ChoiceChip(label:Text(s),selected:layerFilter==s,onSelected:(_)=>setState(()=>layerFilter=s))]),
@@ -338,7 +346,7 @@ class _EditorScreenState extends State<EditorScreen>{
       button('Edit text',Icons.edit_outlined,l.locked?null:()=>editText(l)),
       const SizedBox(height:8),
       DropdownButtonFormField<String>(value:['sans-serif','serif','monospace',...p.fonts.keys].contains(l.font)?l.font:'sans-serif',isExpanded:true,items:['sans-serif','serif','monospace',...p.fonts.keys].map((s)=>DropdownMenuItem(value:s,child:Text(s.split('_l').first,overflow:TextOverflow.ellipsis,style:TextStyle(fontFamily:s)))).toList(),onChanged:l.locked?null:(s)=>update((e)=>e.font=s!),decoration:const InputDecoration(labelText:'Font family')),
-      const SizedBox(height:8),button('Import TTF / OTF',Icons.file_upload_outlined,importFont),
+      const SizedBox(height:8),button('Batch import TTF / OTF',Icons.file_upload_outlined,importFont),
       range('Size',l.size,8,600,(e,v)=>e.size=v,reset:100),
       range('Weight',l.weight.toDouble(),0,8,(e,v)=>e.weight=v.round().clamp(0,8).toInt(),reset:7),
       range('Text width',l.w,40,p.width.toDouble().clamp(40,8192).toDouble(),(e,v)=>e.w=v),
@@ -366,8 +374,9 @@ class _EditorScreenState extends State<EditorScreen>{
       if(l.type=='image')toggle('Fit image (contain)',l.contain,(v)=>update((e)=>e.contain=v))])
   ]);
   Widget stylePanel(Layer l)=>Column(children:[
-    card('Fill & gradient',[colorButton('Primary color',l.fill,(v)=>update((e)=>e.fill=v)),toggle('Gradient',l.gradient,(v)=>update((e)=>e.gradient=v)),
-      if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e)=>e.fill2=v)),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep'],(v)=>update((e)=>e.extra['gradientType']=v)),button('Edit color stops',Icons.gradient,()=>gradientDialog(l))],
+    card('Fill & gradient',[colorButton('Primary color',l.fill,(v)=>update((e){e.fill=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),if(l.type=='qr')colorButton('QR background',l.fill2,(v)=>update((e)=>e.fill2=v)),
+      if(l.type!='qr'&&l.type!='brush')toggle('Gradient',l.gradient,(v)=>update((e)=>e.gradient=v)),
+      if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e){e.fill2=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep'],(v)=>update((e)=>e.extra['gradientType']=v)),button('Edit color stops',Icons.gradient,()=>gradientDialog(l))],
       range('Stroke',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),colorButton('Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
       if(l.type!='text'&&l.type!='sticker')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
     if(l.type!='brush'&&l.type!='qr')card('Multi-stroke',[pick('Join',['Miter','Round','Bevel'][l.number('join',0,0,2).round()],['Miter','Round','Bevel'],(v)=>update((e)=>e.extra['join']=['Miter','Round','Bevel'].indexOf(v))),...effectRows(l,'outlines'),button('Add outline',Icons.add,()=>addEffect('outlines'))]),
@@ -406,6 +415,7 @@ class _EditorScreenState extends State<EditorScreen>{
   ]);
   Widget setupPanel()=>Column(children:[
     card('Project',[button(p.name,Icons.edit_outlined,()=>nameDialog(p.name,(v)=>change(()=>p.name=v))),const SizedBox(height:6),row([button('New',Icons.note_add_outlined,newProject),button('Open',Icons.folder_open,importProject),button('Save locally',Icons.save_outlined,()async{await persist();notice('Local save requested');}),button('Share project',Icons.ios_share,saveProject)])]),
+    card('Recovery',[button('Recover last autosave',Icons.history,recoverAutosave)]),
     card('Preferences',[toggle('Auto-save',autoSave,(v){setState(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>setState(()=>snap=v)),toggle('Grid',grid,(v)=>setState(()=>grid=v))]),
     const Text('TYPOLAB / NATIVE STUDIO 1.0',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
@@ -518,6 +528,9 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Film grain',[projectRange('Amount','grain',0,0,1),projectRange('Size','grainSize',2,1,20),toggle('Color grain',p.flag('colorGrain'),(v)=>change(()=>p.extra['colorGrain']=v))]),
     card('Scanlines',[projectRange('Opacity','scanlines',0,0,1),projectRange('Spacing','scanSpacing',10,2,100)])
   ]);
+  Future<void> recoverAutosave()async{
+    try{final f=await storage(),backup=File('${f.path}.recovery');if(!await backup.exists()){notice('No recovery snapshot');return;}final next=Project.decode(await backup.readAsString());await hydrate(next);if(!mounted)return;setState((){p=next;selected.clear();history.clear();});notice('Recovered previous autosave');}catch(e){notice('Recovery failed: $e');}
+  }
   Future<Directory> projectDir()async{final dir=Directory('${(await getApplicationDocumentsDirectory()).path}/projects');await dir.create(recursive:true);return dir;}
   Future<void> checkpoint()async{
     try{final dir=await projectDir(),name=p.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'),'_');final file=File('${dir.path}/${name}_${DateTime.now().millisecondsSinceEpoch}.tlp');await file.writeAsBytes(bundle(p),flush:true);notice('Project version saved');if(mounted)setState((){});}catch(e){notice('Version save failed: $e');}

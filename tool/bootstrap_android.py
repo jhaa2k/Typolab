@@ -28,3 +28,58 @@ manifest.write_text(s)
 for qualifier in ['values-v31','values-night-v31']:
     folder=res/qualifier;folder.mkdir(exist_ok=True)
     (folder/'styles.xml').write_text('''<resources><style name="LaunchTheme" parent="@android:style/Theme.Material.NoActionBar"><item name="android:windowSplashScreenBackground">#101215</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/typolab_mark</item><item name="android:windowLightStatusBar">false</item></style><style name="NormalTheme" parent="@android:style/Theme.Material.NoActionBar"><item name="android:windowBackground">#101215</item></style></resources>''')
+
+# Android-native WebP encoding, independent of WebView.
+activity=root/'android/app/src/main/kotlin/com/jhaa2k/typolab/MainActivity.kt'
+activity.parent.mkdir(parents=True,exist_ok=True)
+activity.write_text('''package com.jhaa2k.typolab
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+
+class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "typolab/export")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "webp") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val bytes = call.argument<ByteArray>("png")
+                if (bytes == null) {
+                    result.error("NO_DATA", "Missing raster", null)
+                    return@setMethodCallHandler
+                }
+                val quality = (call.argument<Int>("quality") ?: 95).coerceIn(0, 100)
+                val lossless = call.argument<Boolean>("lossless") ?: false
+                Thread {
+                    var bitmap: Bitmap? = null
+                    try {
+                        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            ?: throw IllegalArgumentException("Invalid PNG")
+                        bitmap = decoded
+                        val format = if (Build.VERSION.SDK_INT >= 30) {
+                            if (lossless) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
+                        } else {
+                            @Suppress("DEPRECATION")
+                            Bitmap.CompressFormat.WEBP
+                        }
+                        val output = ByteArrayOutputStream()
+                        if (!decoded.compress(format, quality, output)) throw IllegalStateException("WebP encoder failed")
+                        val encoded = output.toByteArray()
+                        runOnUiThread { result.success(encoded) }
+                    } catch (e: Exception) {
+                        runOnUiThread { result.error("ENCODE", e.message, null) }
+                    } finally {
+                        bitmap?.recycle()
+                    }
+                }.start()
+            }
+    }
+}
+''')
