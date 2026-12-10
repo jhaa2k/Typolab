@@ -404,9 +404,13 @@ class _EditorScreenState extends State<EditorScreen>{
     pick('Layer filter',layerFilter,['All','Text','Image','Shape','Sticker','Locked'],(value)=>setState(()=>layerFilter=value)),
     const SizedBox(height:6),
     if(p.layers.isEmpty)const Padding(padding:EdgeInsets.all(20),child:Text('Add a text, image or shape layer.')),
-    for(final l in filteredLayers)Container(key:ValueKey(l.id),margin:const EdgeInsets.only(bottom:5),decoration:BoxDecoration(color:selected.contains(l.id)?accent.withOpacity(.12):const Color(0xff1b1e23),borderRadius:BorderRadius.circular(8),border:Border.all(color:selected.contains(l.id)?accent.withOpacity(.6):Colors.transparent)),
+    for(final l in filteredLayers)Card(
+      key:ValueKey(l.id),margin:const EdgeInsets.only(bottom:6),elevation:0,clipBehavior:Clip.antiAlias,
+      color:selected.contains(l.id)?accent.withOpacity(.12):const Color(0xff1b1e23),
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10),
+        side:BorderSide(color:selected.contains(l.id)?accent.withOpacity(.6):Colors.transparent)),
       child:ListTile(dense:true,onTap:()=>select(l),onLongPress:()=>nameDialog(l.name,(v)=>change(()=>l.name=v)),
-        leading:Icon(l.type=='text'?Icons.text_fields:l.type=='image'?Icons.image_outlined:Icons.category_outlined,size:19),
+        leading:Icon(l.type=='text'?Icons.text_fields:l.type=='image'?Icons.image_outlined:l.type=='sticker'?Icons.auto_awesome_outlined:Icons.category_outlined,size:19),
         title:Text(l.name,maxLines:1,overflow:TextOverflow.ellipsis),subtitle:(!l.visible || l.locked || l.group.isNotEmpty)?Text([
           if(!l.visible)'Hidden',if(l.locked)'Locked',if(l.group.isNotEmpty)'Grouped',
         ].join(' · '),maxLines:2,overflow:TextOverflow.ellipsis):null,
