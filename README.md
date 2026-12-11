@@ -126,3 +126,6 @@ Canvas view uses compact, consistently aligned icon menu entries and explicit to
 
 ## 3.8 Tone Studio
 Offline photo recipe editor: black and white input levels, gamma, three editable internal points on a master tone curve, six selective HSL bands, source/adjusted preview and luminance histogram. Preview processing uses a bounded thumbnail and debounced single-worker jobs. Apply generates a full-size derived PNG (up to 12MP source), retains the source asset and recipe, and supports reopening or resetting while the tone output is current. Other destructive photo operations start a new recipe chain. This is a re-editable cached recipe, not a live generalized modifier stack.
+
+## 3.9 RGB curves and local LUTs
+Tone Studio adds independent red, green and blue curves (three internal monotonic control points each) after the master tone mapping, followed by existing selective HSL and optional 3D .cube LUT with adjustable intensity. Supports 2–33 grid points per axis, DOMAIN_MIN/MAX, red-fastest indexing, trilinear interpolation, and 2 MB text limit. Rejects malformed, 1D and combined LUT files. Imported LUT text persists in the re-editable recipe, not an external path. No network required. Source image and alpha preserved within existing 12MP limit.

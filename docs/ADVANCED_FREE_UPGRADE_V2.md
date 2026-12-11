@@ -103,3 +103,6 @@ Do not advertise these pending acceptance criteria as passed based on compilatio
 
 ## v3.8 implementation update
 Tone Studio adds input black/white levels, gamma, piecewise-linear master curve (three adjustable interior points), one selectable HSL hue band per recipe, adjusted luminance histogram, and original/edited preview. Stored `toneSource`, `toneOutput`, and `toneRecipe` keep the immediate source editable. Apply regenerates a derived image on an isolate at source pixel dimensions for supported images up to 12 MP. Preview is debounced and bounded. Full per-channel curves, simultaneous multi-band HSL, LUT and generalized modifier stack remain pending. CI and physical device QA required.
+
+## v3.9 implementation update
+Independent master/red/green/blue tone curves and local 3D .cube LUT import (2–33³, trilinear interpolation, domain bounds, strength 0–100%, embedded recipe). LUTs with unsupported directives or invalid sample counts are rejected. Full per-channel free-point curves, multiple simultaneous HSL ranges, generalized modifier stack and device acceptance tests remain pending.

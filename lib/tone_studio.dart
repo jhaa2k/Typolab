@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
+import 'cube_lut.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -6,22 +9,28 @@ import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 
 class ToneRecipe{
-  const ToneRecipe({this.black=0,this.white=1,this.gamma=1,this.curve=const [.25,.5,.75],this.band=0,this.hue=0,this.saturation=0,this.lightness=0});
+  const ToneRecipe({this.black=0,this.white=1,this.gamma=1,this.curve=const [.25,.5,.75],this.redCurve=const [.25,.5,.75],this.greenCurve=const [.25,.5,.75],this.blueCurve=const [.25,.5,.75],this.lutData='',this.lutName='',this.lutIntensity=1,this.band=0,this.hue=0,this.saturation=0,this.lightness=0});
   final double black,white,gamma,hue,saturation,lightness;
-  final List<double> curve;
+  final List<double> curve,redCurve,greenCurve,blueCurve;
+  final String lutData,lutName;
+  final double lutIntensity;
   final int band;
-  Map<String,dynamic> toJson()=>{'black':black,'white':white,'gamma':gamma,'curve':curve,'band':band,'hue':hue,'saturation':saturation,'lightness':lightness};
+  Map<String,dynamic> toJson()=>{'black':black,'white':white,'gamma':gamma,'curve':curve,'redCurve':redCurve,'greenCurve':greenCurve,'blueCurve':blueCurve,'lutData':lutData,'lutName':lutName,'lutIntensity':lutIntensity,'band':band,'hue':hue,'saturation':saturation,'lightness':lightness};
   factory ToneRecipe.fromJson(dynamic data){
     if(data is! Map)return const ToneRecipe();
     double n(String key,double fallback,double lo,double hi){final v=data[key];return v is num&&v.isFinite?v.toDouble().clamp(lo,hi).toDouble():fallback;}
     final black=n('black',0,0,.95),white=n('white',1,black+.01,1);
-    final raw=data['curve'];
-    final points=raw is List&&raw.length==3&&raw.every((v)=>v is num&&v.isFinite)?(raw.map((v)=>(v as num).toDouble().clamp(0,1).toDouble()).toList()..sort()):[.25,.5,.75];
-    return ToneRecipe(black:black,white:white,gamma:n('gamma',1,.2,3),curve:points,band:n('band',0,0,5).round(),hue:n('hue',0,-90,90),saturation:n('saturation',0,-1,1),lightness:n('lightness',0,-1,1));
+    List<double> points(String key){final raw=data[key];return raw is List&&raw.length==3&&raw.every((v)=>v is num&&v.isFinite)?(raw.map((v)=>(v as num).toDouble().clamp(0,1).toDouble()).toList()..sort()):[.25,.5,.75];}
+    final dataValue=data['lutData'],nameValue=data['lutName'];
+    return ToneRecipe(black:black,white:white,gamma:n('gamma',1,.2,3),curve:points('curve'),redCurve:points('redCurve'),greenCurve:points('greenCurve'),blueCurve:points('blueCurve'),lutData:dataValue is String&&dataValue.length<=maxCubeTextLength?dataValue:'',lutName:nameValue is String?nameValue.substring(0,math.min(120,nameValue.length)):'',lutIntensity:n('lutIntensity',1,0,1),band:n('band',0,0,5).round(),hue:n('hue',0,-90,90),saturation:n('saturation',0,-1,1),lightness:n('lightness',0,-1,1));
   }
 }
 double _unit(num x)=>x.clamp(0,1).toDouble();
 int _byte(num x)=>(x*255).round().clamp(0,255).toInt();
+List<int> channelTable(List<double> curve){
+  final points=[0.0,...curve,1.0];
+  return List.generate(256,(i){final x=i/255*4,s=math.min(3,x.floor()),t=x-s;return _byte(points[s]+(points[s+1]-points[s])*t);});
+}
 List<int> toneTable(ToneRecipe raw){
   final r=ToneRecipe.fromJson(raw.toJson()),points=[0.0,...r.curve,1.0];
   return List.generate(256,(i){
@@ -53,11 +62,13 @@ Uint8List toneThumbnail(Uint8List source){
 }
 ToneRender renderTone(ToneJob job){
   final source=_decode(job.source),r=ToneRecipe.fromJson(job.recipe.toJson()),table=toneTable(r);
+  final rt=channelTable(r.redCurve),gt=channelTable(r.greenCurve),bt=channelTable(r.blueCurve);
+  final lut=r.lutData.isNotEmpty&&r.lutIntensity>0?parseCube(r.lutData):null;
   final out=img.Image(width:source.width,height:source.height,numChannels:4);
   final histogram=List<int>.filled(64,0),selective=r.hue!=0||r.saturation!=0||r.lightness!=0;
   for(var y=0;y<source.height;y++){for(var x=0;x<source.width;x++){
     final p=source.getPixel(x,y),alpha=_byte(p.aNormalized);
-    var red=table[_byte(p.rNormalized)]/255,green=table[_byte(p.gNormalized)]/255,blue=table[_byte(p.bNormalized)]/255;
+    var red=rt[table[_byte(p.rNormalized)]]/255,green=gt[table[_byte(p.gNormalized)]]/255,blue=bt[table[_byte(p.bNormalized)]]/255;
     if(selective&&alpha>0){
       final high=math.max(red,math.max(green,blue)),low=math.min(red,math.min(green,blue)),delta=high-low;
       var light=(high+low)/2;
@@ -74,6 +85,7 @@ ToneRender renderTone(ToneJob job){
         red=rr+m;green=gg+m;blue=bb+m;
       }
     }
+    if(lut!=null&&alpha>0){final mapped=lut.sample(red,green,blue);red+=(mapped.$1-red)*r.lutIntensity;green+=(mapped.$2-green)*r.lutIntensity;blue+=(mapped.$3-blue)*r.lutIntensity;}
     out.setPixelRgba(x,y,_byte(red),_byte(green),_byte(blue),alpha);
     if(alpha>0)histogram[((.2126*red+.7152*green+.0722*blue)*63).round().clamp(0,63).toInt()]++;
   }}
@@ -88,7 +100,26 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
   late ToneRecipe recipe=widget.initial;
   Uint8List? thumbnail,preview;
   List<int> histogram=const [];
-  String section='Levels';
+  String section='Levels',curveChannel='Master';
+  bool importingLut=false;
+  String? lutError;
+  String get curveKey=>switch(curveChannel){'Red'=>'redCurve','Green'=>'greenCurve','Blue'=>'blueCurve',_=>'curve'};
+  List<double> get selectedCurve=>switch(curveChannel){'Red'=>recipe.redCurve,'Green'=>recipe.greenCurve,'Blue'=>recipe.blueCurve,_=>recipe.curve};
+  Future<void> importLut()async{
+    if(importingLut)return;
+    setState((){importingLut=true;lutError=null;});
+    try{
+      final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['cube'],withData:true);
+      if(picked==null||!mounted)return;
+      final file=picked.files.single,bytes=file.bytes;
+      if(bytes==null||bytes.length>maxCubeTextLength)throw const FormatException('LUT exceeds 2 MB or cannot be read');
+      final source=utf8.decode(bytes);
+      final size=await compute(validateCube,source);
+      if(!mounted)return;
+      edit({'lutData':source,'lutName':'${file.name} · $size³','lutIntensity':1.0});
+    }catch(e){if(mounted)setState(()=>lutError=e.toString());}
+    finally{if(mounted)setState(()=>importingLut=false);}
+  }
   String? error;
   bool original=false,running=false,queued=false;
   Timer? debounce;
@@ -124,7 +155,7 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
         Expanded(flex:2,child:bytes==null?Center(child:Text(error??'Preparing preview…')):Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true)),
         if(h>=400)SizedBox(height:42,width:double.infinity,child:CustomPaint(painter:_Histogram(histogram,Theme.of(context).colorScheme.primary))),
         SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:[
-          for(final name in ['Levels','Curve','HSL'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(name),selected:section==name,onSelected:(_)=>setState(()=>section=name))),
+          for(final name in ['Levels','Curve','HSL','LUT'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(name),selected:section==name,onSelected:(_)=>setState(()=>section=name))),
           FilterChip(label:const Text('Original'),selected:original,onSelected:(v)=>setState(()=>original=v)),
         ])),
         Expanded(flex:3,child:ListView(key:ValueKey(section),children:[
@@ -134,8 +165,19 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
             control('White point',recipe.white,.01,1,(v)=>edit({'white':math.max(v,recipe.black+.01)})),
             control('Gamma',recipe.gamma,.2,3,(v)=>edit({'gamma':v})),
           ]else if(section=='Curve')...[
-            SizedBox(height:90,child:CustomPaint(painter:_CurvePreview(recipe.curve,Theme.of(context).colorScheme.primary))),
-            for(var i=0;i<3;i++)control(['Shadows','Midtones','Highlights'][i],recipe.curve[i],0,1,(v){final points=List<double>.of(recipe.curve);points[i]=v.clamp(i==0?0:points[i-1],i==2?1:points[i+1]).toDouble();edit({'curve':points});}),
+            SizedBox(height:46,child:ListView(scrollDirection:Axis.horizontal,children:[for(final name in ['Master','Red','Green','Blue'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(name),selected:curveChannel==name,onSelected:(_)=>setState(()=>curveChannel=name)))])),
+            SizedBox(height:90,child:CustomPaint(painter:_CurvePreview(selectedCurve,switch(curveChannel){'Red'=>Colors.redAccent,'Green'=>Colors.greenAccent,'Blue'=>Colors.blueAccent,_=>Theme.of(context).colorScheme.primary}))),
+            for(var i=0;i<3;i++)control(['Shadows','Midtones','Highlights'][i],selectedCurve[i],0,1,(v){final points=List<double>.of(selectedCurve);points[i]=v.clamp(i==0?0:points[i-1],i==2?1:points[i+1]).toDouble();edit({curveKey:points});}),
+            TextButton(onPressed:()=>edit({curveKey:[.25,.5,.75]}),child:const Text('Reset channel')),
+          ]else if(section=='LUT')...[
+            OutlinedButton.icon(onPressed:importingLut?null:importLut,icon:const Icon(Icons.file_open),label:Text(importingLut?'Reading LUT…':'Import .cube LUT')),
+            if(lutError!=null)Text(lutError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+            if(recipe.lutData.isNotEmpty)...[
+              Text(recipe.lutName,maxLines:2,overflow:TextOverflow.ellipsis),
+              control('LUT intensity',recipe.lutIntensity,0,1,(v)=>edit({'lutIntensity':v})),
+              TextButton(onPressed:()=>edit({'lutData':'','lutName':'','lutIntensity':1.0}),child:const Text('Remove LUT')),
+            ],
+            const Text('3D .cube, 2–33 grid points per axis. Local processing only.',style:TextStyle(fontSize:11)),
           ]else...[
             const Text('Selective hue range · one active band'),
             SizedBox(height:46,child:ListView(scrollDirection:Axis.horizontal,children:[
@@ -147,7 +189,7 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
           ],
         ])),
       ])),
-      actions:[TextButton(onPressed:()=>edit(const ToneRecipe().toJson()),child:const Text('Reset')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:thumbnail==null?null:()=>Navigator.pop(context,recipe),child:const Text('Apply'))],
+      actions:[TextButton(onPressed:()=>edit(const ToneRecipe().toJson()),child:const Text('Reset')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:thumbnail==null||importingLut?null:()=>Navigator.pop(context,recipe),child:const Text('Apply'))],
     );
   }
 }
