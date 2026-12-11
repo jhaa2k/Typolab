@@ -9,6 +9,7 @@ import 'creative_tools.dart';
 import 'vector_tools.dart';
 import 'svg_import.dart';
 import 'rich_type.dart';
+import 'studio_effects.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
@@ -103,17 +104,21 @@ class StudioRenderer {
   Paint fill(Layer l,Rect b,{double alpha=1}){
     final p=Paint()..color=Color(l.fill).withOpacity(Color(l.fill).opacity*alpha);
     if(l.gradient){
-      final a=rad(l.gradientAngle),v=Offset(math.cos(a)*b.width/2,math.sin(a)*b.height/2);
+      final a=rad(l.gradientAngle),spread=l.number('gradientSpread',1,.1,3),v=Offset(math.cos(a)*b.width/2,math.sin(a)*b.height/2)*spread;
+      final center=Offset(b.left+b.width*l.number('gradientX',.5,0,1),b.top+b.height*l.number('gradientY',.5,0,1));
+      final tile=switch(l.option('gradientRepeat','Clamp')){'Repeat'=>TileMode.repeated,'Mirror'=>TileMode.mirror,_=>TileMode.clamp};
       final values=l.extra['gradientColors'];
       final colors=(values is List&&values.whereType<int>().length>=2?values.whereType<int>().take(24).toList():[l.fill,l.fill2]).map((v)=>Color(v).withOpacity(Color(v).opacity*alpha)).toList();
       final raw=l.extra['gradientStops'];
       List<double>? stops;
       if(raw is List&&raw.length==colors.length&&raw.every((e)=>e is num)){stops=raw.map((e)=>(e as num).toDouble().clamp(0,1).toDouble()).toList()..sort();}
-      if(l.option('gradientType','Linear')=='Radial'){p.shader=ui.Gradient.radial(b.center,math.max(1.0,math.max(b.width,b.height)/2),colors,stops);}
-      else if(l.option('gradientType','Linear')=='Sweep'){p.shader=ui.Gradient.sweep(b.center,colors,stops,TileMode.clamp,a,a+2*math.pi);}
-      else{p.shader=ui.Gradient.linear(b.center-v,b.center+v,colors,stops);}
+      if(l.option('gradientType','Linear')=='Radial'){p.shader=ui.Gradient.radial(center,math.max(1.0,math.max(b.width,b.height)/2*spread),colors,stops,tile);}
+      else if(l.option('gradientType','Linear')=='Sweep'){p.shader=ui.Gradient.sweep(center,colors,stops,tile,a,a+2*math.pi);}
+      else{p.shader=ui.Gradient.linear(center-v,center+v,colors,stops,tile);}
     }return p;
   }
+  bool mesh(Layer l)=>l.gradient&&l.option('gradientType','Linear')=='Mesh';
+  List<Color> meshColors(Layer l)=>[Color(l.color('meshTL',l.fill)),Color(l.color('meshTR',l.fill2)),Color(l.color('meshBL',0xfffa74bb)),Color(l.color('meshBR',0xff3a66f6))];
   void drawText(Canvas c,Layer l,Rect b){
     final sticker = _sticker(l);
     final box = Rect.fromCenter(center: Offset.zero, width: l.size, height: l.size);
@@ -163,7 +168,8 @@ class StudioRenderer {
     }
     if(l.stroke>0)draw(Paint()..color=Color(l.strokeColor)..style=PaintingStyle.stroke..strokeWidth=l.stroke..strokeJoin=StrokeJoin.round,Offset.zero);
     final texture=images[l.option('texture','')];
-    if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
+    if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawMesh(c,b.inflate(1),meshColors(l),preview:preview);c.restore();c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
+    innerLighting(c,b.inflate(l.size),l,(canvas,shift,paint){canvas.save();canvas.translate(shift.dx,shift.dy);if(silhouette!=null){canvas.drawPath(silhouette,paint);}else if((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){final t=textPainter(l,l.text,foreground:paint);t.paint(canvas,Offset(-t.width/2,-t.height/2));t.dispose();}canvas.restore();});
     if (sticker != null) drawStickerDetails(c, sticker, box);
   }
   void textureFill(Canvas c,Layer l,Rect b,ui.Image image){
@@ -229,7 +235,8 @@ class StudioRenderer {
         if(fade>0)c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.radial(b.center,math.max(b.width,b.height)*.72,[Colors.white,Colors.white,Colors.white.withOpacity(1-fade)],[0,.45,1]));
         if(mask.isNotEmpty)applyImageMask(c,b,mask);
         if(tint>0||fade>0||mask.isNotEmpty)c.restore();c.restore();
-      }else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
+      }else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawMesh(c,b,meshColors(l),preview:preview);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
+      if(!openPath&&l.type=='shape')innerLighting(c,b.inflate(60),l,(canvas,shift,paint)=>canvas.drawPath(path.shift(shift),paint));
       for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}
       final edge=l.number('edgeLight',0,0,1);if(edge>0)c.drawPath(path,Paint()..style=PaintingStyle.stroke..strokeWidth=math.max(1.0,math.min(b.width,b.height)*.012)..shader=ui.Gradient.linear(b.topLeft,b.bottomRight,[Colors.white.withOpacity(edge),Colors.transparent,Colors.black.withOpacity(edge*.4)]));
       if(l.stroke>0)c.drawPath(patternPath(path,l),Paint()..color=Color(l.strokeColor)..strokeWidth=l.stroke..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.round..strokeCap=strokeCapFor(l.option('lineCap','Round')));
@@ -238,6 +245,7 @@ class StudioRenderer {
   }
   Path patternPath(Path path,Layer l)=>l.flag('dashed')?dashPath(path,l.number('dashLength',24,2,200),l.number('dashGap',12,2,200),l.number('dashOffset',0,0,400)):path;
   void background(Canvas c,Rect r){
+    if(project.flag('bgMesh')){drawMesh(c,r,[Color(project.color('bgMeshTL',project.bg)),Color(project.color('bgMeshTR',0xff5876a7)),Color(project.color('bgMeshBL',0xffca6299)),Color(project.color('bgMeshBR',0xff222b53))],preview:preview);return;}
     final p=Paint()..color=Color(project.bg);
     if(project.flag('bgGradient')){final a=rad(project.number('bgAngle',90,0,360)),v=Offset(math.cos(a)*r.width/2,math.sin(a)*r.height/2);p.shader=ui.Gradient.linear(r.center-v,r.center+v,[Color(project.bg),Color(project.color('bg2',0xff536735))]);}
     c.drawRect(r,p);
