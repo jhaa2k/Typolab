@@ -133,6 +133,26 @@ class StudioRenderer {
   void drawLayerMesh(Canvas c,Layer l,Rect b){
     if(l.option('gradientType','Linear')=='Freeform'){drawFreeform(c,b,readGradientPoints(l.extra['freeformPoints'],fallback:[l.fill,l.fill2,0xfffa74bb,0xff3a66f6]),l.number('freeformPower',2,1,5),preview:preview);}else{drawMesh(c,b,meshColors(l),preview:preview);}
   }
+  Paint outlinePaint(Layer l,Rect b){
+    final p=Paint()..color=Color(l.strokeColor)..style=PaintingStyle.stroke..strokeWidth=l.stroke..strokeJoin=StrokeJoin.round..strokeCap=strokeCapFor(l.option('lineCap','Round'));
+    if(l.flag('strokeGradient')){
+      final angle=rad(l.number('strokeGradientAngle',0,0,360)),axis=Offset(math.cos(angle),math.sin(angle));
+      final extent=math.max(1.0,(axis.dx.abs()*b.width+axis.dy.abs()*b.height)/2);
+      p.color=Colors.white;
+      p.shader=ui.Gradient.linear(b.center-axis*extent,b.center+axis*extent,[Color(l.strokeColor),Color(l.color('strokeGradientEnd',0xffb9f56a))]);
+    }
+    return p;
+  }
+  void longShadow(Canvas c,Layer l,void Function(Paint,Offset) draw){
+    final length=l.number('longShadowLength',0,0,160),color=Color(l.color('longShadowColor',0xff000000)),alpha=color.opacity*l.number('longShadowOpacity',.8,0,1);
+    if(length<=0||alpha<=0)return;
+    final angle=rad(l.number('longShadowAngle',135,0,360)),axis=Offset(math.cos(angle),math.sin(angle));
+    final count=math.max(1,math.min(preview?32:96,length.ceil()));
+    c.saveLayer(null,Paint()..color=Colors.white.withOpacity(alpha));
+    final p=Paint()..color=color.withOpacity(1);
+    for(var i=count;i>=1;i--)draw(p,axis*(length*i/count));
+    c.restore();
+  }
   void drawText(Canvas c,Layer l,Rect b){
     final sticker = _sticker(l);
     final box = Rect.fromCenter(center: Offset.zero, width: l.size, height: l.size);
@@ -168,6 +188,7 @@ class StudioRenderer {
       if(blur>0)p.maskFilter=MaskFilter.blur(BlurStyle.normal,blur/2);
       draw(p,Offset(s['x'] is num?(s['x'] as num).toDouble():8,s['y'] is num?(s['y'] as num).toDouble():8));
     }
+    longShadow(c,l,(paint,offset)=>draw(paint,offset));
     final glow=l.number('glow',0,0,100);
     if(glow>0)draw(Paint()..color=Color(l.color('glowColor',0xffb9f56a)).withOpacity(l.number('glowOpacity',.8,0,1))..maskFilter=MaskFilter.blur(BlurStyle.normal,glow/2),Offset.zero);
     final step=preview?math.max(1,(1/(previewZoom*l.scale).clamp(.05,1)).floor()):1;
@@ -176,7 +197,9 @@ class StudioRenderer {
     for(final s in l.effects('outlines').reversed){
       draw(Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..style=PaintingStyle.stroke..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()],Offset.zero);
     }
-    if(l.stroke>0)draw(Paint()..color=Color(l.strokeColor)..style=PaintingStyle.stroke..strokeWidth=l.stroke..strokeJoin=StrokeJoin.round,Offset.zero);
+    if(l.stroke>0)draw(outlinePaint(l,b),Offset.zero);
+    final fillOpacity=l.number('fillOpacity',1,0,1);
+    if(fillOpacity<1)c.saveLayer(null,Paint()..color=Colors.white.withOpacity(fillOpacity));
     final texture=images[l.option('texture','')];
     if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawLayerMesh(c,l,b.inflate(1));c.restore();c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
     if(hasFillPattern(l)){
@@ -186,6 +209,7 @@ class StudioRenderer {
       drawFillPattern(c,b.inflate(l.size),l,preview:preview);
       c.restore();c.restore();
     }
+    if(fillOpacity<1)c.restore();
     innerLighting(c,b.inflate(l.size),l,(canvas,shift,paint){canvas.save();canvas.translate(shift.dx,shift.dy);if(silhouette!=null){canvas.drawPath(silhouette,paint);}else if((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){final t=textPainter(l,l.text,foreground:paint);t.paint(canvas,Offset(-t.width/2,-t.height/2));t.dispose();}canvas.restore();});
     if(usesPixelOrnaments(l)){
       final text=textPainter(l,l.text);
@@ -244,15 +268,19 @@ class StudioRenderer {
     else{
       final path=shape(l,b);
       final openPath=(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.flag('svgNoFill');
+      if(l.type=='shape'&&!openPath)longShadow(c,l,(paint,offset)=>c.drawPath(path.shift(offset),paint));
       final depth=l.number('objectDepth',0,0,50).round(),angle=rad(l.number('objectLight',135,0,360));
       final step=preview?math.max(1,(1/(previewZoom*l.scale).clamp(.05,1)).floor()):1;
       for(var i=openPath?0:depth;i>0;i-=step){c.drawPath(path.shift(Offset(math.cos(angle)*i,math.sin(angle)*i)),Paint()..color=Color.lerp(Color(l.color('objectSide',0xff353b40)),Colors.black,i/math.max(1,depth)*.3)!);}
       if(l.shadow>0&&!openPath)c.drawPath(path.shift(Offset(l.shadowX,l.shadowY)),Paint()..color=Color(l.shadowColor)..maskFilter=MaskFilter.blur(BlurStyle.normal,l.shadow/2));
+      final fillOpacity=l.number('fillOpacity',1,0,1);
+      if(fillOpacity<1)c.saveLayer(null,Paint()..color=Colors.white.withOpacity(fillOpacity));
       if(l.type=='image'&&images[l.asset]!=null){
         c.save();c.clipPath(path);
         final tint=l.number('overlayTint',0,0,1),fade=l.number('edgeFade',0,0,1),mask=readMaskStrokes(l.extra['maskStrokes']);
         final directional=l.flag('directionalFade')&&l.number('fadeStrength',1,0,1)>0;
-        if(tint>0||fade>0||directional||mask.isNotEmpty)c.saveLayer(b,Paint());
+        final maskInvert=l.flag('maskInvert'),maskStrength=l.number('maskStrength',1,0,1),masked=maskStrength>0&&(mask.isNotEmpty||maskInvert);
+        if(tint>0||fade>0||directional||masked)c.saveLayer(b,Paint());
         c.save();c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);c.restore();
         if(tint>0)c.drawRect(b,Paint()..blendMode=BlendMode.srcATop..color=Color(l.color('overlayColor',0xffb9f56a)).withOpacity(tint));
         if(fade>0)c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.radial(b.center,math.max(b.width,b.height)*.72,[Colors.white,Colors.white,Colors.white.withOpacity(1-fade)],[0,.45,1]));
@@ -262,14 +290,15 @@ class StudioRenderer {
           final direction=l.flag('fadeReverse')?-axis:axis;
           c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.linear(b.center-direction*extent,b.center+direction*extent,[Colors.white,Colors.white,Colors.white.withOpacity(1-l.number('fadeStrength',1,0,1))],[0,l.number('fadeStart',.35,0,.95),1]));
         }
-        if(mask.isNotEmpty)applyImageMask(c,b,mask);
-        if(tint>0||fade>0||directional||mask.isNotEmpty)c.restore();c.restore();
+        if(masked)applyImageMask(c,b,mask,inverted:maskInvert,strength:maskStrength);
+        if(tint>0||fade>0||directional||masked)c.restore();c.restore();
       }else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawLayerMesh(c,l,b);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
       if(!openPath&&l.type=='shape'&&hasFillPattern(l)){c.save();c.clipPath(path);drawFillPattern(c,b,l,preview:preview);c.restore();}
+      if(fillOpacity<1)c.restore();
       if(!openPath&&l.type=='shape')innerLighting(c,b.inflate(60),l,(canvas,shift,paint)=>canvas.drawPath(path.shift(shift),paint));
       for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}
       final edge=l.number('edgeLight',0,0,1);if(edge>0)c.drawPath(path,Paint()..style=PaintingStyle.stroke..strokeWidth=math.max(1.0,math.min(b.width,b.height)*.012)..shader=ui.Gradient.linear(b.topLeft,b.bottomRight,[Colors.white.withOpacity(edge),Colors.transparent,Colors.black.withOpacity(edge*.4)]));
-      if(l.stroke>0)c.drawPath(patternPath(path,l),Paint()..color=Color(l.strokeColor)..strokeWidth=l.stroke..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.round..strokeCap=strokeCapFor(l.option('lineCap','Round')));
+      if(l.stroke>0)c.drawPath(patternPath(path,l),outlinePaint(l,b));
     }
     if(composite)c.restore();c.restore();
   }

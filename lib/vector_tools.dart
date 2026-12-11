@@ -108,16 +108,21 @@ List<Map<String,dynamic>> readMaskStrokes(dynamic raw){
   return result;
 }
 /// Caller isolates the artwork; composite an editable alpha mask over it.
-void applyImageMask(Canvas c,Rect b,List<Map<String,dynamic>> strokes){
-  if(strokes.isEmpty)return;
+void applyImageMask(Canvas c,Rect b,List<Map<String,dynamic>> strokes,{bool inverted=false,double strength=1}){
+  strength=strength.clamp(0,1).toDouble();
+  if(strength==0||(strokes.isEmpty&&!inverted))return;
   c.saveLayer(b,Paint()..blendMode=BlendMode.dstIn);
-  c.drawRect(b,Paint()..color=Colors.white);
+  if(strength<1){
+    c.drawRect(b,Paint()..color=Colors.white.withOpacity(1-strength));
+    c.saveLayer(b,Paint()..blendMode=BlendMode.plus..color=Colors.white.withOpacity(strength));
+  }
+  if(!inverted)c.drawRect(b,Paint()..color=Colors.white);
   final unit=math.min(b.width,b.height);
   for(final s in strokes){
     final points=s['points'] as List;final radius=(s['radius'] as num).toDouble()*unit,feather=(s['feather'] as num).toDouble();
     Offset at(List p)=>Offset(b.left+(p[0] as num).toDouble()*b.width,b.top+(p[1] as num).toDouble()*b.height);
     final first=at(points.first as List);
-    final pen=Paint()..color=Colors.white..blendMode=(s['restore']==true?BlendMode.srcOver:BlendMode.dstOut)..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round..strokeWidth=radius*2;
+    final pen=Paint()..color=Colors.white..blendMode=((s['restore']==true)!=inverted?BlendMode.srcOver:BlendMode.dstOut)..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round..strokeWidth=radius*2;
     if(feather>0)pen.maskFilter=MaskFilter.blur(BlurStyle.normal,math.max(.1,radius*feather*.5));
     if(points.length==1){c.drawCircle(first,radius,pen);}else{
       final path=Path()..moveTo(first.dx,first.dy);
@@ -125,10 +130,12 @@ void applyImageMask(Canvas c,Rect b,List<Map<String,dynamic>> strokes){
       pen.style=PaintingStyle.stroke;c.drawPath(path,pen);
     }
   }
+  if(strength<1)c.restore();
   c.restore();
 }
 class ImageMaskDialog extends StatefulWidget{
-  const ImageMaskDialog({super.key,required this.aspect,required this.initial,required this.paintImage});
+  const ImageMaskDialog({super.key,required this.aspect,required this.initial,required this.paintImage,this.inverted=false,this.strength=1});
+  final bool inverted;final double strength;
   final double aspect;final List<Map<String,dynamic>> initial;
   final void Function(Canvas,Rect) paintImage;
   @override State<ImageMaskDialog> createState()=>_ImageMaskDialogState();
@@ -141,13 +148,13 @@ class _ImageMaskDialogState extends State<ImageMaskDialog>{
   void start(Offset p,Size size){current=null;if(strokes.length>=100)return;setState((){removed.clear();strokes.add({'restore':restore,'radius':radius,'feather':feather,'points':<List<double>>[point(p,size)]});current=strokes.length-1;});}
   void move(Offset p,Size s){if(current==null)return;final points=strokes[current!]['points'] as List;if(points.length<1000)setState(()=>points.add(point(p,s)));}
   @override Widget build(BuildContext context)=>AlertDialog(scrollable:true,title:const Text('Image mask'),content:SizedBox(width:340,child:Column(mainAxisSize:MainAxisSize.min,children:[
-    const Text('Paint to erase or restore. Your original image remains unchanged.'),
+    Text(widget.inverted?'Inverted mask: Erase reveals and Restore hides. Original stays unchanged.':'Paint to erase or restore. Your original image remains unchanged.'),
     Row(children:[Expanded(child:ChoiceChip(label:const Text('Erase'),selected:!restore,onSelected:(_)=>setState(()=>restore=false))),Expanded(child:ChoiceChip(label:const Text('Restore'),selected:restore,onSelected:(_)=>setState(()=>restore=true)))]),
     LayoutBuilder(builder:(ctx,limits){
       final width=limits.maxWidth,aspect=widget.aspect.clamp(.1,10).toDouble(),height=math.min(260.0,width/aspect),w=math.min(width,height*aspect);
       return Center(child:SizedBox(width:w,height:height,child:GestureDetector(behavior:HitTestBehavior.opaque,
         onTapUp:(d){start(d.localPosition,Size(w,height));current=null;},onPanStart:(d)=>start(d.localPosition,Size(w,height)),onPanUpdate:(d)=>move(d.localPosition,Size(w,height)),onPanEnd:(_)=>current=null,onPanCancel:()=>current=null,
-        child:CustomPaint(painter:_MaskPreview(widget.paintImage,strokes)))));
+        child:CustomPaint(painter:_MaskPreview(widget.paintImage,strokes,widget.inverted,widget.strength)))));
     }),
     Text('Brush size: ${(radius*200).round()}%'),Slider(min:.005,max:.25,value:radius,onChanged:(v)=>setState(()=>radius=v)),
     Text('Feather: ${(feather*100).round()}%'),Slider(min:0,max:1,value:feather,onChanged:(v)=>setState(()=>feather=v)),
@@ -159,12 +166,13 @@ class _ImageMaskDialogState extends State<ImageMaskDialog>{
   ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,strokes),child:const Text('Apply'))]);
 }
 class _MaskPreview extends CustomPainter{
-  _MaskPreview(this.paintImage,this.strokes);
+  _MaskPreview(this.paintImage,this.strokes,this.inverted,this.strength);
+  final bool inverted;final double strength;
   final void Function(Canvas,Rect) paintImage;final List<Map<String,dynamic>> strokes;
   @override void paint(Canvas c,Size size){
     final b=Offset.zero&size;c.save();c.clipRect(b);
     for(double y=0;y<size.height;y+=12){for(double x=0;x<size.width;x+=12){c.drawRect(Rect.fromLTWH(x,y,12,12),Paint()..color=(x~/12+y~/12).isEven?const Color(0xff49505a):const Color(0xff30363e));}}
-    c.saveLayer(b,Paint());paintImage(c,b);applyImageMask(c,b,strokes);c.restore();c.restore();
+    c.saveLayer(b,Paint());paintImage(c,b);applyImageMask(c,b,strokes,inverted:inverted,strength:strength);c.restore();c.restore();
   }
   @override bool shouldRepaint(covariant _MaskPreview old)=>true;
 }

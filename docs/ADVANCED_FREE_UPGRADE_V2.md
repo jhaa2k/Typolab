@@ -109,3 +109,6 @@ Independent master/red/green/blue tone curves and local 3D .cube LUT import (2â€
 
 ## v3.9.1 implementation update
 All six HSL ranges can be adjusted simultaneously, with independent reset and legacy single-band recipe migration. Hue weights are evaluated against the original hue after curves and accumulated before converting back to RGB. LUT import checks file length before reading. RGB curves and the existing 3D LUT implementation are retained.
+
+## v4.0 implementation update
+Mask inversion and mask strength, separate fill opacity, two-color gradient strokes and bounded directional long shadows are implemented. Effects use existing layer.extra metadata and participate in history/project save. Fill opacity applies to the face and pattern, not decoration, inner lighting or outline. Mask inversion uses the complementary alpha composition; strength mixes with unmasked image. Long shadows use discrete translated silhouettes, not true continuous swept geometry. Vector document mode rejects unsupported effects. CI and physical QA required.

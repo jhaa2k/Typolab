@@ -132,3 +132,6 @@ Tone Studio adds independent red, green and blue curves (three internal monotoni
 
 ## 3.9.1 Selective color refinements
 Independent simultaneous HSL ranges, per-range reset and old-recipe migration. LUT import verifies size before reading rather than loading arbitrary file contents into memory. Retains v3.9 RGB curves and local 3D cube LUTs.
+
+## 4.0 Compositing and type effects
+Image masks support inversion and mask strength with matching brush preview. Text, stickers, shapes and images have separate fill opacity, excluding outer effects and outlines. Primary strokes can use a two-color directional gradient. Text, stickers and closed shapes support bounded directional long shadows, composited at a single opacity. Effects remain editable and persisted. Vector document export rejects new unsupported effects. No new dependencies.
