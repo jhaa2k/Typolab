@@ -12,7 +12,7 @@ const blends = [BlendMode.srcOver, BlendMode.multiply, BlendMode.screen,
 class Layer {
   Layer(this.id, this.type, this.name, this.x, this.y);
   String id, type, name;
-  String text = 'YOUR TEXT', font = 'sans-serif', shape = 'Rectangle', asset = '', group = '';
+  String text = 'YOUR TEXT', font = 'Poppins', shape = 'Rectangle', asset = '', group = '';
   double x, y, w = 400, h = 240, size = 100, scale = 1, rotation = 0,
       opacity = 1, spacing = 0, leading = 1.2, radius = 0, stroke = 0,
       shadow = 0, shadowX = 8, shadowY = 12, blur = 0, curve = 0,
@@ -57,7 +57,7 @@ class Layer {
       ..shadowX=d('shadowX',8,-150,150)..shadowY=d('shadowY',12,-150,150)..blur=d('blur',0,0,60)
       ..curve=d('curve',0,-180,180)..depth=d('depth',0,0,60)..tiltX=d('tiltX',0,-60,60)..tiltY=d('tiltY',0,-60,60)
       ..gradientAngle=d('gradientAngle',0,0,360)..light=d('light',135,0,360)..brightness=d('brightness',100,0,200)
-      ..contrast=d('contrast',100,0,200)..saturation=d('saturation',100,0,200)..hue=d('hue',0,0,360)..glass=d('glass',0,0,60)
+      ..contrast=d('contrast',100,0,200)..saturation=d('saturation',100,0,200)..hue=d('hue',0,-180,360)..glass=d('glass',0,0,60)
       ..fill=i('fill',0xffffffff,0,0xffffffff)..fill2=i('fill2',0xffb9f56a,0,0xffffffff)
       ..strokeColor=i('strokeColor',0xff000000,0,0xffffffff)..shadowColor=i('shadowColor',0x99000000,0,0xffffffff)
       ..depthColor=i('depthColor',0xff404040,0,0xffffffff)..weight=i('weight',7,0,8)..align=i('align',1,0,3)..blend=i('blend',0,0,blends.length-1)

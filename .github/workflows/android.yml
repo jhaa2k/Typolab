@@ -29,6 +29,8 @@ jobs:
           cache: true
       - name: Generate Android host and app identity
         run: python3 tool/bootstrap_android.py
+      - name: Prepare bundled Poppins fonts
+        run: python3 tool/bootstrap_fonts.py
       - name: Resolve dependencies
         run: flutter pub get
       - name: Static analysis

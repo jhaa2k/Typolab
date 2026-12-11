@@ -108,3 +108,6 @@ Hidden scrollbar indicators (scrolling remains available), stable mixed-width co
 
 ## 3.1.2 Uniform property navigation
 All property section tiles use equal width and height within the responsive grid. Removed tile chevrons and per-section accent colors; surfaces, borders, labels and selected states follow the Material theme. Expanded controls occupy a separate full-width panel beneath the corresponding row, leaving tiles uniform. Hidden scrollbars and device export remain unchanged.
+
+## 3.2 Single bottom toolbar
+One horizontal tool navigation bar at the bottom replaces inspector tabs and category dropdown. The selected tab can collapse/reopen the inspector; layer actions open from the same bar. Canvas view controls are consolidated into one small menu. Poppins is the default interface and new-layer font, with 9 upright and 9 italic weights bundled offline using a pinned verified Google Fonts source and OFL license. Existing project font selections are retained. Local developers must run `python3 tool/bootstrap_fonts.py` before building.

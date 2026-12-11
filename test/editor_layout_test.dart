@@ -33,6 +33,9 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('artboard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-tool-navigation')),findsOneWidget);
+    expect(find.byKey(const ValueKey('inspector-quick-tabs')),findsNothing);
+    expect(Theme.of(tester.element(find.byKey(const ValueKey('artboard')))).textTheme.bodyMedium?.fontFamily,'Poppins');
     expect(tester.takeException(), isNull);
   }
 
@@ -43,11 +46,11 @@ void main() {
     await tester.tap(find.byTooltip('Hide inspector'));
     await tester.pumpAndSettle();
     expect(tester.getSize(artboard).height, greaterThan(normalHeight));
-    await tester.tap(find.text('Show inspector'));
+    await tester.ensureVisible(find.byKey(const ValueKey('nav-Layers')));
+    await tester.tap(find.byKey(const ValueKey('nav-Layers')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('inspector-section')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Text').last);
+    await tester.ensureVisible(find.byKey(const ValueKey('nav-Text')));
+    await tester.tap(find.byKey(const ValueKey('nav-Text')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Font family'));
     await tester.tap(find.text('Font family'));
@@ -63,6 +66,7 @@ void main() {
     await openEditor(tester, const Size(740,375), scale: 1.2);
     final artboard = find.byKey(const ValueKey('artboard'));
     final initial = tester.getSize(artboard);
+    await tester.ensureVisible(find.byKey(const ValueKey('nav-Add')));
     await tester.tap(find.byTooltip('Add object'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Sticker'));
@@ -88,15 +92,10 @@ void main() {
       await tester.pump(const Duration(milliseconds:400));
     }
     for(final name in names){
-      await tester.tap(find.byKey(const ValueKey('inspector-section')));
-      await settleSheet();
-      final sheet=find.byType(BottomSheet);
-      final choices=find.descendant(of:sheet,matching:find.text(name));
-      for(var step=0;step<8 && choices.hitTestable().evaluate().isEmpty;step++){
-        await tester.drag(find.descendant(of:sheet,matching:find.byType(ListView)), const Offset(0,-170));
-        await settleSheet();
-      }
-      await tester.tap(choices.hitTestable().first);
+      final tab=find.byKey(ValueKey('nav-$name'));
+      await tester.ensureVisible(tab);
+      await tester.pumpAndSettle();
+      await tester.tap(tab);
       await settleSheet();
       expect(tester.takeException(),isNull,reason:'inspector $name');
     }
@@ -104,9 +103,8 @@ void main() {
   });
   testWidgets('repeated text dialog apply and cancel survives route teardown', (tester) async {
     await openEditor(tester,const Size(390,760));
-    await tester.tap(find.byKey(const ValueKey('inspector-section')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Text').last);
+    await tester.ensureVisible(find.byKey(const ValueKey('nav-Text')));
+    await tester.tap(find.byKey(const ValueKey('nav-Text')));
     await tester.pumpAndSettle();
     for(var i=0;i<3;i++){
       await tester.ensureVisible(find.text('Edit text'));
@@ -124,7 +122,8 @@ void main() {
   testWidgets('add menu closes before QR editor opens and cancels', (tester) async {
     await openEditor(tester,const Size(390,760));
     for(var i=0;i<3;i++){
-      await tester.tap(find.byTooltip('Add object'));
+      await tester.ensureVisible(find.byKey(const ValueKey('nav-Add')));
+    await tester.tap(find.byTooltip('Add object'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('QR code'));
       await tester.pumpAndSettle();
@@ -157,11 +156,11 @@ void main() {
 
   testWidgets('compact inspector remains reachable at 280 dp', (tester) async {
     await openEditor(tester,const Size(280,560),scale:1.4);
-    final tabs=find.byKey(const ValueKey('inspector-quick-tabs'));
+    final tabs=find.byKey(const ValueKey('bottom-tool-navigation'));
     expect(tabs,findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('inspector-section')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of:find.byType(BottomSheet),matching:find.text('Text')).hitTestable().first);
+    expect(find.byKey(const ValueKey('inspector-quick-tabs')),findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('nav-Text')));
+    await tester.tap(find.byKey(const ValueKey('nav-Text')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Edit text'));
     expect(tester.takeException(),isNull);
