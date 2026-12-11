@@ -525,7 +525,7 @@ class _EditorScreenState extends State<EditorScreen>{
           ],
         ))),
     if(layerQuery.isEmpty&&layerFilter=='All')button('Drag reorder',Icons.reorder,reorderDialog),
-    title('Selection'),row([button('Delete selected',Icons.delete_outline,deleteSelected),button('Rasterize selection',Icons.layers_clear,mergeSelected),button('All',Icons.select_all,()=>setState(()=>selected.addAll(p.layers.map((l)=>l.id)))),button('Clear',Icons.close,()=>setState(()=>selected.clear())),button('Duplicate',Icons.copy,duplicate),button('Front',Icons.vertical_align_top,()=>arrange(true)),button('Back',Icons.vertical_align_bottom,()=>arrange(false)),button('Group',Icons.group_work,group),button('Ungroup',Icons.link_off,()=>updateAll((l)=>l.group='')),button('Distribute H',Icons.swap_horiz,()=>distribute(true)),button('Distribute V',Icons.swap_vert,()=>distribute(false))])
+    title('Selection'),row([button('Delete selected',Icons.delete_outline,deleteSelected),button('Rasterize selection',Icons.layers_clear,mergeSelected),button('Boolean shapes',Icons.interests_outlined,booleanDialog),button('Export SVG geometry',Icons.file_download_outlined,exportVectorSelection),button('All',Icons.select_all,()=>setState(()=>selected.addAll(p.layers.map((l)=>l.id)))),button('Clear',Icons.close,()=>setState(()=>selected.clear())),button('Duplicate',Icons.copy,duplicate),button('Front',Icons.vertical_align_top,()=>arrange(true)),button('Back',Icons.vertical_align_bottom,()=>arrange(false)),button('Group',Icons.group_work,group),button('Ungroup',Icons.link_off,()=>updateAll((l)=>l.group='')),button('Distribute H',Icons.swap_horiz,()=>distribute(true)),button('Distribute V',Icons.swap_vert,()=>distribute(false))])
   ]);
   Widget textPanel(Layer l)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     card('Typography',()=>[
@@ -626,7 +626,8 @@ class _EditorScreenState extends State<EditorScreen>{
       ],
     ]),
     card('Creation tools',()=>[row([button('Photo',Icons.image_outlined,importImage),button('Freehand',Icons.draw,drawDialog),button('Bezier pen',Icons.gesture,()=>pathEditor()),button('QR code',Icons.qr_code,qrDialog),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
-    if(active?.type=='shape'&&active!.shape=='Custom path')card('Vector path',()=>[button('Edit anchor points',Icons.gesture,()=>pathEditor(active!)),const Text('Move anchors or drag tangent handles; the path stays editable.')]),
+    if(active?.type=='shape'&&active!.shape=='Boolean path')card('Boolean geometry',()=>[const Text('Combined contours remain vector geometry. Edit their fill, outline and transform in Style and Move.'),button('Export SVG geometry',Icons.file_download_outlined,exportVectorSelection)]),
+    if(active?.type=='shape'&&active!.shape=='Custom path')card('Vector path',()=>[button('Edit anchor points',Icons.gesture,()=>pathEditor(active!)),const Text('Move anchors or edit independent incoming and outgoing handles.')]),
     if(active?.type=='image')card('Erase & restore',()=>[button('Paint image mask',Icons.auto_fix_high,()=>maskEditor(active!)),button('Clear mask',Icons.restart_alt,()=>update((e)=>e.extra.remove('maskStrokes'))),const Text('Erase and restore without changing original image pixels.')]),
     if(active?.type=='image')card('Non-destructive crop',()=>[pick('Frame',active!.shape,['Rectangle','Circle','Star','Hexagon','Heart','Pill'],(v)=>update((e)=>e.shape=v)),extraRange(active!,'Crop zoom','cropScale',1,1,5),extraRange(active!,'Crop X','cropX',0,-1,1),extraRange(active!,'Crop Y','cropY',0,-1,1),button('Reset crop',Icons.restart_alt,()=>update((e){e.extra.remove('cropScale');e.extra.remove('cropX');e.extra.remove('cropY');e.shape='Rectangle';}))]),
     if(active?.type=='shape'&&['Star','Burst'].contains(active!.shape))card('Star geometry',()=>[extraRange(active!,'Points','points',5,3,24),extraRange(active!,'Inner radius','innerRadius',.45,.05,.95)]),
@@ -702,6 +703,59 @@ class _EditorScreenState extends State<EditorScreen>{
     final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('QR code'),content:TextField(controller:c,maxLength:500,maxLines:3,decoration:const InputDecoration(hintText:'URL or text')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Generate'))]));
     c.dispose();if(result==null||result.isEmpty||!mounted)return;
     try{QrCode.fromData(data:result,errorCorrectLevel:QrErrorCorrectLevel.M);add('qr',text:result,width:400,height:400);update((l){l.fill=0xff000000;l.fill2=0xffffffff;l.name='QR code';});setState(()=>panel='Style');}catch(e){notice('QR content too long');}
+  }
+  Future<void> booleanDialog()async{
+    final layers=p.layers.where((l)=>selected.contains(l.id)&&!l.locked&&l.visible).toList();
+    if(layers.length<2||layers.length>12||layers.any((l)=>l.type!='shape'||(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.tiltX!=0||l.tiltY!=0)){notice('Select 2–12 visible unlocked closed 2D shapes');return;}
+    final project=p;
+    final choice=await settledDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Combine vector shapes'),children:[
+      const Padding(padding:EdgeInsets.all(16),child:Text('Creates a new combined layer. Originals are hidden, not deleted. Subtract cuts upper shapes from the bottom shape.')),
+      for(final option in ['Union','Subtract','Intersect','Exclude'])SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,option),child:Text(option))
+    ]));
+    if(choice==null||!mounted||!identical(project,p)||layers.any((l)=>!p.layers.contains(l)))return;
+    if(p.layers.length>=200){notice('Layer limit reached');return;}
+    try{
+      final engine=renderer;
+      Path geometry(Layer l)=>engine.shape(l,engine.bounds(l)).transform(engine.matrix(l).storage);
+      final op=switch(choice){'Subtract'=>PathOperation.difference,'Intersect'=>PathOperation.intersect,'Exclude'=>PathOperation.xor,_=>PathOperation.union};
+      var combined=geometry(layers.first);
+      for(final layer in layers.skip(1)){combined=Path.combine(op,combined,geometry(layer));}
+      final bounds=combined.getBounds();
+      if(bounds.width<1||bounds.height<1||bounds.width>8192||bounds.height>8192){notice('Empty or oversized result');return;}
+      final contours=sampleContours(combined,bounds);
+      if(contours.isEmpty){notice('Empty result');return;}
+      change((){
+        final output=Layer(uid(),'shape',choice+' shape',bounds.center.dx,bounds.center.dy)..shape='Boolean path'..w=bounds.width..h=bounds.height..fill=layers.first.fill;
+        output.extra['contours']=contours;output.extra['evenOdd']=combined.fillType==PathFillType.evenOdd;
+        final index=p.layers.indexOf(layers.last)+1;
+        for(final l in layers){l.visible=false;}
+        p.layers.insert(index,output);selected..clear()..add(output.id);
+        panel='Objects';openSections['Objects']='Boolean geometry';propertyQuery='';inspectorVisible=true;
+      });
+    }catch(e){notice('Combine failed: $e');}
+  }
+  Future<void> exportVectorSelection()async{
+    final shapes=p.layers.where((l)=>selected.contains(l.id)&&l.visible&&l.type=='shape').toList();
+    if(shapes.isEmpty){notice('Select visible vector shapes first');return;}
+    if(shapes.any((l)=>l.tiltX!=0||l.tiltY!=0)){notice('Reset 3D tilt before exporting vector geometry');return;}
+    final project=p;
+    final confirmed=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Export SVG geometry'),content:const Text('Exports selected vector shapes with solid fills, opacity and basic strokes. Curves are sampled into vector contours. Text, photos, gradients, textures and advanced effects are not included.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Export SVG'))]));
+    if(confirmed!=true||!mounted||!identical(project,p))return;
+    try{
+      final engine=renderer,svg=StringBuffer('<svg xmlns="http://www.w3.org/2000/svg" width="${p.width}" height="${p.height}" viewBox="0 0 ${p.width} ${p.height}">');
+      String hex(int v)=>'#'+(v&0xffffff).toRadixString(16).padLeft(6,'0');
+      String alpha(int v)=>(((v>>24)&255)/255).toStringAsFixed(4);
+      for(final l in shapes){
+        final path=engine.shape(l,engine.bounds(l)),data=svgPathData(path);
+        if(data.isEmpty)continue;
+        final open=l.shape=='Custom path'&&l.extra['pathClosed']==false;
+        final dash=l.flag('dashed')?' stroke-dasharray="${l.number('dashLength',24,2,200)} ${l.number('dashGap',12,2,200)}" stroke-dashoffset="${-l.number('dashOffset',0,0,400)}"':'';
+        final sx=l.scale*(l.flipX?-1:1),sy=l.scale*(l.flipY?-1:1);
+        svg.write('<path d="$data" transform="translate(${l.x} ${l.y}) rotate(${l.rotation}) scale($sx $sy)" fill="${open?'none':hex(l.fill)}" fill-opacity="${alpha(l.fill)}" fill-rule="${path.fillType==PathFillType.evenOdd?'evenodd':'nonzero'}" stroke="${l.stroke>0?hex(l.strokeColor):'none'}" stroke-opacity="${alpha(l.strokeColor)}" stroke-width="${l.stroke}" stroke-linecap="${l.option('lineCap','Round').toLowerCase()=='square'?'square':l.option('lineCap','Round')=='Butt'?'butt':'round'}" stroke-linejoin="round" opacity="${l.opacity}"$dash/>');
+      }
+      svg.write('</svg>');
+      await shareFile(Uint8List.fromList(utf8.encode(svg.toString())),'svg');
+    }catch(e){notice('SVG export failed: $e');}
   }
   Future<void> pathEditor([Layer? layer])async{
     if(layer?.locked==true||busy)return;

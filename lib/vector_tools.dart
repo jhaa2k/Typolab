@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 /// Anchor position and symmetric tangent offset, in normalized frame units.
 List<List<double>> readNodes(dynamic raw){
   if(raw is! List)return [];
-  return raw.whereType<List>().where((n)=>n.length==4&&n.every((v)=>v is num&&v.isFinite)).take(200)
-      .map((n)=>[for(var i=0;i<4;i++)(n[i] as num).toDouble().clamp(i<2?0.0:-1.0,1.0).toDouble()]).toList();
+  return raw.whereType<List>().where((n)=>(n.length==4||n.length==6)&&n.every((v)=>v is num&&v.isFinite)).take(200)
+      .map((n)=>[for(var i=0;i<n.length;i++)(n[i] as num).toDouble().clamp(i<2?0.0:-1.0,1.0).toDouble(),if(n.length==4)...[-(n[2] as num).toDouble().clamp(-1,1).toDouble(),-(n[3] as num).toDouble().clamp(-1,1).toDouble()]]).toList();
 }
 Path vectorPath(List<List<double>> nodes,Rect rect,bool closed){
   final path=Path();if(nodes.isEmpty)return path;
-  Offset point(List<double> n,[double sign=0])=>Offset(rect.left+(n[0]+sign*n[2])*rect.width,rect.top+(n[1]+sign*n[3])*rect.height);
+  Offset point(List<double> n,[double sign=0]){final dx=sign>0?n[2]:sign<0?(n.length==6?n[4]:-n[2]):0.0,dy=sign>0?n[3]:sign<0?(n.length==6?n[5]:-n[3]):0.0;return Offset(rect.left+(n[0]+dx)*rect.width,rect.top+(n[1]+dy)*rect.height);}
   final first=point(nodes.first);path.moveTo(first.dx,first.dy);
   for(var i=1;i<nodes.length+(closed?1:0);i++){
     final prev=nodes[(i-1)%nodes.length],next=nodes[i%nodes.length];
@@ -53,17 +53,17 @@ class _VectorPathDialogState extends State<VectorPathDialog>{
     setState((){
       remember();
       if(mode=='Add'){
-        if(hit>=0){selected=hit;}else if(nodes.length<200){nodes.add([n.dx,n.dy,0,0]);selected=nodes.length-1;}
+        if(hit>=0){selected=hit;}else if(nodes.length<200){nodes.add([n.dx,n.dy,0,0,0,0]);selected=nodes.length-1;}
       }else if(hit>=0){selected=hit;}else{selected=-1;}
     });
   }
   void move(Offset p,Size size){if(selected<0||selected>=nodes.length)return;final n=normalized(p,size);setState((){
-    final a=nodes[selected];if(mode=='Move'){a[0]=n.dx;a[1]=n.dy;}else{a[2]=n.dx-a[0];a[3]=n.dy-a[1];}
+    final a=nodes[selected];if(mode=='Move'){a[0]=n.dx;a[1]=n.dy;}else if(mode=='Incoming'){a[4]=n.dx-a[0];a[5]=n.dy-a[1];}else{a[2]=n.dx-a[0];a[3]=n.dy-a[1];if(mode!='Outgoing'){a[4]=-a[2];a[5]=-a[3];}}
   });}
   @override Widget build(BuildContext context)=>AlertDialog(scrollable:true,title:const Text('Bezier pen'),content:SizedBox(width:340,child:Column(mainAxisSize:MainAxisSize.min,children:[
-    const Text('Tap to add anchors. Select Move to reposition. Select Tangent and drag from a selected anchor to curve it.'),
+    const Text('Tap to add anchors. Select Move to reposition. Drag from an anchor in Tangent mode for symmetric handles, or use Incoming/Outgoing for independent handles.'),
     const SizedBox(height:8),
-    SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[for(final v in ['Add','Move','Tangent'])Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(label:Text(v),selected:mode==v,onSelected:(_)=>setState(()=>mode=v)))])),
+    SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[for(final v in ['Add','Move','Tangent','Incoming','Outgoing'])Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(label:Text(v),selected:mode==v,onSelected:(_)=>setState(()=>mode=v)))])),
     const SizedBox(height:8),
     AspectRatio(aspectRatio:1,child:LayoutBuilder(builder:(ctx,c){
       final size=Size(c.maxWidth,c.maxHeight);
@@ -89,7 +89,7 @@ class _VectorPreview extends CustomPainter{
     c.drawPath(path,Paint()..color=const Color(0xffb9f56a)..style=PaintingStyle.stroke..strokeWidth=2);
     for(var i=0;i<nodes.length;i++){
       final n=nodes[i],p=Offset(n[0]*size.width,n[1]*size.height),v=Offset(n[2]*size.width,n[3]*size.height);
-      if(i==selected){c.drawLine(p-v,p+v,Paint()..color=Colors.cyanAccent..strokeWidth=1);c.drawCircle(p-v,4,Paint()..color=Colors.cyanAccent);c.drawCircle(p+v,4,Paint()..color=Colors.cyanAccent);}
+      if(i==selected){final incoming=n.length==6?Offset(n[4]*size.width,n[5]*size.height):-v;c.drawLine(p+incoming,p,Paint()..color=Colors.cyanAccent..strokeWidth=1);c.drawLine(p,p+v,Paint()..color=Colors.cyanAccent..strokeWidth=1);c.drawCircle(p+incoming,4,Paint()..color=Colors.cyanAccent);c.drawCircle(p+v,4,Paint()..color=Colors.cyanAccent);}
       c.drawCircle(p,5,Paint()..color=i==selected?Colors.white:const Color(0xffb9f56a));
     }
   }
@@ -167,4 +167,60 @@ class _MaskPreview extends CustomPainter{
     c.saveLayer(b,Paint());paintImage(c,b);applyImageMask(c,b,strokes);c.restore();c.restore();
   }
   @override bool shouldRepaint(covariant _MaskPreview old)=>true;
+}
+
+/// Sample arbitrary Flutter paths for durable editable vector contours.
+/// Bound the count for mobile memory and preserve contour winding.
+List<List<List<double>>> sampleContours(Path path,Rect bounds,{int maxPoints=16000}){
+  if(bounds.width<=0||bounds.height<=0)return [];
+  final metrics=path.computeMetrics().toList();
+  final length=metrics.fold<double>(0,(sum,m)=>sum+m.length);
+  final step=math.max(1.0,length/math.max(1,maxPoints-metrics.length*2));
+  final result=<List<List<double>>>[];int total=0;
+  for(final m in metrics){
+    if(m.length<=0)continue;
+    final count=math.max(1,(m.length/step).ceil());
+    final contour=<List<double>>[];
+    for(var i=0;i<=count;i++){
+      if(++total>maxPoints)throw const FormatException('Path too complex');
+      final pt=m.getTangentForOffset(m.length*i/count)?.position;
+      if(pt!=null)contour.add([(pt.dx-bounds.left)/bounds.width,(pt.dy-bounds.top)/bounds.height]);
+    }
+    if(contour.length>2)result.add(contour);
+  }
+  return result;
+}
+Path contourPath(dynamic raw,Rect bounds,{bool evenOdd=false}){
+  final path=Path()..fillType=evenOdd?PathFillType.evenOdd:PathFillType.nonZero;
+  if(raw is! List)return path;
+  int remaining=16000;
+  for(final c in raw.whereType<List>().take(1024)){
+    final points=<Offset>[];
+    for(final p in c.whereType<List>()){
+      if(remaining--<=0)break;
+      if(p.length!=2||!p.every((n)=>n is num&&n.isFinite))continue;
+      points.add(Offset(bounds.left+(p[0] as num).toDouble().clamp(-2,3)*bounds.width,bounds.top+(p[1] as num).toDouble().clamp(-2,3)*bounds.height));
+    }
+    if(points.length>2)path.addPolygon(points,true);
+    if(remaining<=0)break;
+  }
+  return path;
+}
+String svgPathData(Path path,{int limit=20000}){
+  final metrics=path.computeMetrics().toList();
+  final length=metrics.fold<double>(0,(s,m)=>s+m.length);
+  final step=math.max(.75,length/math.max(1,limit-metrics.length*2));
+  final out=StringBuffer();int points=0;
+  String n(double v)=>v.toStringAsFixed(3);
+  for(final m in metrics){
+    if(m.length<=0)continue;
+    final count=math.max(1,(m.length/step).ceil());
+    for(var i=0;i<=count;i++){
+      if(++points>limit)throw const FormatException('SVG path too complex');
+      final pt=m.getTangentForOffset(m.length*i/count)?.position;
+      if(pt!=null)out.write('${i==0?'M':'L'}${n(pt.dx)} ${n(pt.dy)} ');
+    }
+    if(m.isClosed)out.write('Z ');
+  }
+  return out.toString().trim();
 }

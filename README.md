@@ -66,3 +66,6 @@ Lazy inspector sections, local slider state with canvas-only live updates, secti
 
 ## 1.5 Vector and mask studio
 Editable cubic Bezier paths with anchor, move and symmetric tangent tools, open/closed paths, dashed strokes with cap, gap and offset, and non-destructive image masks with erase/restore, brush radius, feather and per-dialog undo. Masks are frame-relative (not source-pixel masks), and do not remove the original image. New paths and mask strokes use project extras and survive save/undo/export. True SVG exchange and arbitrary vector Boolean operations remain pending.
+
+## 1.6 Vector composition
+Boolean union, subtract, intersection and exclusion for 2–12 selected closed 2D shapes. Creates a new editable vector contour layer while hiding original shapes (undo restores them). Boolean results use bounded sampled contours; they are not editable original Bezier control points. SVG geometry export for selected shapes supports solid fill, basic strokes, transforms, opacity and dash patterns, with sampled curves. It intentionally excludes text, images, advanced effects and gradients. Independent incoming/outgoing Bezier tangents preserve legacy symmetric nodes.

@@ -58,6 +58,7 @@ class StudioRenderer {
   Path shape(Layer l,Rect r){
     final p=Path();
     switch(l.shape){
+      case 'Boolean path':return contourPath(l.extra['contours'],r,evenOdd:l.flag('evenOdd'));
       case 'Custom path':return vectorPath(readNodes(l.extra['nodes']),r,l.extra['pathClosed']!=false);
       case 'Circle':p.addOval(r);break;
       case 'Ring':p.fillType=PathFillType.evenOdd;p.addOval(r);final k=l.number('ringInner',.65,.05,.95);p.addOval(Rect.fromCenter(center:r.center,width:r.width*k,height:r.height*k));break;
