@@ -63,3 +63,6 @@ Action groups use clipped horizontal scrolling rather than wrapping. Each contro
 
 ## 1.4 precision and responsiveness
 Lazy inspector sections, local slider state with canvas-only live updates, section search, visible smart snap guides, shape/image silhouette extrusion with edge lighting, image tint and radial fade, and global color wash. The extrusion is a 2.5D silhouette effect rather than mesh-based 3D. These effects are serialized and rendered in export. New tests cover slider gestures and previous regression tests remain enabled.
+
+## 1.5 Vector and mask studio
+Editable cubic Bezier paths with anchor, move and symmetric tangent tools, open/closed paths, dashed strokes with cap, gap and offset, and non-destructive image masks with erase/restore, brush radius, feather and per-dialog undo. Masks are frame-relative (not source-pixel masks), and do not remove the original image. New paths and mask strokes use project extras and survive save/undo/export. True SVG exchange and arbitrary vector Boolean operations remain pending.

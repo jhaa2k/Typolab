@@ -20,6 +20,7 @@ import 'model.dart';
 import 'renderer.dart';
 import 'stickers.dart';
 import 'creative_tools.dart';
+import 'vector_tools.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -572,6 +573,7 @@ class _EditorScreenState extends State<EditorScreen>{
       range('Stroke',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),colorButton('Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
       if(l.type!='text'&&l.type!='sticker')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
     if(l.type=='text'||l.type=='shape'||l.type=='sticker')card('Image texture',()=>[button(l.option('texture','').isEmpty?'Import texture':'Replace texture',Icons.texture,()=>chooseTexture(l)),if(l.option('texture','').isNotEmpty)...[extraRange(l,'Scale','textureScale',1,.1,5),extraRange(l,'Offset X','textureX',0,-1,1),extraRange(l,'Offset Y','textureY',0,-1,1),extraRange(l,'Rotation','textureRotate',0,-180,180),button('Remove texture',Icons.close,()=>update((e)=>e.extra.remove('texture')))] ]),
+    if(l.type=='shape'||l.type=='image'||l.type=='brush')card('Stroke pattern',()=>[toggle('Dashed stroke',l.flag('dashed'),(v)=>update((e)=>e.extra['dashed']=v)),if(l.flag('dashed'))...[extraRange(l,'Dash length','dashLength',24,2,200),extraRange(l,'Gap length','dashGap',12,2,200),extraRange(l,'Dash offset','dashOffset',0,0,400)],pick('Line cap',l.option('lineCap','Round'),['Round','Butt','Square'],(v)=>update((e)=>e.extra['lineCap']=v))]),
     if(l.type!='brush'&&l.type!='qr')card('Multi-stroke',()=>[pick('Join',['Miter','Round','Bevel'][l.number('join',0,0,2).round()],['Miter','Round','Bevel'],(v)=>update((e)=>e.extra['join']=['Miter','Round','Bevel'].indexOf(v))),...effectRows(l,'outlines'),button('Add outline',Icons.add,()=>addEffect('outlines'))]),
     card('Shadow',()=>[range('Softness',l.shadow,0,100,(e,v)=>e.shadow=v,reset:0),range('Offset X',l.shadowX,-150,150,(e,v)=>e.shadowX=v,reset:0),range('Offset Y',l.shadowY,-150,150,(e,v)=>e.shadowY=v,reset:0),colorButton('Shadow color',l.shadowColor,(v)=>update((e)=>e.shadowColor=v))]),
     if(l.type=='text'||l.type=='sticker')card('Multiple shadows & glow',()=>[...effectRows(l,'shadows'),button('Add shadow',Icons.add,()=>addEffect('shadows')),extraRange(l,'Glow radius','glow',0,0,100),extraRange(l,'Glow opacity','glowOpacity',.8,0,1),colorButton('Glow color',l.color('glowColor',0xffb9f56a),(v)=>update((e)=>e.extra['glowColor']=v))]),
@@ -623,7 +625,9 @@ class _EditorScreenState extends State<EditorScreen>{
         )]),
       ],
     ]),
-    card('Creation tools',()=>[row([button('Photo',Icons.image_outlined,importImage),button('Freehand',Icons.draw,drawDialog),button('QR code',Icons.qr_code,qrDialog),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
+    card('Creation tools',()=>[row([button('Photo',Icons.image_outlined,importImage),button('Freehand',Icons.draw,drawDialog),button('Bezier pen',Icons.gesture,()=>pathEditor()),button('QR code',Icons.qr_code,qrDialog),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
+    if(active?.type=='shape'&&active!.shape=='Custom path')card('Vector path',()=>[button('Edit anchor points',Icons.gesture,()=>pathEditor(active!)),const Text('Move anchors or drag tangent handles; the path stays editable.')]),
+    if(active?.type=='image')card('Erase & restore',()=>[button('Paint image mask',Icons.auto_fix_high,()=>maskEditor(active!)),button('Clear mask',Icons.restart_alt,()=>update((e)=>e.extra.remove('maskStrokes'))),const Text('Erase and restore without changing original image pixels.')]),
     if(active?.type=='image')card('Non-destructive crop',()=>[pick('Frame',active!.shape,['Rectangle','Circle','Star','Hexagon','Heart','Pill'],(v)=>update((e)=>e.shape=v)),extraRange(active!,'Crop zoom','cropScale',1,1,5),extraRange(active!,'Crop X','cropX',0,-1,1),extraRange(active!,'Crop Y','cropY',0,-1,1),button('Reset crop',Icons.restart_alt,()=>update((e){e.extra.remove('cropScale');e.extra.remove('cropX');e.extra.remove('cropY');e.shape='Rectangle';}))]),
     if(active?.type=='shape'&&['Star','Burst'].contains(active!.shape))card('Star geometry',()=>[extraRange(active!,'Points','points',5,3,24),extraRange(active!,'Inner radius','innerRadius',.45,.05,.95)]),
     if(active?.type=='shape'&&active!.shape=='Ring')card('Ring geometry',()=>[extraRange(active!,'Inner diameter','ringInner',.65,.05,.95)]),
@@ -683,7 +687,7 @@ class _EditorScreenState extends State<EditorScreen>{
       for(final item in <(String,IconData,VoidCallback)>[
         ('Text',Icons.text_fields,()=>add('text')),('Curved text',Icons.title,(){add('text');update((l)=>l.curve=65);}),
         ('Photo',Icons.image_outlined,importImage),('Vector shape',Icons.category_outlined,()=>showPanel('Objects',section:'Shapes')),('Sticker',Icons.auto_awesome_outlined,()=>showPanel('Objects',section:'Stickers')),
-        ('Freehand draw',Icons.draw,drawDialog),('QR code',Icons.qr_code,qrDialog),('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first)),('Quotes',Icons.format_quote,quotes)
+        ('Freehand draw',Icons.draw,drawDialog),('Bezier pen',Icons.gesture,()=>pathEditor()),('QR code',Icons.qr_code,qrDialog),('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first)),('Quotes',Icons.format_quote,quotes)
       ])ListTile(leading:Icon(item.$2),title:Text(item.$1),onTap:()=>Navigator.pop(ctx,item.$3))
     ]))));
     if(mounted)action?.call();
@@ -698,6 +702,39 @@ class _EditorScreenState extends State<EditorScreen>{
     final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('QR code'),content:TextField(controller:c,maxLength:500,maxLines:3,decoration:const InputDecoration(hintText:'URL or text')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Generate'))]));
     c.dispose();if(result==null||result.isEmpty||!mounted)return;
     try{QrCode.fromData(data:result,errorCorrectLevel:QrErrorCorrectLevel.M);add('qr',text:result,width:400,height:400);update((l){l.fill=0xff000000;l.fill2=0xffffffff;l.name='QR code';});setState(()=>panel='Style');}catch(e){notice('QR content too long');}
+  }
+  Future<void> pathEditor([Layer? layer])async{
+    if(layer?.locked==true||busy)return;
+    final project=p;
+    final result=await settledDialog<VectorEditResult>(context:context,builder:(_)=>VectorPathDialog(initial:layer==null?const []:readNodes(layer.extra['nodes']),closed:layer?.extra['pathClosed']!=false));
+    if(result==null||!mounted||!identical(project,p))return;
+    if(layer!=null){
+      if(!p.layers.contains(layer)||layer.locked)return;
+      change((){layer.extra['nodes']=result.nodes;layer.extra['pathClosed']=result.closed;if(!result.closed&&layer.stroke<=0)layer.stroke=4;});
+    }else{
+      if(p.layers.length>=200){notice('Layer limit reached');return;}
+      change((){
+        final side=math.min(p.width,p.height)*.75;
+        final l=Layer(uid(),'shape','Bezier path',p.width/2,p.height/2)..shape='Custom path'..w=side..h=side..fill=0xffb9f56a..strokeColor=0xffb9f56a..stroke=result.closed?0:4;
+        l.extra['nodes']=result.nodes;l.extra['pathClosed']=result.closed;
+        p.layers.add(l);selected..clear()..add(l.id);panel='Objects';openSections['Objects']='Vector path';inspectorVisible=true;propertyQuery='';
+      });
+    }
+  }
+  Future<void> maskEditor(Layer layer)async{
+    final source=images[layer.asset];if(source==null||layer.locked||busy)return;
+    final project=p;
+    final previewLayer=Layer.fromJson(jsonDecode(jsonEncode(layer.toJson())) as Map<String,dynamic>)
+      ..x=0..y=0..scale=1..rotation=0..tiltX=0..tiltY=0..flipX=false..flipY=false..opacity=1..blend=0..blur=0..shadow=0..stroke=0;
+    previewLayer.extra.remove('maskStrokes');previewLayer.extra.remove('outlines');previewLayer.extra.remove('objectDepth');previewLayer.extra.remove('edgeLight');
+    final result=await settledDialog<List<Map<String,dynamic>>>(context:context,builder:(_)=>ImageMaskDialog(
+      aspect:layer.w/layer.h,initial:readMaskStrokes(layer.extra['maskStrokes']),
+      paintImage:(canvas,rect){
+        canvas.save();canvas.translate(rect.center.dx,rect.center.dy);canvas.scale(rect.width/layer.w,rect.height/layer.h);
+        StudioRenderer(project,{layer.asset:source},preview:true).layer(canvas,previewLayer);
+        canvas.restore();
+      }));
+    if(result!=null&&mounted&&identical(project,p)&&p.layers.contains(layer)&&!layer.locked)change(()=>layer.extra['maskStrokes']=result);
   }
   Future<void> drawDialog()async{
     final result=await settledDialog<List<List<List<double>>>>(context:context,builder:(ctx)=>const DrawingDialog());
