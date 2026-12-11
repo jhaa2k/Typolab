@@ -1,0 +1,102 @@
+# TypoLab — Advanced Free Upgrade v2: delivery checklist
+
+Baseline: v3.6.0 at 55c4c8b, CI success. v3.7.0 introduces canvas menu, six procedural overlays and five harmony modes. This document is a development contract, not a claim of full implementation. No new paid dependency, ads, login, cloud, analytics or watermark. The existing 200-layer, 8192-edge/20MP raster and memory guard limits remain until device profiling justifies alternatives. Existing Photo Lab operations produce derived images with original retained, not a generic live modifier stack.
+
+## Module audit
+| Module | Existing / v3.7 | Remaining |
+|---|---|---|
+| 1 Text | Multiple text, Poppins 18 styles, import, gradient, texture, stroke, shadows, reflection, spacing, alignment, curved text, inline spans | 100+ licensed families; broader shaping and frame tests |
+| 2 3D | 2.5D extrusion, tilts, perspective, lighting, extrusion shaping | real bevel and material/light model, mesh renderer only if benchmarked |
+| 3 Layers | reorder, visibility, lock, groups, multi-select, 200 cap | nested folders, larger stress-tested budgets |
+| 4 Stickers/shapes | vector library, shapes, imports | reach 500 distinct licensed stickers and 50 shapes |
+| 5 Drawing | freehand layers and brush properties | marker/highlighter compositing, pressure, drawing eraser |
+| 6 Background | color, gradients, image backdrop, patterns, resize, warp, local key | dedicated background transforms, stronger matte refinement |
+| 7 Photo | adjustments, filters, vignette, blur, Photo Lab | radial blur, curves, levels/gamma, HSL ranges, balance, LUT, healing, lens |
+| 8 Export | PNG/JPG/WebP, native device save, optional share | batch, wide gamut; maintain memory warnings |
+| 9 Meme/quote | quote/date, starter designs | 100 verified public-domain/original quotes, impact preset |
+| 10 Text layout | arc, arch, circle, wave, box, ornaments, batch text | editable Bezier text path, bulge/flag/fisheye, columns, drop caps, vertical, optical fit, script tests |
+| 11 Typography | gradients, textures, multi-stroke, glow, inner light, materials approximation | gradient stroke, long shadow, cutout, modifier order, true bevel |
+| 12 Vector | Bezier nodes, boolean, dash/caps/joins, SVG subset | path offsets, per-node rounding, text frame, full SVG curves and gradients |
+| 13 Photo advanced | isolate-based derived photo ops, chroma/spill, crop, tone, levels heuristic, sharpen, grain | live curves/levels/HSL, histogram, LUT, lens, clone, luma key |
+| 14 Masking | brush erase/restore, feather, clip below, blend modes, opacity | invert, fill opacity, Blend If, adjustment layers, general mask stack |
+| 15 Pattern | canvas patterns, image textures; v3.7 six procedural text/shape/sticker overlays | seamless tiles, noise, Voronoi, marble, wood, paper, metal, image tiling, vector SVG patterns |
+| 16 Color | wheel, HEX/RGB/HSV, alpha, recent, gradient points; v3.7 five harmony palettes | eyedropper/loupe, photo extraction, global swap, color vision preview |
+| 17 Smart assist | snap, guides, grid/radial/motif repeats, offline color key, auto levels | background contrast, saliency crop, auto fit, spacing, white balance |
+| 18 Templates | six starter designs, social resize, palette, saved versions | expanded gallery, logos/fonts kit, variable fields, reusable template type |
+| 19 Motion | not shipped | keyframes, timeline, easing, preview, GIF/MP4 encoder |
+| 20 Assets | vector sticker library, imports | licensed packs, doodles, sprite slices, favorites/recent |
+| 21 Projects | thumbnails, categories/search/sort, version restore, TLP JSON ZIP, session history | merge projects, tags, lifecycle flush, persistent history |
+| 22 Output | PNG/JPEG/WebP/PDF/SVG subset, DPI, transparent, no watermark | GIF/MP4, TIFF optional, batch, bleed, profiles, explicit metadata |
+| 23 UX | single navbar, uniform property grid, Poppins, focus, compact picker | pinning, handedness, light/auto/accent, haptics, keyboard, large controls, reduce motion, onboarding |
+| 24 Performance | native canvas, bounded previews, isolates, atomic saves | device benchmark, memory telemetry local only, lifecycle/kill tests, accessibility review, merged manifest audit |
+
+## Feature / control contract
+| Module | Tool | Type | Default | Edge case | Persistence |
+|---|---|---|---|---|---|
+| Canvas | view | compact 48dp menu | fit | narrow/landscape, long labels | viewport session; grid prefs |
+| Pattern | generator | choice | None | unsupported open path; SVG reject | layer.extra |
+| Pattern | spacing/density/opacity/angle | sliders | 36px/.35/.45/0° | clamp, deterministic bounded repetition | layer.extra |
+| Pattern | color | RGBA picker | white | alpha zero | layer.extra |
+| Color | harmony | choice + HSL | Triadic | neutral base may repeat hues | project palette on Apply |
+| Color | sample/extract/swap | picker/quantize/confirm | 5 colors | transparent pixels; locked layers | swatches/project on Apply |
+| Text | path/warp | node editor + strength | none/0 | closed path, shaping clusters, empty text | layer modifier |
+| Text | columns/drop cap/vertical | int/toggles | 1/off/off | RTL, overflow, emoji | layout metadata |
+| Type FX | long shadow/gradient stroke/bevel | angle/length/stops/sliders | disabled | large text bounds, alpha | modifier |
+| Photo | curves/levels | points/ranges | identity | monotonic points, black < white | modifier |
+| Photo | selective HSL | range/sliders | neutral | wrap-around reds, gray pixels | modifier |
+| Photo | LUT | file/intensity | off | malformed .cube, size limits, alpha | local asset + modifier |
+| Photo | lens/healing | sliders/brush | off | alpha edges, source anchor, memory | modifier/strokes |
+| Mask | brush/invert/feather | stroke list/toggle/slider | opaque/false/0 | transform coordinates, brush bounds | mask |
+| Composite | Fill / Blend If | slider/ranges | 100% / unrestricted | premultiplied alpha, split endpoints | modifier |
+| Animation | keyframes/ease | timeline | static | duplicate time, loop seam | project animation tracks |
+| Export | batch | resolution list | current | 20MP guard, partial failures | job local; preset project |
+| Accessibility | large controls/handedness | toggle | standard/right | 280dp and 160% text | workspace preferences |
+
+## Data model and migration
+Current JSON version 1 has Layer.extra and Project.extra, brush masks, snapshots and embedded assets. Keep readers backward compatible. New schema should add versioned typed modifier records without deleting old keys until migration tests pass:
+- Layer: id/type/name/geometry/content/visibility/locked/groupId/assetId plus ordered modifiers [{id,type,enabled,params,version}], maskIds, fillOpacity.
+- Mask: id, coordinateSpace (layer normalized), strokes [{points,radius,feather,erase}], invert, opacity; optional vector path.
+- Animation: project durationMs/fps/loop, tracks keyed by layer id + property path, keyframes [{timeMs,value,easing}]. Interpolate continuous values; step discrete values.
+- Version: id, projectId, timestamp, title, snapshotRef, assetRefs, parentId, schemaVersion. Atomic index and asset writes, hashes for integrity, immutable originals.
+- Persist undo history with bounded size; include assets referenced by snapshots. Never discard undo assets without explicit optimization confirmation.
+- Migrate into a copy; reject unknown required types rather than silently dropping them. Save stable IDs, not transient render caches.
+
+## Implementation constraints
+1. Canvas menu and grids: fixed 48dp hit rows, ellipsize long text, use screen constraints; no duplicate navigation. Test at 280/320/390dp and landscape.
+2. Text layout: shape runs via Flutter TextPainter; place whole grapheme/shaped runs where possible; do not split Arabic/Indic ligatures into code units. Cache layout by content/style/width. Path metrics normalized; invalidate on edit.
+3. Effects: deterministic stack order, explicit alpha/color-space contracts, bounded offscreen layers. Prefer shaders or recorded pictures for repeated patterns and shadows; preview/export use the same geometric parameters. Only pixel operations go on isolates; Canvas/engine rendering remains on UI/raster threads.
+4. Curves/LUT: identity defaults; validate monotonic curves, bounded .cube size and exact sample count; trilinear interpolation, preserve alpha. Cache a 1D/3D table; low-res preview and full-size final. Do not add network-only ML.
+5. Masks: normalized stroke points, feather and inversion in isolated alpha buffer; test against checkerboard and multiple blend modes. Clone stamp records source and target strokes, with original retained.
+6. Color extraction: bounded thumbnail, alpha-weighted clustering, deterministic seed; sample rendered artwork without handles/grid; global color swap explicitly scoped to known color fields.
+7. Animation: immutable frame evaluation at deterministic timestamps, bounded frame queue; use platform MediaCodec for H.264/MP4 and local GIF encoder; validate audio-free MP4 timestamps and encoder support. Do not assume discontinued FFmpegKit binaries are maintained.
+8. Export: preserve requested dimensions or fail clearly, never silently change dimensions. Current source image memory budget can reduce detail on dense projects; improve tiled rendering before promising full source fidelity. Native MediaStore commits pending rows after writes. SVG vector mode must reject unsupported effects rather than flatten them.
+9. Project state: atomic snapshots, original assets, no UI mutation during hydration. Add lifecycle flush and persistent history. QA old TLP and corrupted files.
+10. UX: theme tokens, focus mode, optional precise controls, TalkBack labels, contrast checks, 48dp touch targets, no motion required to use tools.
+
+## Ship order
+- P0: [x] multi-text, layer system, fonts, offline project save, PNG/JPG/WebP storage, no watermark by design. [ ] verify lifecycle/kill recovery and full source fidelity; stress-test device and inspect APK dependencies.
+- P1: [x] basic 2.5D, perspective, masks/blend, snap guides, pattern overlays, harmony. [ ] true path layout, advanced warps/materials, curves/levels/HSL, richer texture/color sampling, mask inversion/fill opacity.
+- P2: [x] Bezier and Boolean, restricted SVG, local version library, starter designs. [ ] LUT, full vector compatibility, animation timeline + GIF/MP4, batch exports, reusable template fields, expanded brand kit.
+- P3: [ ] clone/heal, lens/chromatic aberration, procedural expansion, accessibility customization, colorblind preview, wide-gamut/print extras.
+
+## Acceptance QA (must verify before release)
+- [ ] Airplane mode: edit, import, save, reload, export all shipped tools.
+- [ ] Process kill during save: recover last committed project; corrupted latest file falls back safely.
+- [ ] 50+ undo steps for small edits; persistent history after restart still pending.
+- [ ] Poppins and imported fonts remain offline; test Hindi/Arabic/Urdu/Tamil and emoji.
+- [ ] Pan/zoom/grid/focus menu actions at 280/320dp and large text; no overflow or duplicate bar.
+- [ ] Pattern clipping, rotation, transparency, undo, reload and export match; no pattern leaks.
+- [ ] Harmony values, cancel/apply, palette limit, project reload.
+- [ ] 3D/warp frame timing <100ms measured; 60fps target measured, not assumed.
+- [ ] PNG/JPEG/WebP dimensions, alpha, visible Gallery file, PDF DPI, SVG vector sharpness.
+- [ ] Memory pressure: many photos, 4K output; original sources intact and errors clear.
+- [ ] Invalid LUT, masks, project ZIP, file picker cancellation, missing source asset.
+- [ ] GIF/MP4 playback and duration once implemented.
+- [ ] TalkBack navigation, contrast, touch sizes, scalable UI.
+- [ ] Inspect final APK manifest/dependencies for ads, analytics, network requirements.
+- [ ] Android API 26/29/30/34+ device matrix; signed APK CRC/ABI/signature and upgrade path.
+
+## Ten zero-cost premium touches
+1. One consistent bottom navbar. 2. Uniform property tiles. 3. Theme-colored active indicators. 4. Compact searchable commands. 5. Real artwork thumbnails. 6. Optional precise numeric inputs. 7. Reversible effect presets and one-tap reset. 8. Live snap guides and spacing feedback. 9. Calm reduced-motion-friendly transitions. 10. Honest export progress and confirmed save path.
+
+Do not advertise these pending acceptance criteria as passed based on compilation alone.

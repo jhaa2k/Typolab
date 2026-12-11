@@ -4,6 +4,7 @@ import 'package:characters/characters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'model.dart';
+import 'pattern_studio.dart';
 import 'stickers.dart';
 import 'creative_tools.dart';
 import 'vector_tools.dart';
@@ -178,6 +179,13 @@ class StudioRenderer {
     if(l.stroke>0)draw(Paint()..color=Color(l.strokeColor)..style=PaintingStyle.stroke..strokeWidth=l.stroke..strokeJoin=StrokeJoin.round,Offset.zero);
     final texture=images[l.option('texture','')];
     if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawLayerMesh(c,l,b.inflate(1));c.restore();c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
+    if(hasFillPattern(l)){
+      c.saveLayer(b.inflate(l.size),Paint());
+      draw(Paint()..color=Colors.white,Offset.zero);
+      c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);
+      drawFillPattern(c,b.inflate(l.size),l,preview:preview);
+      c.restore();c.restore();
+    }
     innerLighting(c,b.inflate(l.size),l,(canvas,shift,paint){canvas.save();canvas.translate(shift.dx,shift.dy);if(silhouette!=null){canvas.drawPath(silhouette,paint);}else if((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){final t=textPainter(l,l.text,foreground:paint);t.paint(canvas,Offset(-t.width/2,-t.height/2));t.dispose();}canvas.restore();});
     if(usesPixelOrnaments(l)){
       final text=textPainter(l,l.text);
@@ -257,6 +265,7 @@ class StudioRenderer {
         if(mask.isNotEmpty)applyImageMask(c,b,mask);
         if(tint>0||fade>0||directional||mask.isNotEmpty)c.restore();c.restore();
       }else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawLayerMesh(c,l,b);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
+      if(!openPath&&l.type=='shape'&&hasFillPattern(l)){c.save();c.clipPath(path);drawFillPattern(c,b,l,preview:preview);c.restore();}
       if(!openPath&&l.type=='shape')innerLighting(c,b.inflate(60),l,(canvas,shift,paint)=>canvas.drawPath(path.shift(shift),paint));
       for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}
       final edge=l.number('edgeLight',0,0,1);if(edge>0)c.drawPath(path,Paint()..style=PaintingStyle.stroke..strokeWidth=math.max(1.0,math.min(b.width,b.height)*.012)..shader=ui.Gradient.linear(b.topLeft,b.bottomRight,[Colors.white.withOpacity(edge),Colors.transparent,Colors.black.withOpacity(edge*.4)]));

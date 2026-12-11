@@ -120,3 +120,6 @@ Project replacement is serialized against pending autosave work and blocks edito
 
 ## 3.5 Compact color and creative controls
 Compact adaptive color dialog with side-by-side wheel/HEX on suitable screens, optional precise RGB/HSV controls, persistent recent swatches, alpha preview, copy HEX and reset. Added radial repeat with 2–48 editable objects (original stays anchored), radius, start angle and optional rotation. Image FX includes a non-destructive directional alpha fade with angle, start, strength and reverse. Both effects persist in project snapshots.
+
+## 3.7 Canvas controls and pattern studio
+Canvas view uses compact, consistently aligned icon menu entries and explicit toggle indicators. Text, vector shapes and stickers support editable procedural pattern overlays (dots, stripes, checker, grid, concentric, waves), spacing, density, angle, opacity and color. Patterns overlay the existing fill and preserve text and vector geometry. Color Harmony generates complementary, analogous, triadic, split-complementary and tetradic palettes, saved to the project brand palette. Vector SVG rejects pattern overlays rather than silently losing them. No new network dependencies.

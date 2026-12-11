@@ -39,6 +39,19 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  testWidgets('canvas menu has consistent icon rows and toggle controls', (tester) async {
+    await openEditor(tester,const Size(320,640),scale:1.35);
+    await tester.tap(find.byKey(const ValueKey('workspace-zoom')));
+    await tester.pumpAndSettle();
+    for(final label in ['Exact zoom','Fit canvas','Zoom in','Zoom out','Pan workspace','Grid overlay','Focus mode']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(find.byType(PopupMenuItem<String>),findsNWidgets(7));
+    await tester.tap(find.text('Grid overlay'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('narrow layout keeps canvas and list choices reachable', (tester) async {
     await openEditor(tester, const Size(320,640), scale: 1.35);
     final artboard = find.byKey(const ValueKey('artboard'));

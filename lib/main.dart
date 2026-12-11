@@ -32,6 +32,7 @@ import 'workspace_tools.dart';
 import 'studio_color_picker.dart';
 import 'pixel_workbench.dart';
 import 'pixel_photo.dart';
+import 'pattern_studio.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -432,6 +433,14 @@ class _EditorScreenState extends State<EditorScreen>{
     redraw();
   }
   void gestureEnd(ScaleEndDetails d){guidePosition.value=null;if(gestureBefore!=null){history.record(gestureBefore!,p.snapshot());gestureBefore=null;scheduleSave();setState((){});}starts.clear();}
+  PopupMenuItem<String> canvasMenuItem(BuildContext ctx,String id,IconData icon,String label,{bool? checked}){
+    final colors=Theme.of(ctx).colorScheme;
+    return PopupMenuItem<String>(value:id,height:48,padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
+      Icon(icon,size:19,color:checked==true?colors.primary:colors.onSurfaceVariant),const SizedBox(width:10),
+      Expanded(child:Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,height:1.2))),
+      if(checked!=null)Icon(checked?Icons.check_circle_outline:Icons.circle_outlined,size:16,color:checked?colors.primary:colors.outline),
+    ]));
+  }
   Widget viewport()=>LayoutBuilder(builder:(context,b){
     const dockHeight = 42.0;
     final workspaceHeight = (b.maxHeight-dockHeight).clamp(0.0,b.maxHeight);
@@ -449,6 +458,10 @@ class _EditorScreenState extends State<EditorScreen>{
       Positioned(left:8,right:8,bottom:2,child:Center(child:PopupMenuButton<String>(
         key:const ValueKey('workspace-zoom'),tooltip:'Canvas view',
         padding:EdgeInsets.zero,
+        constraints:const BoxConstraints(minWidth:192,maxWidth:260),
+        menuPadding:const EdgeInsets.symmetric(vertical:4),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),
+        color:Theme.of(context).colorScheme.surfaceContainerHigh,
         onSelected:(value)async{
           if(value=='zoom'){
             double v=(zoom*100).clamp(10,1000).toDouble();
@@ -464,14 +477,15 @@ class _EditorScreenState extends State<EditorScreen>{
             if(value=='focus')inspectorVisible=!inspectorVisible;
           });
         },
-        itemBuilder:(_)=>[
-          const PopupMenuItem(value:'zoom',child:Text('Exact zoom')),
-          const PopupMenuItem(value:'fit',child:Text('Fit canvas')),
-          const PopupMenuItem(value:'zoomIn',child:Text('Zoom in')),
-          const PopupMenuItem(value:'zoomOut',child:Text('Zoom out')),
-          CheckedPopupMenuItem(value:'pan',checked:panMode,child:const Text('Pan workspace')),
-          CheckedPopupMenuItem(value:'grid',checked:grid,child:const Text('Grid overlay')),
-          CheckedPopupMenuItem(value:'focus',checked:!inspectorVisible,child:const Text('Focus mode')),
+        itemBuilder:(ctx)=>[
+          canvasMenuItem(ctx,'zoom',Icons.zoom_in_map,'Exact zoom'),
+          canvasMenuItem(ctx,'fit',Icons.fit_screen_outlined,'Fit canvas'),
+          canvasMenuItem(ctx,'zoomIn',Icons.zoom_in,'Zoom in'),
+          canvasMenuItem(ctx,'zoomOut',Icons.zoom_out,'Zoom out'),
+          const PopupMenuDivider(height:8),
+          canvasMenuItem(ctx,'pan',Icons.pan_tool_alt_outlined,'Pan workspace',checked:panMode),
+          canvasMenuItem(ctx,'grid',Icons.grid_on,'Grid overlay',checked:grid),
+          canvasMenuItem(ctx,'focus',Icons.fullscreen,'Focus mode',checked:!inspectorVisible),
         ],
         child:Container(height:36,padding:const EdgeInsets.symmetric(horizontal:12),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainer,borderRadius:BorderRadius.circular(18)),child:Row(mainAxisSize:MainAxisSize.min,children:[
           Icon(panMode?Icons.pan_tool_alt_outlined:Icons.crop_free,size:15),const SizedBox(width:8),
@@ -695,6 +709,14 @@ class _EditorScreenState extends State<EditorScreen>{
       if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e){e.fill2=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep','Mesh','Freeform'],(v)=>update((e)=>e.extra['gradientType']=v)),if(l.option('gradientType','Linear')=='Mesh')...[for(final item in [('Top left','meshTL',l.fill),('Top right','meshTR',l.fill2),('Bottom left','meshBL',0xfffa74bb),('Bottom right','meshBR',0xff3a66f6)])colorButton(item.$1,l.color(item.$2,item.$3),(v)=>update((e)=>e.extra[item.$2]=v))]else if(l.option('gradientType','Linear')=='Freeform')...[button('Edit gradient points',Icons.gradient,l.locked?null:()=>freeformDialog(l)),extraRange(l,'Blend falloff','freeformPower',2,1,5)]else...[button('Edit color stops',Icons.gradient,()=>gradientDialog(l)),extraRange(l,'Center X','gradientX',.5,0,1),extraRange(l,'Center Y','gradientY',.5,0,1),extraRange(l,'Spread','gradientSpread',1,.1,3),pick('Repeat',l.option('gradientRepeat','Clamp'),['Clamp','Repeat','Mirror'],(v)=>update((e)=>e.extra['gradientRepeat']=v))]],
       range('Stroke',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),colorButton('Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
       if(l.type!='text'&&l.type!='sticker')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
+    if(['text','shape','sticker'].contains(l.type))card('Pattern studio',()=>[
+      pick('Pattern',l.option('fillPattern','None'),patternNames,(v)=>update((e)=>e.extra['fillPattern']=v)),
+      if(l.option('fillPattern','None')!='None')...[
+        colorButton('Pattern color',l.color('fillPatternColor',0xffffffff),(v)=>update((e)=>e.extra['fillPatternColor']=v)),
+        extraRange(l,'Spacing','fillPatternSpacing',36,6,240),extraRange(l,'Density','fillPatternDensity',.35,.05,.95),extraRange(l,'Opacity','fillPatternOpacity',.45,0,1),extraRange(l,'Rotation','fillPatternAngle',0,0,360),
+        button('Reset pattern',Icons.restart_alt,()=>update((e){for(final k in patternKeys)e.extra.remove(k);})),
+      ],
+    ]),
     if(l.type=='text'||l.type=='shape'||l.type=='sticker')card('Image texture',()=>[button(l.option('texture','').isEmpty?'Import texture':'Replace texture',Icons.texture,()=>chooseTexture(l)),if(l.option('texture','').isNotEmpty)...[extraRange(l,'Scale','textureScale',1,.1,5),extraRange(l,'Offset X','textureX',0,-1,1),extraRange(l,'Offset Y','textureY',0,-1,1),extraRange(l,'Rotation','textureRotate',0,-180,180),button('Remove texture',Icons.close,()=>update((e)=>e.extra.remove('texture')))] ]),
     if(l.type=='shape'||l.type=='image'||l.type=='brush')card('Stroke pattern',()=>[toggle('Dashed stroke',l.flag('dashed'),(v)=>update((e)=>e.extra['dashed']=v)),if(l.flag('dashed'))...[extraRange(l,'Dash length','dashLength',24,2,200),extraRange(l,'Gap length','dashGap',12,2,200),extraRange(l,'Dash offset','dashOffset',0,0,400)],pick('Line cap',l.option('lineCap','Round'),['Round','Butt','Square'],(v)=>update((e)=>e.extra['lineCap']=v))]),
     if(l.type!='brush'&&l.type!='qr')card('Multi-stroke',()=>[pick('Join',['Miter','Round','Bevel'][l.number('join',0,0,2).round()],['Miter','Round','Bevel'],(v)=>update((e)=>e.extra['join']=['Miter','Round','Bevel'].indexOf(v))),...effectRows(l,'outlines'),button('Add outline',Icons.add,()=>addEffect('outlines'))]),
@@ -795,7 +817,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Quick guide',()=>[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:accent),title:Text(tip.$2),subtitle:Text(tip.$3))]),
     card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>workspaceChange(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>workspaceChange(()=>layerThumbnails=v)),toggle('Layer actions in bottom bar',quickActions,(v)=>workspaceChange(()=>quickActions=v)),button('Reset workspace',Icons.restart_alt,(){workspaceChange((){workspaceDensity='Balanced';layerThumbnails=true;quickActions=true;snap=true;grid=false;showGuides=true;});}),button('Command search',Icons.search,commandSearch)]),
     card('Preferences',()=>[toggle('Auto-save',autoSave,(v){workspaceChange(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Grid',grid,(v)=>workspaceChange(()=>grid=v))]),
-    const Text('TYPOLAB / STUDIO 3.5',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    const Text('TYPOLAB / STUDIO 3.7',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -1320,6 +1342,13 @@ class _EditorScreenState extends State<EditorScreen>{
       await replaceProject(next);if(!mounted)return;scheduleSave();notice('Project version opened');
     }catch(e){notice('Open failed: $e');}finally{if(mounted)setState(()=>libraryWorking=false);}
   }
+  Future<void> openColorHarmony()async{
+    final project=p;
+    final result=await settledDialog<List<int>>(context:context,builder:(_)=>HarmonyDialog(initial:Color(active?.fill??p.bg)));
+    if(result==null||!mounted||!identical(p,project)||replacingProject)return;
+    change(()=>p.extra['palette']=<int>{...brandColors,...result}.take(40).toList());
+    notice('Harmony colors added to brand palette');
+  }
   List<int> get brandColors=>p.extra['palette'] is List?(p.extra['palette'] as List).whereType<int>().take(40).toList():[0xffb9f56a,0xff101215,0xffffffff];
   Future<void> applyStarter(StarterDesign template)async{
     final accepted=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text('Use ${template.name}?'),content:const Text('This creates a new editable project. Save the current project first if you want to keep it.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Create'))]));
@@ -1353,6 +1382,7 @@ class _EditorScreenState extends State<EditorScreen>{
           for(final entry in files)ListTile(dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:entry.thumbnail==null?Icon(entry.favorite?Icons.star:Icons.description_outlined,color:entry.favorite?accent:null):SizedBox(width:48,height:48,child:Stack(fit:StackFit.expand,children:[ClipRRect(borderRadius:BorderRadius.circular(6),child:Image.file(entry.thumbnail!,fit:BoxFit.contain,cacheWidth:144,errorBuilder:(_,__,___)=>const Icon(Icons.description_outlined))),if(entry.favorite)const Positioned(right:0,bottom:0,child:Icon(Icons.star,color:accent,size:16))])),title:Text(entry.name,maxLines:1,overflow:TextOverflow.ellipsis),subtitle:Text('${entry.category.isEmpty?'Uncategorized':entry.category} · ${(entry.bytes/1024/1024).toStringAsFixed(2)} MB · ${entry.modified.toLocal().toString().split(' ').first}',maxLines:2,overflow:TextOverflow.ellipsis),onTap:libraryWorking?null:()=>openVersion(entry),trailing:PopupMenuButton<String>(enabled:!libraryWorking,tooltip:'Saved design actions',onSelected:(v)=>manageVersion(entry,v),itemBuilder:(_)=>[for(final item in [('Rename','Rename'),('Category','Set category'),('Favorite',entry.favorite?'Remove favorite':'Add favorite'),('Duplicate','Duplicate'),('Share','Share .tlp'),('Delete','Delete')])PopupMenuItem(value:item.$1,child:Text(item.$2))])),
         ]);
       })]),
+    card('Color harmony',()=>[button('Generate palette',Icons.palette_outlined,openColorHarmony),const Text('Create a coordinated local brand palette from a selected color.',style:TextStyle(fontSize:12))]),
     card('Brand palette',()=>[row([for(final c in brandColors)InkWell(onTap:()=>update((l)=>l.fill=c),onLongPress:()=>change((){final values=brandColors..remove(c);p.extra['palette']=values;}),child:Container(width:36,height:36,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle))),button('Add color',Icons.add,()=>colorDialog('Brand color',0xffffffff,(v)=>change((){final colors=brandColors;if(colors.length<40&&!colors.contains(v))colors.add(v);p.extra['palette']=colors;})))]),const Text('Tap to apply; long press to remove.')]),
     card('Starter designs',()=>[const Text('Editable compositions, not flattened images.'),for(final template in starterDesigns)ListTile(tileColor:const Color(0xff23282d),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),leading:Container(width:46,height:46,decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(template.bg),Color(template.accent)]),borderRadius:BorderRadius.circular(8)),child:const Icon(Icons.auto_awesome,size:20)),title:Text(template.name),subtitle:Text('${template.width} × ${template.height}'),onTap:()=>applyStarter(template))]),
     card('Templates',()=>[row([for(final s in [('Thumbnail',1920,1080),('Instagram',1080,1350),('Story',1080,1920),('A4',2480,3508),('X header',1500,500),('LinkedIn',1584,396)])button(s.$1,Icons.crop_free,()=>resize(s.$2,s.$3))])])
