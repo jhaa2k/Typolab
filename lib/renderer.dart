@@ -8,6 +8,7 @@ import 'pattern_studio.dart';
 import 'text_path.dart';
 import 'material_studio.dart';
 import 'text_warp.dart';
+import 'smart_assist.dart';
 import 'stickers.dart';
 import 'creative_tools.dart';
 import 'vector_tools.dart';
@@ -383,7 +384,7 @@ class StudioRenderer {
       }else{layer(c,l);}
     }
   }
-  void paint(Canvas c,{bool? transparent,Set<String> selected=const {},bool grid=false,bool checker=false}){
+  void paint(Canvas c,{bool? transparent,Set<String> selected=const {},bool grid=false,bool checker=false,String visionMode='Normal'}){
     _bounds.clear();
     final size=Size(project.width.toDouble(),project.height.toDouble()),r=Offset.zero&size;
     c.save();c.clipRect(r);
@@ -392,6 +393,8 @@ class StudioRenderer {
         c.drawRect(Rect.fromLTWH(x,y,step,step),Paint()..color=((x~/step+y~/step).isEven?const Color(0xff343941):const Color(0xff292e35)));
       }}
     }
+    final simulation=visionMatrix(visionMode);
+    if(simulation!=null)c.saveLayer(r,Paint()..colorFilter=ColorFilter.matrix(simulation));
     final grading=Layer('global','shape','Global',0,0)..brightness=project.number('brightness',100,0,200)..contrast=project.number('contrast',100,0,200)..saturation=project.number('saturation',100,0,200)..hue=project.number('hue',0,-180,180);
     grading.extra['warmth']=project.number('warmth',0,-100,100);
     final baseFilter=filter(grading);
@@ -439,6 +442,7 @@ class StudioRenderer {
     final wash=project.number('colorWash',0,0,1);if(wash>0)c.drawRect(r,Paint()..blendMode=BlendMode.srcATop..color=Color(project.color('washColor',0xff7a5cff)).withOpacity(wash));
     if(nestedGrade!=null)c.restore();
     if(isolate)c.restore();
+    if(simulation!=null)c.restore();
     if(grid){final p=Paint()..color=accent.withOpacity(.25)..strokeWidth=1.5;
       for(double x=0;x<size.width;x+=size.width/project.number('gridCols',8,1,50)){c.drawLine(Offset(x,0),Offset(x,size.height),p);}
       for(double y=0;y<size.height;y+=size.height/project.number('gridRows',8,1,50)){c.drawLine(Offset(0,y),Offset(size.width,y),p);}
@@ -462,9 +466,9 @@ class StudioRenderer {
 }
 
 class ArtPainter extends CustomPainter{
-  ArtPainter(this.renderer,this.selected,this.grid,this.zoom,{this.revision}) : super(repaint:revision);
+  ArtPainter(this.renderer,this.selected,this.grid,this.zoom,{this.revision,this.visionMode='Normal'}) : super(repaint:revision);
   final StudioRenderer renderer;final Set<String> selected;final bool grid;final double zoom;
-  final ValueNotifier<int>? revision;
-  @override void paint(Canvas canvas,Size size){canvas.scale(zoom);StudioRenderer(renderer.project,renderer.images,preview:renderer.project.extra['previewQuality']!='High',previewZoom:renderer.project.extra['previewQuality']=='Fast'?zoom*.55:zoom).paint(canvas,selected:selected,grid:grid,checker:true);}
-  @override bool shouldRepaint(covariant ArtPainter oldDelegate)=>!identical(renderer.project,oldDelegate.renderer.project)||!identical(renderer.images,oldDelegate.renderer.images)||zoom!=oldDelegate.zoom||grid!=oldDelegate.grid||!setEquals(selected,oldDelegate.selected)||!identical(revision,oldDelegate.revision);
+  final ValueNotifier<int>? revision;final String visionMode;
+  @override void paint(Canvas canvas,Size size){canvas.scale(zoom);StudioRenderer(renderer.project,renderer.images,preview:renderer.project.extra['previewQuality']!='High',previewZoom:renderer.project.extra['previewQuality']=='Fast'?zoom*.55:zoom).paint(canvas,selected:selected,grid:grid,checker:true,visionMode:visionMode);}
+  @override bool shouldRepaint(covariant ArtPainter oldDelegate)=>!identical(renderer.project,oldDelegate.renderer.project)||!identical(renderer.images,oldDelegate.renderer.images)||zoom!=oldDelegate.zoom||grid!=oldDelegate.grid||visionMode!=oldDelegate.visionMode||!setEquals(selected,oldDelegate.selected)||!identical(revision,oldDelegate.revision);
 }

@@ -37,6 +37,7 @@ import 'text_path.dart';
 import 'material_studio.dart';
 import 'text_warp.dart';
 import 'color_lab.dart';
+import 'smart_assist.dart';
 import 'tone_studio.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
@@ -88,7 +89,7 @@ class _EditorScreenState extends State<EditorScreen>{
   final icons=[Icons.folder_open,Icons.text_fields,Icons.category_outlined,Icons.crop_free,Icons.auto_awesome,Icons.layers_outlined,Icons.open_with,Icons.palette_outlined,Icons.tune,Icons.settings_outlined];
   String panel='Layers';
   bool inspectorVisible = true;
-  String workspaceDensity='Balanced';
+  String workspaceDensity='Balanced',visionPreview='Normal';
   bool layerThumbnails=true,quickActions=true;
   Map<String,dynamic>? copiedAppearance;
   Project? appearanceProject;
@@ -196,11 +197,11 @@ class _EditorScreenState extends State<EditorScreen>{
   Future<File> preferenceFile()async=>File('${(await getApplicationDocumentsDirectory()).path}/workspace_preferences.json');
   Future<void> loadWorkspacePreferences()async{
     try{final f=await preferenceFile();if(!await f.exists())return;final data=WorkspacePreferences.decode(await f.readAsString());
-      if(!mounted)return;workspaceDensity=data.density;layerThumbnails=data.thumbnails;quickActions=data.quickActions;autoSave=data.autoSave;snap=data.snap;grid=data.grid;showGuides=data.guides;recentColors..clear()..addAll(data.recentColors);
+      if(!mounted)return;workspaceDensity=data.density;visionPreview=data.vision;layerThumbnails=data.thumbnails;quickActions=data.quickActions;autoSave=data.autoSave;snap=data.snap;grid=data.grid;showGuides=data.guides;recentColors..clear()..addAll(data.recentColors);
     }catch(_){}
   }
   void saveWorkspacePreferences(){
-    final value=WorkspacePreferences(density:workspaceDensity,thumbnails:layerThumbnails,quickActions:quickActions,autoSave:autoSave,snap:snap,grid:grid,guides:showGuides,recentColors:List.of(recentColors)).encode();
+    final value=WorkspacePreferences(density:workspaceDensity,vision:visionPreview,thumbnails:layerThumbnails,quickActions:quickActions,autoSave:autoSave,snap:snap,grid:grid,guides:showGuides,recentColors:List.of(recentColors)).encode();
     preferenceQueue=preferenceQueue.then((_)async{try{final f=await preferenceFile(),tmp=File('${f.path}.tmp');await tmp.writeAsString(value,flush:true);await tmp.rename(f.path);}catch(_){}});
   }
   void workspaceChange(VoidCallback action){if(!mounted)return;setState(action);saveWorkspacePreferences();}
@@ -456,7 +457,7 @@ class _EditorScreenState extends State<EditorScreen>{
     if(b.maxHeight<dockHeight+8)return const ColoredBox(color:Color(0xff090b0d));
     return ColoredBox(color:const Color(0xff090b0d),child:Stack(clipBehavior:Clip.hardEdge,children:[
       Positioned(left:0,top:0,right:0,height:workspaceHeight.toDouble(),child:Stack(clipBehavior:Clip.hardEdge,children:[
-        Positioned(left:canvasOrigin.dx,top:canvasOrigin.dy,width:size.width,height:size.height,child:CustomPaint(painter:ArtPainter(renderer,Set.of(selected),grid,zoom,revision:canvasRevision))),
+        Positioned(left:canvasOrigin.dx,top:canvasOrigin.dy,width:size.width,height:size.height,child:CustomPaint(painter:ArtPainter(renderer,Set.of(selected),grid,zoom,revision:canvasRevision,visionMode:visionPreview))),
         Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:SnapGuidePainter(guidePosition,canvasOrigin,zoom,Size(p.width.toDouble(),p.height.toDouble()))))),
         Positioned.fill(child:GestureDetector(behavior:HitTestBehavior.opaque,onScaleStart:(d)=>gestureStart(d,zoom),onScaleUpdate:(d)=>gestureMove(d,zoom),onScaleEnd:gestureEnd)),
       ])),
@@ -681,6 +682,13 @@ class _EditorScreenState extends State<EditorScreen>{
         extraRange(l,'Line opacity','pxOrnamentOpacity',1,0,1),
       ],
     ]),
+    if(l.type=='text')card('Smart text layout',()=>[
+      extraRange(l,'Frame height','fitHeight',240,24,8192),
+      extraRange(l,'Maximum size','fitMaxSize',600,8,600),
+      button('Fit text to frame',Icons.fit_screen_outlined,l.locked||!canFitText(l)?null:()=>fitTextToFrame(l)),
+      button('Suggest readable fill',Icons.contrast,l.locked||!canSuggestContrast(l)?null:()=>suggestTextContrast(l)),
+      const Text('Fit uses Text width and Frame height to find a font size. Contrast samples lower artwork, not the text itself. Use straight layout and solid fill for contrast.',style:TextStyle(fontSize:12)),
+    ]),
     if(l.type=='text')card('Text warp',()=>[
       pick('Warp style',l.option('warpStyle','None'),warpStyles,(v)=>update((e){e.extra['warpStyle']=v;if(v!='None')e.extra['textPathEnabled']=false;})),
       if(wantsTextWarp(l))...[
@@ -879,9 +887,10 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Recovery',()=>[button('Recover last autosave',Icons.history,recoverAutosave),button('Optimize project storage',Icons.cleaning_services_outlined,optimizeProjectStorage)]),
     card('Performance',()=>[pick('Preview quality',p.extra['previewQuality'] is String?p.extra['previewQuality'] as String:'Balanced',['Fast','Balanced','High'],(v)=>change(()=>p.extra['previewQuality']=v)),const Text('Fast reduces expensive preview effects. Export always uses full quality.',style:TextStyle(color:Colors.white70,fontSize:12))]),
     card('Quick guide',()=>[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:accent),title:Text(tip.$2),subtitle:Text(tip.$3))]),
-    card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>workspaceChange(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>workspaceChange(()=>layerThumbnails=v)),toggle('Layer actions in bottom bar',quickActions,(v)=>workspaceChange(()=>quickActions=v)),button('Reset workspace',Icons.restart_alt,(){workspaceChange((){workspaceDensity='Balanced';layerThumbnails=true;quickActions=true;snap=true;grid=false;showGuides=true;});}),button('Command search',Icons.search,commandSearch)]),
+    card('Color vision preview',()=>[pick('Simulation',visionPreview,visionModes,(v)=>workspaceChange(()=>visionPreview=v)),const Text('Approximate color-vision simulation for the editor only. Exported artwork keeps its original colors.',style:TextStyle(fontSize:12))]),
+    card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>workspaceChange(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>workspaceChange(()=>layerThumbnails=v)),toggle('Layer actions in bottom bar',quickActions,(v)=>workspaceChange(()=>quickActions=v)),button('Reset workspace',Icons.restart_alt,(){workspaceChange((){workspaceDensity='Balanced';visionPreview='Normal';layerThumbnails=true;quickActions=true;snap=true;grid=false;showGuides=true;});}),button('Command search',Icons.search,commandSearch)]),
     card('Preferences',()=>[toggle('Auto-save',autoSave,(v){workspaceChange(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Grid',grid,(v)=>workspaceChange(()=>grid=v))]),
-    const Text('TYPOLAB / STUDIO 4.0',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    const Text('TYPOLAB / STUDIO 4.5',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -1443,6 +1452,53 @@ class _EditorScreenState extends State<EditorScreen>{
       final next=Project.decode(raw)..name=entry.name;
       await replaceProject(next);if(!mounted)return;scheduleSave();notice('Project version opened');
     }catch(e){notice('Open failed: $e');}finally{if(mounted)setState(()=>libraryWorking=false);}
+  }
+  bool canFitText(Layer l)=>l.type=='text'&&l.text.trim().isNotEmpty&&!l.flag('textPathEnabled')&&!wantsTextWarp(l)&&l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle';
+  bool canSuggestContrast(Layer l)=>canFitText(l)&&!l.gradient&&!hasMaterial(l)&&l.option('texture','').isEmpty&&!hasFillPattern(l)&&!l.flag('badge')&&richRuns(l).every((r)=>r['color']==null)&&l.blend==0&&l.opacity==1&&l.number('fillOpacity',1)==1;
+  void fitTextToFrame(Layer l){
+    if(l.locked||!canFitText(l)||busy||replacingProject)return;
+    final scratch=Layer.fromJson(jsonDecode(jsonEncode(l.toJson())) as Map<String,dynamic>);
+    scratch.extra['box']='Wrap';
+    final width=math.max(1.0,l.w),height=l.number('fitHeight',240,24,8192),maxSize=l.number('fitMaxSize',600,8,600);
+    final engine=StudioRenderer(p,images);
+    final result=largestFittingSize(maxSize,(size){
+      scratch.size=size;final painter=engine.textPainter(scratch,scratch.text);
+      final fits=painter.height<=height&&painter.computeLineMetrics().every((line)=>line.width<=width+.01);
+      painter.dispose();return fits;
+    });
+    if(result==null){notice('Text cannot fit at the minimum 8 px size');return;}
+    change((){l.size=result;l.extra['box']='Wrap';});
+    notice('Fitted text to ${result.toStringAsFixed(1)} px');
+  }
+  Future<void> suggestTextContrast(Layer l)async{
+    if(l.locked||!canSuggestContrast(l)||busy||replacingProject||libraryWorking)return;
+    final project=p,index=p.layers.indexOf(l);if(index<0)return;
+    setState(()=>busy=true);ui.Image? capture;
+    try{
+      final snapshot=Project()..restore(project.snapshot());
+      snapshot.layers=snapshot.layers.take(index).toList();
+      final scale=math.min(1.0,384/math.max(snapshot.width,snapshot.height)),w=math.max(1,(snapshot.width*scale).round()),h=math.max(1,(snapshot.height*scale).round());
+      capture=await StudioRenderer(snapshot,images,preview:true).renderImage(w,h,snapshot.transparent);
+      final data=await capture.toByteData(format:ui.ImageByteFormat.rawStraightRgba);if(data==null)throw StateError('Unable to sample lower artwork');
+      final engine=StudioRenderer(project,images),bounds=engine.bounds(l),matrix=engine.matrix(l),samples=<int>[];
+      final pixels=data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);
+      for(var y=0;y<9;y++){for(var x=0;x<9;x++){
+        final pos=MatrixUtils.transformPoint(matrix,Offset(bounds.left+bounds.width*(x+.5)/9,bounds.top+bounds.height*(y+.5)/9));
+        if(!pos.dx.isFinite||!pos.dy.isFinite||pos.dx<0||pos.dy<0||pos.dx>=p.width||pos.dy>=p.height)continue;
+        final px=(pos.dx/p.width*w).floor(),py=(pos.dy/p.height*h).floor();
+        samples.add(sampleColor(pixels,w,h,px,py,0));
+      }}
+      if(samples.isEmpty){notice('Text is outside the artwork');return;}
+      final result=contrastSuggestion(samples);
+      if(!mounted||!identical(p,project)||!p.layers.contains(l)||l.locked)return;
+      final accepted=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(scrollable:true,title:const Text('Suggested text contrast'),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Container(height:64,alignment:Alignment.center,decoration:BoxDecoration(color:Color(result.color),border:Border.all(color:Theme.of(ctx).colorScheme.outline),borderRadius:BorderRadius.circular(8)),child:Text(result.color==0xff000000?'Black':'White',style:TextStyle(color:result.color==0xff000000?Colors.white:Colors.black,fontWeight:FontWeight.bold))),
+        const SizedBox(height:8),Text('Estimated lower-background contrast: ${result.score.toStringAsFixed(2)}:1 (10th percentile).'),
+        const Text('Transparent areas are evaluated on white. Upper layers, final text effects and background variation may change readability. This is a suggestion, not an accessibility certification.',style:TextStyle(fontSize:12)),
+      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Apply fill'))]));
+      if(accepted==true&&mounted&&identical(project,p)&&p.layers.contains(l)&&!l.locked){change(()=>l.fill=result.color);notice('Suggested text fill applied');}
+    }catch(e){if(mounted)notice('Contrast: $e');}
+    finally{capture?.dispose();if(mounted)setState(()=>busy=false);}
   }
   Future<void> openColorLab({bool photo=false})async{
     if(busy||replacingProject||libraryWorking)return;

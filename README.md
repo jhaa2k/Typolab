@@ -147,3 +147,6 @@ Five non-destructive glyph deformation modes (Bulge, Squeeze, Flag, Fisheye and 
 
 ## 4.4 Color Lab
 Offline palette extraction from a bounded 384px artwork render or selected photo preview. Alpha-weighted color quantization returns up to eight representative swatches. Tap/drag sampling includes a loupe, 1/3/7 pixel averaging, HEX copy, palette save and apply to selected layer fill. Exact ARGB project color replacement traverses only known editable color fields, gradient stops and color records; locked layers, original photos, stored style presets and historical snapshots are untouched. Single undo transaction. No new dependencies.
+
+## 4.5 Smart Assist
+One-shot text fitting to current text width and target height using bounded binary search on the actual shaped paragraph, with maximum font size and explicit minimum-size failure. Suggest readable fill samples a 9×9 grid over the text footprint from the lower-layer artwork render; chooses black/white using 10th-percentile WCAG luminance contrast, compositing transparency on white. It excludes upper layers and is not a contrast certification. Straight solid text only. Approximate protanopia, deuteranopia, tritanopia and grayscale simulations are editor-only and persisted in workspace preferences, never applied to normal export. No dependencies added.

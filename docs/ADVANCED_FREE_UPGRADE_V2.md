@@ -124,3 +124,6 @@ Text Warp Studio implements Bulge, Squeeze, Flag, Fisheye and Arch with signed s
 
 ## v4.4 implementation update
 Color Lab implements palette extraction, artwork/photo sampling with magnified loupe and 1/3/7 pixel averaging, copy HEX, fill apply, palette save and exact ARGB color replacement across known editable properties. Samples come from a bounded preview, not original full-resolution pixels. Global replacement skips locked layers, photos, style presets and previous versions; implicit defaults and hardcoded procedural materials are not recolored. Automatic text contrast and color vision simulation remain pending. CI/device QA required.
+
+## v4.5 implementation update
+Smart Assist adds one-shot shaped text fitting, background-aware black/white contrast suggestion (lower layers, 9×9 grid, transparent areas on white), and preview-only approximate color-vision filters stored in workspace preferences. Auto fitting is an explicit command rather than a continuously resizing modifier; contrast is heuristic, not a guarantee. CI and device QA required.
