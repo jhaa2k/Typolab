@@ -33,6 +33,7 @@ import 'studio_color_picker.dart';
 import 'pixel_workbench.dart';
 import 'pixel_photo.dart';
 import 'pattern_studio.dart';
+import 'text_path.dart';
 import 'tone_studio.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
@@ -677,6 +678,22 @@ class _EditorScreenState extends State<EditorScreen>{
         extraRange(l,'Line opacity','pxOrnamentOpacity',1,0,1),
       ],
     ]),
+    if(l.type=='text')card('Text on path',()=>[
+      toggle('Enable custom path',l.flag('textPathEnabled'),(v)=>update((e){e.extra['textPathEnabled']=v;if(v&&readNodes(e.extra['textPathNodes']).length<2)e.extra['textPathNodes']=defaultTextPath();})),
+      if(l.flag('textPathEnabled'))...[
+        button('Edit Bezier path',Icons.gesture,l.locked?null:()=>editTextPath(l)),
+        extraRange(l,'Path width','textPathWidth',600,80,4096),
+        extraRange(l,'Path height','textPathHeight',220,40,4096),
+        pick('Alignment',l.option('textPathAlign','Center'),['Start','Center','End'],(v)=>update((e)=>e.extra['textPathAlign']=v)),
+        extraRange(l,'Travel offset','textPathOffset',0,-1,1),
+        extraRange(l,'Normal offset','textPathNormal',0,-200,200),
+        toggle('Follow tangent',l.extra['textPathRotate']!=false,(v)=>update((e)=>e.extra['textPathRotate']=v)),
+        toggle('Reverse path',l.flag('textPathReverse'),(v)=>update((e)=>e.extra['textPathReverse']=v)),
+        toggle('Auto fit',l.extra['textPathFit']!=false,(v)=>update((e)=>e.extra['textPathFit']=v)),
+        button('Reset path',Icons.restart_alt,l.locked?null:()=>update((e){for(final k in textPathKeys)e.extra.remove(k);e.extra['textPathEnabled']=true;e.extra['textPathNodes']=defaultTextPath();})),
+        const Text('Single-line Latin text, up to 120 characters. Other scripts and multiline text use normal layout to preserve shaping. Inline word styles are not applied along a custom path.',style:TextStyle(fontSize:12)),
+      ],
+    ]),
     card('Variable font axes',()=>[toggle('Enable font variations',l.flag('fontAxes'),(v)=>update((e)=>e.extra['fontAxes']=v)),if(l.flag('fontAxes'))...[extraRange(l,'Weight axis','axisWeight',400,100,900),extraRange(l,'Width axis','axisWidth',100,50,200),extraRange(l,'Optical size','axisOptical',14,8,144),extraRange(l,'Slant axis','axisSlant',0,-20,0)],const Text('These axes affect compatible variable fonts only. Import a variable TTF or OTF if your current font does not respond.')]),
     card('Inline typography',()=>[button('Format selected text',Icons.format_bold,l.locked?null:()=>richEditor(l)),button('Clear inline formatting',Icons.format_clear,()=>update((e){e.extra.remove('richRuns');e.extra.remove('richSource');})),const Text('Style selected words with independent weight, italic, underline, size and color. Inline styles use straight text; gradient and texture fills override inline colors.')]),
     card('Batch text tools',()=>[button('Open batch text',Icons.find_replace,openBatchText),const Text('Edit many unlocked text layers in one undo step. Inline formatting is cleared on changed layers.')]),
@@ -1011,6 +1028,14 @@ class _EditorScreenState extends State<EditorScreen>{
       svg.write('</svg>');
       await saveArtwork(Uint8List.fromList(utf8.encode(svg.toString())),'svg');
     }catch(e){notice('SVG export failed: $e');}
+  }
+  Future<void> editTextPath(Layer layer)async{
+    if(layer.locked||busy||replacingProject)return;
+    final project=p;
+    final nodes=readNodes(layer.extra['textPathNodes']);
+    final result=await settledDialog<VectorEditResult>(context:context,builder:(_)=>VectorPathDialog(initial:nodes.length>=2?nodes:defaultTextPath(),closed:false,allowClosed:false,title:'Text path'));
+    if(result==null||!mounted||!identical(project,p)||!p.layers.contains(layer)||layer.locked||replacingProject)return;
+    change((){layer.extra['textPathEnabled']=true;layer.extra['textPathNodes']=result.nodes;});
   }
   Future<void> pathEditor([Layer? layer])async{
     if(layer?.locked==true||busy)return;

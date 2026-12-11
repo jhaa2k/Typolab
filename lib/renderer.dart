@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'model.dart';
 import 'pattern_studio.dart';
+import 'text_path.dart';
 import 'stickers.dart';
 import 'creative_tools.dart';
 import 'vector_tools.dart';
@@ -24,7 +25,7 @@ class StudioRenderer {
   final _bounds=<String,Rect>{};
   final Project project;
   final Map<String,ui.Image> images;
-  TextPainter textPainter(Layer l,String text,{Paint? foreground,Color? color,bool inlineColors=false}){
+  TextPainter textPainter(Layer l,String text,{Paint? foreground,Color? color,bool inlineColors=false,bool pathGlyph=false}){
     final base=TextStyle(
       fontFamily:l.font,fontSize:l.size,fontWeight:FontWeight.values[l.weight],
       fontVariations:l.flag('fontAxes')?[ui.FontVariation('wght',l.number('axisWeight',400,100,900)),ui.FontVariation('wdth',l.number('axisWidth',100,50,200)),ui.FontVariation('opsz',l.number('axisOptical',14,8,144)),ui.FontVariation('slnt',l.number('axisSlant',0,-20,0))]:null,
@@ -32,10 +33,10 @@ class StudioRenderer {
       decoration:TextDecoration.combine([if(l.underline)TextDecoration.underline,if(l.flag('strike'))TextDecoration.lineThrough]),wordSpacing:l.number('wordSpacing',0,-20,100),
       height:l.leading,letterSpacing:l.spacing,
       color:foreground==null?(color??Color(l.fill)):null,foreground:foreground);
-    final rich=text==l.text&&(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle'||l.text.contains('\n'))?richRuns(l):<Map<String,dynamic>>[];
+    final rich=!pathGlyph&&text==l.text&&(l.flag('textPathEnabled')||l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle'||l.text.contains('\n'))?richRuns(l):<Map<String,dynamic>>[];
     return TextPainter(text:rich.isEmpty?TextSpan(text:text,style:base):richSpan(text,base,rich,inlineColors:inlineColors),
       textDirection:TextDirection.ltr,textAlign:l.align==0?TextAlign.left:l.align==1?TextAlign.center:l.align==2?TextAlign.right:TextAlign.justify)
-      ..layout(minWidth:l.option('box','Wrap')=='Fixed box'?l.w:0,maxWidth:l.option('box','Wrap')=='Auto width'?double.infinity:math.max(1.0,l.w));
+      ..layout(minWidth:!pathGlyph&&l.option('box','Wrap')=='Fixed box'?l.w:0,maxWidth:pathGlyph||l.option('box','Wrap')=='Auto width'?double.infinity:math.max(1.0,l.w));
   }
   StudioSticker? _sticker(Layer l) => l.type == 'sticker' ? stickerById(l.shape) : null;
   Rect bounds(Layer l)=>_bounds.putIfAbsent(l.id,()=>_measure(l));
@@ -47,7 +48,7 @@ class StudioRenderer {
     if(l.type=='text'||l.type=='sticker'){
       final t=textPainter(l,l.text);
       final b=Rect.fromCenter(center:Offset.zero,width:t.width+8,height:t.height+8);t.dispose();
-      final tBounds=l.option('curveMode','Arc')=='Circle'?Rect.fromCenter(center:Offset.zero,width:math.max(l.size*2,b.width/math.pi+l.size*2),height:math.max(l.size*2,b.width/math.pi+l.size*2)):l.curve.abs()>1?b.inflate(l.size+l.curve.abs()*1.2):b;
+      final tBounds=usesCustomTextPath(l)?customTextPath(l).getBounds().inflate(l.size*2+ l.number('textPathNormal',0,-200,200).abs()):l.flag('textPathEnabled')?b:l.option('curveMode','Arc')=='Circle'?Rect.fromCenter(center:Offset.zero,width:math.max(l.size*2,b.width/math.pi+l.size*2),height:math.max(l.size*2,b.width/math.pi+l.size*2)):l.curve.abs()>1?b.inflate(l.size+l.curve.abs()*1.2):b;
       return l.flag('badge')?Rect.fromLTRB(tBounds.left-l.number('padL',20,0,400),tBounds.top-l.number('padT',12,0,400),tBounds.right+l.number('padR',20,0,400),tBounds.bottom+l.number('padB',12,0,400)):tBounds;
     }
     return Rect.fromCenter(center:Offset.zero,width:l.w,height:l.h);
@@ -157,12 +158,30 @@ class StudioRenderer {
     final sticker = _sticker(l);
     final box = Rect.fromCenter(center: Offset.zero, width: l.size, height: l.size);
     final silhouette = sticker == null ? null : stickerPath(sticker, box);
+    final usePath=usesCustomTextPath(l);
+    final pathGlyphs=usePath?l.text.characters.toList():<String>[];
+    final widths=<double>[];
+    for(final glyph in pathGlyphs){final t=textPainter(l,glyph,pathGlyph:true);widths.add(t.width);t.dispose();}
+    final pathPlacements=usePath?layoutTextPath(customTextPath(l),widths,alignment:l.option('textPathAlign','Center'),offset:l.number('textPathOffset',0,-1,1),normal:l.number('textPathNormal',0,-200,200),reverse:l.flag('textPathReverse'),fit:l.extra['textPathFit']!=false,rotate:l.extra['textPathRotate']!=false):<TextPathPlacement>[];
+    Paint? cachedPathPaint;
+    final cachedGlyphs=<String,TextPainter>{};
+    void clearPathGlyphs(){for(final t in cachedGlyphs.values){t.dispose();}cachedGlyphs.clear();}
     void draw(Paint p,Offset shift,{bool inlineColors=false}){
       if (silhouette != null) {
         c.drawPath(shift == Offset.zero ? silhouette : silhouette.shift(shift), p);
         return;
       }
-      if((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){
+      if(usePath){
+        if(!identical(cachedPathPaint,p)){clearPathGlyphs();cachedPathPaint=p;}
+        for(final placement in pathPlacements){
+          final glyph=pathGlyphs[placement.index];
+          final t=cachedGlyphs.putIfAbsent(glyph,()=>textPainter(l,glyph,foreground:p,pathGlyph:true));
+          c.save();c.translate(placement.position.dx+shift.dx,placement.position.dy+shift.dy);c.rotate(placement.angle);c.scale(placement.scale);
+          t.paint(c,Offset(-t.width/2,-t.height/2));c.restore();
+        }
+        return;
+      }
+      if(l.flag('textPathEnabled')||(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){
         final t=textPainter(l,l.text,foreground:p,inlineColors:inlineColors);t.paint(c,Offset(-t.width/2,-t.height/2)+shift);t.dispose();return;
       }
       final glyphs=l.text.characters.map((s)=>textPainter(l,s,foreground:p)).toList();
@@ -210,13 +229,14 @@ class StudioRenderer {
       c.restore();c.restore();
     }
     if(fillOpacity<1)c.restore();
-    innerLighting(c,b.inflate(l.size),l,(canvas,shift,paint){canvas.save();canvas.translate(shift.dx,shift.dy);if(silhouette!=null){canvas.drawPath(silhouette,paint);}else if((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){final t=textPainter(l,l.text,foreground:paint);t.paint(canvas,Offset(-t.width/2,-t.height/2));t.dispose();}canvas.restore();});
-    if(usesPixelOrnaments(l)){
+    if(!usePath)innerLighting(c,b.inflate(l.size),l,(canvas,shift,paint){canvas.save();canvas.translate(shift.dx,shift.dy);if(silhouette!=null){canvas.drawPath(silhouette,paint);}else if(l.flag('textPathEnabled')||(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){final t=textPainter(l,l.text,foreground:paint);t.paint(canvas,Offset(-t.width/2,-t.height/2));t.dispose();}canvas.restore();});
+    if(!usePath&&usesPixelOrnaments(l)){
       final text=textPainter(l,l.text);
       drawPixelOrnaments(c,l,text);
       text.dispose();
     }
     if (sticker != null) drawStickerDetails(c, sticker, box);
+    clearPathGlyphs();
   }
   void textureFill(Canvas c,Layer l,Rect b,ui.Image image){
     c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);

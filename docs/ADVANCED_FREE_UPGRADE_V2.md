@@ -112,3 +112,6 @@ All six HSL ranges can be adjusted simultaneously, with independent reset and le
 
 ## v4.0 implementation update
 Mask inversion and mask strength, separate fill opacity, two-color gradient strokes and bounded directional long shadows are implemented. Effects use existing layer.extra metadata and participate in history/project save. Fill opacity applies to the face and pattern, not decoration, inner lighting or outline. Mask inversion uses the complementary alpha composition; strength mixes with unmasked image. Long shadows use discrete translated silhouettes, not true continuous swept geometry. Vector document mode rejects unsupported effects. CI and physical QA required.
+
+## v4.1 implementation update
+Editable open Bezier text paths now support normalized nodes, width/height, start/center/end alignment, travel offset, normal offset, tangent orientation, reverse direction and auto fit. Current scope is single-line printable ASCII/Latin-1 text (up to 120 graphemes); complex scripts and multiline text retain normal shaping. Rich runs, inner lighting and ornaments do not follow custom paths. Full shaped-run text-on-path and advanced mesh warps remain pending. CI/device profiling required.

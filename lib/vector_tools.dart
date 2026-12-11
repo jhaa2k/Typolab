@@ -36,8 +36,8 @@ class VectorEditResult{
   final List<List<double>> nodes;final bool closed;
 }
 class VectorPathDialog extends StatefulWidget{
-  const VectorPathDialog({super.key,required this.initial,required this.closed});
-  final List<List<double>> initial;final bool closed;
+  const VectorPathDialog({super.key,required this.initial,required this.closed,this.allowClosed=true,this.title='Bezier pen'});
+  final List<List<double>> initial;final bool closed;final bool allowClosed;final String title;
   @override State<VectorPathDialog> createState()=>_VectorPathDialogState();
 }
 class _VectorPathDialogState extends State<VectorPathDialog>{
@@ -60,7 +60,7 @@ class _VectorPathDialogState extends State<VectorPathDialog>{
   void move(Offset p,Size size){if(selected<0||selected>=nodes.length)return;final n=normalized(p,size);setState((){
     final a=nodes[selected];if(mode=='Move'){a[0]=n.dx;a[1]=n.dy;}else if(mode=='Incoming'){a[4]=n.dx-a[0];a[5]=n.dy-a[1];}else{a[2]=n.dx-a[0];a[3]=n.dy-a[1];if(mode!='Outgoing'){a[4]=-a[2];a[5]=-a[3];}}
   });}
-  @override Widget build(BuildContext context)=>AlertDialog(scrollable:true,title:const Text('Bezier pen'),content:SizedBox(width:340,child:Column(mainAxisSize:MainAxisSize.min,children:[
+  @override Widget build(BuildContext context)=>AlertDialog(scrollable:true,title:Text(widget.title),content:SizedBox(width:340,child:Column(mainAxisSize:MainAxisSize.min,children:[
     const Text('Tap to add anchors. Select Move to reposition. Drag from an anchor in Tangent mode for symmetric handles, or use Incoming/Outgoing for independent handles.'),
     const SizedBox(height:8),
     SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[for(final v in ['Add','Move','Tangent','Incoming','Outgoing'])Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(label:Text(v),selected:mode==v,onSelected:(_)=>setState(()=>mode=v)))])),
@@ -69,7 +69,7 @@ class _VectorPathDialogState extends State<VectorPathDialog>{
       final size=Size(c.maxWidth,c.maxHeight);
       return GestureDetector(behavior:HitTestBehavior.opaque,onTapUp:(d)=>start(d.localPosition,size),onPanStart:(d)=>start(d.localPosition,size),onPanUpdate:(d)=>move(d.localPosition,size),child:CustomPaint(painter:_VectorPreview(nodes,selected,closed)));
     })),
-    SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Closed path'),value:closed,onChanged:(v)=>setState(()=>closed=v)),
+    if(widget.allowClosed)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Closed path'),value:closed,onChanged:(v)=>setState(()=>closed=v)),
     SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
       TextButton.icon(onPressed:history.isEmpty?null:()=>setState((){nodes=history.removeLast();selected=-1;}),icon:const Icon(Icons.undo),label:const Text('Undo')),
       TextButton.icon(onPressed:selected<0?null:()=>setState((){remember();nodes.removeAt(selected);selected=-1;}),icon:const Icon(Icons.delete_outline),label:const Text('Delete node')),

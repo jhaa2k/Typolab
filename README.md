@@ -135,3 +135,6 @@ Independent simultaneous HSL ranges, per-range reset and old-recipe migration. L
 
 ## 4.0 Compositing and type effects
 Image masks support inversion and mask strength with matching brush preview. Text, stickers, shapes and images have separate fill opacity, excluding outer effects and outlines. Primary strokes can use a two-color directional gradient. Text, stickers and closed shapes support bounded directional long shadows, composited at a single opacity. Effects remain editable and persisted. Vector document export rejects new unsupported effects. No new dependencies.
+
+## 4.1 Editable text paths
+Text → Text on path uses the existing Bezier editor with open paths, adjustable dimensions, alignment, travel and normal offsets, reverse direction, tangent following and optional auto-fit. Path geometry is stored per layer. Single-line printable ASCII/Latin-1 text up to 120 graphemes is supported; other scripts and multiline text fall back to the regular text engine. Inline formatting, inner lighting and text ornaments are not rendered on custom paths. Glyph positions are reused across effect passes, but glyph painting remains CPU/raster work. Auto-fit scales glyphs; disabling it skips glyph centers outside the path. No new dependencies.
