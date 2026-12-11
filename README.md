@@ -96,3 +96,6 @@ Editable 2–12 color points with independent position, RGBA color, influence an
 
 ## 2.5 Document SVG export
 Two clearly distinguished document export modes: SVG Vector produces editable shape paths with solid, linear and radial fills, basic strokes, affine transforms, opacity and a background. Unsupported layers, perspective, textures and advanced effects cause a descriptive error rather than silently disappearing. SVG Artwork embeds the rendered PNG to preserve visual appearance, including photos, typography, freeform gradients and effects, at the chosen raster resolution; this is not editable vector geometry. Existing selected-shape SVG export remains available. Vector curves are sampled into contours; import does not yet support SVG gradient definitions. Output sizes retain mobile export limits.
+
+## 3.0 Studio workspace
+Redesigned graphite tool surfaces, contextual inspector header, layer previews and visibility shortcuts, searchable commands, workspace balance modes, focus mode, quick zoom/pan, selection filters, fit/fill, mirror and repeat grid. Workspace preferences are session-local. Existing editor and export engines retained.

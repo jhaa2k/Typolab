@@ -167,6 +167,21 @@ void main() {
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('command palette filters and opens existing tools', (tester) async {
+    await openEditor(tester,const Size(320,640));
+    await tester.tap(find.byTooltip('Command search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('command-query')),'repeat grid');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of:find.byType(BottomSheet),matching:find.text('Repeat grid')),findsOneWidget);
+    await tester.tap(find.descendant(of:find.byType(BottomSheet),matching:find.text('Repeat grid')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('live property slider commits without rebuilding its parent', (tester) async {
     double live=20;int starts=0,ends=0;
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:LivePropertySlider(label:'Test',value:20,min:0,max:100,onStart:()=>starts++,onLive:(v)=>live=v,onEnd:()=>ends++,onExact:(){}))));
