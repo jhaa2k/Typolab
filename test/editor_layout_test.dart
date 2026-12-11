@@ -188,4 +188,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(starts,1);expect(ends,1);expect(live,isNot(20));expect(tester.takeException(),isNull);
   });
+  testWidgets('Motif studio opens from Move and inserts editable copies at compact width', (tester) async {
+    await openEditor(tester,const Size(320,660),scale:1.25);
+    final tab=find.byKey(const ValueKey('nav-Move'));
+    await tester.ensureVisible(tab);
+    await tester.pumpAndSettle();
+    await tester.tap(tab);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Motif studio'));
+    await tester.tap(find.text('Motif studio'));
+    await tester.pumpAndSettle();
+    final launch=find.text('Create editable motif');
+    await tester.ensureVisible(launch);
+    await tester.tap(launch);
+    await tester.pumpAndSettle();
+    expect(find.text('Make 12 copies'),findsOneWidget);
+    await tester.tap(find.text('Make 12 copies'));
+    await tester.pumpAndSettle();
+    expect(find.text('Layer stack · 14'.toUpperCase()),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Batch text route applies a prefix with no overflow or dialog lifecycle error', (tester) async {
+    await openEditor(tester,const Size(320,660),scale:1.25);
+    final tab=find.byKey(const ValueKey('nav-Text'));
+    await tester.ensureVisible(tab);
+    await tester.pumpAndSettle();
+    await tester.tap(tab);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Batch text tools'));
+    await tester.tap(find.text('Batch text tools'));
+    await tester.pumpAndSettle();
+    final launch=find.text('Open batch text');
+    await tester.ensureVisible(launch);
+    await tester.tap(launch);
+    await tester.pumpAndSettle();
+    final prefix=find.widgetWithText(TextField,'Prefix');
+    await tester.ensureVisible(prefix);
+    await tester.enterText(prefix,'NEW ');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply to text layers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Updated 1 text layers · Undo available'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
 }

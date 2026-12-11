@@ -59,9 +59,9 @@ List<Offset> motifOffsets(MotifSpec settings) {
   final cols = settings.columns.clamp(2, 10).toInt();
   final angle = settings.phase * math.pi / 180;
   Offset rotate(Offset value) => Offset(
-    value.dx * math.cos(angle) - value.dy * math.sin(angle),
-    value.dx * math.sin(angle) + value.dy * math.cos(angle),
-  );
+        value.dx * math.cos(angle) - value.dy * math.sin(angle),
+        value.dx * math.sin(angle) + value.dy * math.cos(angle),
+      );
   return List.generate(n, (i) {
     final progress = n == 1 ? .5 : i / (n - 1);
     final rows = (n / cols).ceil();
@@ -69,39 +69,39 @@ List<Offset> motifOffsets(MotifSpec settings) {
     final y = rows == 1 ? 0.0 : (i ~/ cols) / (rows - 1) - .5;
     final raw = switch (settings.layout) {
       MotifLayout.brick => Offset(
-        (x + (i ~/ cols).isOdd.toInt() * .5 / cols) * settings.spanX,
-        y * settings.spanY,
-      ),
+          (x + (i ~/ cols).isOdd.toInt() * .5 / cols) * settings.spanX,
+          y * settings.spanY,
+        ),
       MotifLayout.diagonal => Offset(
-        (progress - .5) * settings.spanX,
-        (.5 - progress) * settings.spanY,
-      ),
+          (progress - .5) * settings.spanX,
+          (.5 - progress) * settings.spanY,
+        ),
       MotifLayout.wave => Offset(
-        (progress - .5) * settings.spanX,
-        math.sin(progress * math.pi * 2 * settings.waveCycles) *
-            settings.spanY /
-            2,
-      ),
+          (progress - .5) * settings.spanX,
+          math.sin(progress * math.pi * 2 * settings.waveCycles) *
+              settings.spanY /
+              2,
+        ),
       MotifLayout.spiral => Offset(
-        math.cos(progress * math.pi * 2 * settings.turns) *
-            progress *
-            settings.spanX /
-            2,
-        math.sin(progress * math.pi * 2 * settings.turns) *
-            progress *
-            settings.spanY /
-            2,
-      ),
+          math.cos(progress * math.pi * 2 * settings.turns) *
+              progress *
+              settings.spanX /
+              2,
+          math.sin(progress * math.pi * 2 * settings.turns) *
+              progress *
+              settings.spanY /
+              2,
+        ),
       MotifLayout.goldenAngle => Offset(
-        math.cos(i * 2.39996323) *
-            math.sqrt(n == 1 ? 0 : i / (n - 1)) *
-            settings.spanX /
-            2,
-        math.sin(i * 2.39996323) *
-            math.sqrt(n == 1 ? 0 : i / (n - 1)) *
-            settings.spanY /
-            2,
-      ),
+          math.cos(i * 2.39996323) *
+              math.sqrt(n == 1 ? 0 : i / (n - 1)) *
+              settings.spanX /
+              2,
+          math.sin(i * 2.39996323) *
+              math.sqrt(n == 1 ? 0 : i / (n - 1)) *
+              settings.spanY /
+              2,
+        ),
     };
     return rotate(raw);
   });
@@ -125,9 +125,8 @@ List<Layer> makeMotifCopies(
   return List.generate(offsets.length, (i) {
     final t = offsets.length == 1 ? 0.0 : i / (offsets.length - 1);
     final offset = offsets[i];
-    final outward = offset.distanceSquared < .001
-        ? 0.0
-        : offset.direction * 180 / math.pi;
+    final outward =
+        offset.distanceSquared < .001 ? 0.0 : offset.direction * 180 / math.pi;
     final facing = switch (spec.facing) {
       MotifFacing.original => 0.0,
       MotifFacing.outward => outward,
@@ -211,202 +210,202 @@ class _MotifDialogState extends State<MotifDialog> {
       opacityEnd = 1;
   bool group = true, behind = false;
   MotifSpec get spec => MotifSpec(
-    layout: layout,
-    count: count.round(),
-    columns: columns.round(),
-    spanX: width * widget.canvasSize.width,
-    spanY: height * widget.canvasSize.height,
-    phase: phase,
-    turns: turns,
-    waveCycles: cycles,
-    facing: facing,
-    rotationStep: rotation,
-    scaleStart: scaleStart,
-    scaleEnd: scaleEnd,
-    opacityStart: opacityStart,
-    opacityEnd: opacityEnd,
-    palette: palette,
-    anchor: anchor,
-    group: group,
-    behind: behind,
-  );
+        layout: layout,
+        count: count.round(),
+        columns: columns.round(),
+        spanX: width * widget.canvasSize.width,
+        spanY: height * widget.canvasSize.height,
+        phase: phase,
+        turns: turns,
+        waveCycles: cycles,
+        facing: facing,
+        rotationStep: rotation,
+        scaleStart: scaleStart,
+        scaleEnd: scaleEnd,
+        opacityStart: opacityStart,
+        opacityEnd: opacityEnd,
+        palette: palette,
+        anchor: anchor,
+        group: group,
+        behind: behind,
+      );
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Motif studio'),
-    scrollable: true,
-    content: SizedBox(
-      width: 420,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 100,
-            child: CustomPaint(
-              painter: _MotifMap(
-                spec,
-                Theme.of(context).colorScheme.primary,
-                widget.canvasSize,
+        title: const Text('Motif studio'),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 100,
+                child: CustomPaint(
+                  painter: _MotifMap(
+                    spec,
+                    Theme.of(context).colorScheme.primary,
+                    widget.canvasSize,
+                  ),
+                ),
               ),
-            ),
+              const Text(
+                'Placement preview. Copies stay editable and the source is untouched.',
+              ),
+              StudioOptions<MotifLayout>(
+                label: 'Arrangement',
+                options: MotifLayout.values,
+                value: layout,
+                display: (e) => switch (e) {
+                  MotifLayout.goldenAngle => 'Golden angle',
+                  _ => humanize(e.name),
+                },
+                changed: (v) => setState(() => layout = v),
+              ),
+              StudioOptions<MotifAnchor>(
+                label: 'Anchor',
+                options: MotifAnchor.values,
+                value: anchor,
+                display: (e) => humanize(e.name),
+                changed: (v) => setState(() => anchor = v),
+              ),
+              workSlider(
+                'Copies',
+                count,
+                1,
+                limit.toDouble(),
+                (v) => setState(() => count = v),
+                whole: true,
+              ),
+              if (layout == MotifLayout.brick)
+                workSlider(
+                  'Brick columns',
+                  columns,
+                  2,
+                  10,
+                  (v) => setState(() => columns = v),
+                  whole: true,
+                ),
+              workSlider(
+                'Horizontal span',
+                width,
+                .1,
+                1.5,
+                (v) => setState(() => width = v),
+                percent: true,
+              ),
+              workSlider(
+                'Vertical span',
+                height,
+                .1,
+                1.5,
+                (v) => setState(() => height = v),
+                percent: true,
+              ),
+              workSlider(
+                'Arrangement rotation',
+                phase,
+                -180,
+                180,
+                (v) => setState(() => phase = v),
+                whole: true,
+              ),
+              if (layout == MotifLayout.spiral)
+                workSlider(
+                  'Spiral turns',
+                  turns,
+                  .5,
+                  8,
+                  (v) => setState(() => turns = v),
+                ),
+              if (layout == MotifLayout.wave)
+                workSlider(
+                  'Wave cycles',
+                  cycles,
+                  .5,
+                  8,
+                  (v) => setState(() => cycles = v),
+                ),
+              StudioOptions<MotifFacing>(
+                label: 'Object facing',
+                options: MotifFacing.values,
+                value: facing,
+                display: (e) => humanize(e.name),
+                changed: (v) => setState(() => facing = v),
+              ),
+              workSlider(
+                'Rotation per copy',
+                rotation,
+                -45,
+                45,
+                (v) => setState(() => rotation = v),
+                whole: true,
+              ),
+              workSlider(
+                'First size',
+                scaleStart,
+                .1,
+                2,
+                (v) => setState(() => scaleStart = v),
+                percent: true,
+              ),
+              workSlider(
+                'Last size',
+                scaleEnd,
+                .1,
+                2,
+                (v) => setState(() => scaleEnd = v),
+                percent: true,
+              ),
+              workSlider(
+                'First opacity',
+                opacityStart,
+                0,
+                1,
+                (v) => setState(() => opacityStart = v),
+                percent: true,
+              ),
+              workSlider(
+                'Last opacity',
+                opacityEnd,
+                0,
+                1,
+                (v) => setState(() => opacityEnd = v),
+                percent: true,
+              ),
+              if (widget.allowPalette)
+                StudioOptions<MotifPalette>(
+                  label: 'Color sequence',
+                  options: MotifPalette.values,
+                  value: palette,
+                  display: (e) => humanize(e.name),
+                  changed: (v) => setState(() => palette = v),
+                ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Group the copies'),
+                value: group,
+                onChanged: (v) => setState(() => group = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Place behind source'),
+                value: behind,
+                onChanged: (v) => setState(() => behind = v),
+              ),
+            ],
           ),
-          const Text(
-            'Placement preview. Copies stay editable and the source is untouched.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
           ),
-          StudioOptions<MotifLayout>(
-            label: 'Arrangement',
-            options: MotifLayout.values,
-            value: layout,
-            display: (e) => switch (e) {
-              MotifLayout.goldenAngle => 'Golden angle',
-              _ => humanize(e.name),
-            },
-            changed: (v) => setState(() => layout = v),
-          ),
-          StudioOptions<MotifAnchor>(
-            label: 'Anchor',
-            options: MotifAnchor.values,
-            value: anchor,
-            display: (e) => humanize(e.name),
-            changed: (v) => setState(() => anchor = v),
-          ),
-          workSlider(
-            'Copies',
-            count,
-            1,
-            limit.toDouble(),
-            (v) => setState(() => count = v),
-            whole: true,
-          ),
-          if (layout == MotifLayout.brick)
-            workSlider(
-              'Brick columns',
-              columns,
-              2,
-              10,
-              (v) => setState(() => columns = v),
-              whole: true,
-            ),
-          workSlider(
-            'Horizontal span',
-            width,
-            .1,
-            1.5,
-            (v) => setState(() => width = v),
-            percent: true,
-          ),
-          workSlider(
-            'Vertical span',
-            height,
-            .1,
-            1.5,
-            (v) => setState(() => height = v),
-            percent: true,
-          ),
-          workSlider(
-            'Arrangement rotation',
-            phase,
-            -180,
-            180,
-            (v) => setState(() => phase = v),
-            whole: true,
-          ),
-          if (layout == MotifLayout.spiral)
-            workSlider(
-              'Spiral turns',
-              turns,
-              .5,
-              8,
-              (v) => setState(() => turns = v),
-            ),
-          if (layout == MotifLayout.wave)
-            workSlider(
-              'Wave cycles',
-              cycles,
-              .5,
-              8,
-              (v) => setState(() => cycles = v),
-            ),
-          StudioOptions<MotifFacing>(
-            label: 'Object facing',
-            options: MotifFacing.values,
-            value: facing,
-            display: (e) => humanize(e.name),
-            changed: (v) => setState(() => facing = v),
-          ),
-          workSlider(
-            'Rotation per copy',
-            rotation,
-            -45,
-            45,
-            (v) => setState(() => rotation = v),
-            whole: true,
-          ),
-          workSlider(
-            'First size',
-            scaleStart,
-            .1,
-            2,
-            (v) => setState(() => scaleStart = v),
-            percent: true,
-          ),
-          workSlider(
-            'Last size',
-            scaleEnd,
-            .1,
-            2,
-            (v) => setState(() => scaleEnd = v),
-            percent: true,
-          ),
-          workSlider(
-            'First opacity',
-            opacityStart,
-            0,
-            1,
-            (v) => setState(() => opacityStart = v),
-            percent: true,
-          ),
-          workSlider(
-            'Last opacity',
-            opacityEnd,
-            0,
-            1,
-            (v) => setState(() => opacityEnd = v),
-            percent: true,
-          ),
-          if (widget.allowPalette)
-            StudioOptions<MotifPalette>(
-              label: 'Color sequence',
-              options: MotifPalette.values,
-              value: palette,
-              display: (e) => humanize(e.name),
-              changed: (v) => setState(() => palette = v),
-            ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Group the copies'),
-            value: group,
-            onChanged: (v) => setState(() => group = v),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Place behind source'),
-            value: behind,
-            onChanged: (v) => setState(() => behind = v),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, spec),
+            child: Text('Make ${count.round()} copies'),
           ),
         ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, spec),
-        child: Text('Make ${count.round()} copies'),
-      ),
-    ],
-  );
+      );
 }
 
 class _MotifMap extends CustomPainter {
@@ -416,8 +415,7 @@ class _MotifMap extends CustomPainter {
   final Size canvasSize;
   @override
   void paint(Canvas canvas, Size size) {
-    final factor =
-        math.min(
+    final factor = math.min(
           size.width / canvasSize.width,
           size.height / canvasSize.height,
         ) *
@@ -453,28 +451,25 @@ Widget workSlider(
   ValueChanged<double> changed, {
   bool whole = false,
   bool percent = false,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    Text(
-      '$title · ${percent
-          ? '${(100 * value).round()}%'
-          : whole
-          ? value.round()
-          : value.toStringAsFixed(2)}',
-    ),
-    Slider(
-      semanticFormatterCallback: (v) => percent
-          ? '${(v * 100).round()} percent'
-          : v.toStringAsFixed(whole ? 0 : 2),
-      value: value.clamp(min, max).toDouble(),
-      min: min,
-      max: max,
-      divisions: whole && max > min ? (max - min).round() : null,
-      onChanged: max > min ? changed : null,
-    ),
-  ],
-);
+}) =>
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '$title · ${percent ? '${(100 * value).round()}%' : whole ? value.round() : value.toStringAsFixed(2)}',
+        ),
+        Slider(
+          semanticFormatterCallback: (v) => percent
+              ? '${(v * 100).round()} percent'
+              : v.toStringAsFixed(whole ? 0 : 2),
+          value: value.clamp(min, max).toDouble(),
+          min: min,
+          max: max,
+          divisions: whole && max > min ? (max - min).round() : null,
+          onChanged: max > min ? changed : null,
+        ),
+      ],
+    );
 
 class StudioOptions<T> extends StatelessWidget {
   const StudioOptions({
@@ -489,34 +484,34 @@ class StudioOptions<T> extends StatelessWidget {
   final List<T> options;
   final T value;
   final String Function(T) display;
-  final ValueChanged<T> changed;
+  final ValueChanged<T>? changed;
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const SizedBox(height: 10),
-      Text(label, style: Theme.of(context).textTheme.labelLarge),
-      const SizedBox(height: 4),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        clipBehavior: Clip.hardEdge,
-        child: Row(
-          children: [
-            for (final v in options)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 6),
-                child: ChoiceChip(
-                  showCheckmark: false,
-                  label: Text(display(v)),
-                  selected: v == value,
-                  onSelected: (_) => changed(v),
-                ),
-              ),
-          ],
-        ),
-      ),
-    ],
-  );
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 10),
+          Text(label, style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 4),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.hardEdge,
+            child: Row(
+              children: [
+                for (final v in options)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 6),
+                    child: ChoiceChip(
+                      showCheckmark: false,
+                      label: Text(display(v)),
+                      selected: v == value,
+                      onSelected: changed == null ? null : (_) => changed!(v),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
 }
 
 class TextBatchSpec {
@@ -558,7 +553,7 @@ String batchText(String input, TextBatchSpec spec, int index) {
     final literal = RegExp.escape(spec.find);
     final pattern = RegExp(
       spec.wholeWord
-          ? '(?<![\\p{L}\\p{N}_])$literal(?![\\p{L}\\p{N}_])'
+          ? '(?<![\\p{L}\\p{M}\\p{N}_])$literal(?![\\p{L}\\p{M}\\p{N}_])'
           : literal,
       caseSensitive: spec.caseSensitive,
       unicode: true,
@@ -583,10 +578,9 @@ String batchText(String input, TextBatchSpec spec, int index) {
   text = switch (spec.caseMode) {
     'Upper' => text.toUpperCase(),
     'Lower' => text.toLowerCase(),
-    'Toggle' =>
-      text.characters
-          .map((c) => c == c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())
-          .join(),
+    'Toggle' => text.characters
+        .map((c) => c == c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())
+        .join(),
     _ => text,
   };
   final number = spec.number
@@ -627,24 +621,24 @@ class _BatchTextDialogState extends State<BatchTextDialog> {
   double start = 1, step = 1, digits = 2;
   String casing = 'Keep';
   TextBatchSpec get spec => TextBatchSpec(
-    find: fields[0].text,
-    replacement: fields[1].text,
-    prefix: fields[2].text,
-    suffix: fields[3].text,
-    caseSensitive: sensitive,
-    wholeWord: word,
-    firstOnly: first,
-    stripEdges: trim,
-    squeezeSpaces: squeeze,
-    dropBlank: blank,
-    reverseLines: reverse,
-    number: number,
-    start: start.round(),
-    step: step.round(),
-    digits: digits.round(),
-    caseMode: casing,
-    selectedOnly: selected,
-  );
+        find: fields[0].text,
+        replacement: fields[1].text,
+        prefix: fields[2].text,
+        suffix: fields[3].text,
+        caseSensitive: sensitive,
+        wholeWord: word,
+        firstOnly: first,
+        stripEdges: trim,
+        squeezeSpaces: squeeze,
+        dropBlank: blank,
+        reverseLines: reverse,
+        number: number,
+        start: start.round(),
+        step: step.round(),
+        digits: digits.round(),
+        caseMode: casing,
+        selectedOnly: selected,
+      );
   @override
   void dispose() {
     for (final field in fields) {
@@ -662,108 +656,117 @@ class _BatchTextDialogState extends State<BatchTextDialog> {
       );
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Batch text'),
-    scrollable: true,
-    content: SizedBox(
-      width: 420,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            batchText(widget.sample, spec, 0),
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          flag(
-            'Selected text layers only',
-            selected,
-            widget.canUseSelection ? (v) => setState(() => selected = v) : null,
-          ),
-          const SizedBox(height: 8),
-          for (var i = 0; i < 4; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: TextField(
-                controller: fields[i],
-                inputFormatters: [LengthLimitingTextInputFormatter(200)],
-                decoration: InputDecoration(
-                  labelText: ['Find', 'Replace with', 'Prefix', 'Suffix'][i],
-                ),
-                onChanged: (_) => setState(() {}),
+        title: const Text('Batch text'),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                batchText(widget.sample, spec, 0),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
               ),
-            ),
-          if (fields[0].text.isNotEmpty) ...[
-            flag('Match case', sensitive, (v) => setState(() => sensitive = v)),
-            flag('Whole words only', word, (v) => setState(() => word = v)),
-            flag(
-              'First match per layer',
-              first,
-              (v) => setState(() => first = v),
-            ),
-          ],
-          flag('Trim line edges', trim, (v) => setState(() => trim = v)),
-          flag(
-            'Collapse repeated spaces',
-            squeeze,
-            (v) => setState(() => squeeze = v),
+              flag(
+                'Selected text layers only',
+                selected,
+                widget.canUseSelection
+                    ? (v) => setState(() => selected = v)
+                    : null,
+              ),
+              const SizedBox(height: 8),
+              for (var i = 0; i < 4; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: TextField(
+                    controller: fields[i],
+                    inputFormatters: [LengthLimitingTextInputFormatter(200)],
+                    decoration: InputDecoration(
+                      labelText: [
+                        'Find',
+                        'Replace with',
+                        'Prefix',
+                        'Suffix'
+                      ][i],
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              if (fields[0].text.isNotEmpty) ...[
+                flag('Match case', sensitive,
+                    (v) => setState(() => sensitive = v)),
+                flag('Whole words only', word, (v) => setState(() => word = v)),
+                flag(
+                  'First match per layer',
+                  first,
+                  (v) => setState(() => first = v),
+                ),
+              ],
+              flag('Trim line edges', trim, (v) => setState(() => trim = v)),
+              flag(
+                'Collapse repeated spaces',
+                squeeze,
+                (v) => setState(() => squeeze = v),
+              ),
+              flag('Remove blank lines', blank,
+                  (v) => setState(() => blank = v)),
+              flag(
+                'Reverse line order',
+                reverse,
+                (v) => setState(() => reverse = v),
+              ),
+              StudioOptions<String>(
+                label: 'Batch case',
+                options: const ['Keep', 'Upper', 'Lower', 'Toggle'],
+                value: casing,
+                display: (v) => v,
+                changed: (v) => setState(() => casing = v),
+              ),
+              flag(
+                'Number layers in stack order',
+                number,
+                (v) => setState(() => number = v),
+              ),
+              if (number) ...[
+                workSlider(
+                  'Start number',
+                  start,
+                  0,
+                  100,
+                  (v) => setState(() => start = v),
+                  whole: true,
+                ),
+                workSlider(
+                  'Number step',
+                  step,
+                  1,
+                  10,
+                  (v) => setState(() => step = v),
+                  whole: true,
+                ),
+                workSlider(
+                  'Minimum digits',
+                  digits,
+                  1,
+                  6,
+                  (v) => setState(() => digits = v),
+                  whole: true,
+                ),
+              ],
+            ],
           ),
-          flag('Remove blank lines', blank, (v) => setState(() => blank = v)),
-          flag(
-            'Reverse line order',
-            reverse,
-            (v) => setState(() => reverse = v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
           ),
-          StudioOptions<String>(
-            label: 'Batch case',
-            options: const ['Keep', 'Upper', 'Lower', 'Toggle'],
-            value: casing,
-            display: (v) => v,
-            changed: (v) => setState(() => casing = v),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, spec),
+            child: const Text('Apply to text layers'),
           ),
-          flag(
-            'Number layers in stack order',
-            number,
-            (v) => setState(() => number = v),
-          ),
-          if (number) ...[
-            workSlider(
-              'Start number',
-              start,
-              0,
-              100,
-              (v) => setState(() => start = v),
-              whole: true,
-            ),
-            workSlider(
-              'Number step',
-              step,
-              1,
-              10,
-              (v) => setState(() => step = v),
-              whole: true,
-            ),
-            workSlider(
-              'Minimum digits',
-              digits,
-              1,
-              6,
-              (v) => setState(() => digits = v),
-              whole: true,
-            ),
-          ],
         ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, spec),
-        child: const Text('Apply to text layers'),
-      ),
-    ],
-  );
+      );
 }

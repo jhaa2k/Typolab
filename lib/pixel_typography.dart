@@ -9,7 +9,8 @@ bool usesPixelOrnaments(Layer layer) =>
     layer.type == 'text' &&
     ((layer.curve.abs() < 1 && layer.option('curveMode', 'Arc') != 'Circle') ||
         layer.text.contains('\n')) &&
-    const ['Underline', 'Overline', 'Both'].contains(layer.option('pxOrnament', 'None')) &&
+    const ['Underline', 'Overline', 'Both']
+        .contains(layer.option('pxOrnament', 'None')) &&
     layer.number('pxOrnamentOpacity', 1, 0, 1) > 0;
 
 void drawPixelOrnaments(Canvas canvas, Layer layer, TextPainter text) {
@@ -21,7 +22,8 @@ void drawPixelOrnaments(Canvas canvas, Layer layer, TextPainter text) {
   final inset = layer.number('pxOrnamentInset', 0, 0, .45);
   final tint = Color(layer.color('pxOrnamentColor', 0xffffffff));
   final paint = Paint()
-    ..color = tint.withOpacity(tint.opacity * layer.number('pxOrnamentOpacity', 1, 0, 1))
+    ..color = tint
+        .withOpacity(tint.opacity * layer.number('pxOrnamentOpacity', 1, 0, 1))
     ..strokeWidth = width
     ..strokeCap = StrokeCap.round
     ..style = PaintingStyle.stroke;
@@ -42,7 +44,8 @@ void drawPixelOrnaments(Canvas canvas, Layer layer, TextPainter text) {
           break;
         case 'Dash':
           for (var x = x1; x < x2; x += step) {
-            canvas.drawLine(Offset(x, y), Offset(math.min(x2, x + step * .55), y), paint);
+            canvas.drawLine(
+                Offset(x, y), Offset(math.min(x2, x + step * .55), y), paint);
           }
           break;
         case 'Wave':
@@ -51,7 +54,8 @@ void drawPixelOrnaments(Canvas canvas, Layer layer, TextPainter text) {
           final path = Path()..moveTo(x1, y);
           for (var i = 0; i < pieces; i++) {
             final x = x1 + dx * i;
-            path.quadraticBezierTo(x + dx / 2, y + (i.isEven ? width * 1.4 : -width * 1.4), x + dx, y);
+            path.quadraticBezierTo(x + dx / 2,
+                y + (i.isEven ? width * 1.4 : -width * 1.4), x + dx, y);
           }
           canvas.drawPath(path, paint);
           break;
@@ -59,6 +63,7 @@ void drawPixelOrnaments(Canvas canvas, Layer layer, TextPainter text) {
           canvas.drawLine(Offset(x1, y), Offset(x2, y), paint);
       }
     }
+
     if (position != 'Overline') at(baseline + offset);
     if (position != 'Underline') at(baseline - line.ascent - offset);
   }
@@ -66,14 +71,18 @@ void drawPixelOrnaments(Canvas canvas, Layer layer, TextPainter text) {
 
 List<int> pixelExtrusionDistances(int depth, int spacing, int previewStep) {
   final count = depth.clamp(0, 60).toInt();
-  final step = math.max(spacing.clamp(1, 8).toInt(), previewStep.clamp(1, 60).toInt());
+  final step =
+      math.max(spacing.clamp(1, 8).toInt(), previewStep.clamp(1, 60).toInt());
   return [for (var i = count; i > 0; i -= step) i];
 }
 
-void drawPixelExtrusion(Canvas canvas, Layer layer, int previewStep, DrawPixelGlyph draw) {
+void drawPixelExtrusion(
+    Canvas canvas, Layer layer, int previewStep, DrawPixelGlyph draw) {
   final depth = layer.depth.round().clamp(0, 60).toInt();
   if (depth == 0) return;
-  final degrees = layer.flag('pxDepthSeparate') ? layer.number('pxDepthAngle', 135, 0, 360) : layer.light;
+  final degrees = layer.flag('pxDepthSeparate')
+      ? layer.number('pxDepthAngle', 135, 0, 360)
+      : layer.light;
   final angle = degrees * math.pi / 180;
   final taper = layer.number('pxDepthTaper', 1, .35, 1.65);
   final twist = layer.number('pxDepthTwist', 0, -45, 45) * math.pi / 180;
@@ -99,10 +108,11 @@ void drawPixelExtrusion(Canvas canvas, Layer layer, int previewStep, DrawPixelGl
   }
 }
 
-List<double> pixelFadeSamples(double exponent) =>
-    List.generate(9, (index) => math.pow(1 - index / 8, exponent.clamp(.25, 4)).toDouble());
+List<double> pixelFadeSamples(double exponent) => List.generate(
+    9, (index) => math.pow(1 - index / 8, exponent.clamp(.25, 4)).toDouble());
 
-void drawPixelReflection(Canvas canvas, Layer layer, Rect bounds, VoidCallback draw) {
+void drawPixelReflection(
+    Canvas canvas, Layer layer, Rect bounds, VoidCallback draw) {
   final opacity = layer.number('reflectionOpacity', .35, 0, 1);
   if (opacity <= 0 || bounds.isEmpty) return;
   final x = layer.number('pxReflectionX', 0, -400, 400);
@@ -116,22 +126,36 @@ void drawPixelReflection(Canvas canvas, Layer layer, Rect bounds, VoidCallback d
   final layerBounds = bounds.inflate(buffer);
   final tint = Color(layer.color('pxReflectionTint', 0xffffffff));
   canvas.save();
-  canvas.translate(x, bounds.bottom * (1 + stretch) + layer.number('reflectionOffset', 12, -200, 500));
+  canvas.translate(
+      x,
+      bounds.bottom * (1 + stretch) +
+          layer.number('reflectionOffset', 12, -200, 500));
   canvas.scale(mirror ? -1 : 1, -stretch);
   final composite = Paint()..color = Colors.white.withOpacity(opacity);
   if (blur > 0) {
-    composite.imageFilter = ui.ImageFilter.blur(sigmaX: blur / 2, sigmaY: blur / 2);
+    composite.imageFilter =
+        ui.ImageFilter.blur(sigmaX: blur / 2, sigmaY: blur / 2);
   }
   if (tintAmount > 0) {
-    composite.colorFilter = ColorFilter.mode(tint.withOpacity(tint.opacity * tintAmount), BlendMode.srcATop);
+    composite.colorFilter = ColorFilter.mode(
+        tint.withOpacity(tint.opacity * tintAmount), BlendMode.srcATop);
   }
   canvas.saveLayer(layerBounds, composite);
   draw();
-  final colors = exponent == 1 ? [Colors.white, Colors.transparent] :
-      pixelFadeSamples(exponent).map((alpha) => Colors.white.withOpacity(alpha)).toList();
-  canvas.drawRect(layerBounds, Paint()
-    ..blendMode = BlendMode.dstIn
-    ..shader = ui.Gradient.linear(Offset(0, bounds.bottom), Offset(0, bounds.bottom - fadeDistance), colors));
+  final colors = exponent == 1
+      ? [Colors.white, Colors.transparent]
+      : pixelFadeSamples(exponent)
+          .map((alpha) => Colors.white.withOpacity(alpha))
+          .toList();
+  canvas.drawRect(
+      layerBounds,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = ui.Gradient.linear(
+            Offset(0, bounds.bottom),
+            Offset(0, bounds.bottom - fadeDistance),
+            colors,
+            List.generate(colors.length, (i) => i / (colors.length - 1))));
   canvas.restore();
   canvas.restore();
 }
