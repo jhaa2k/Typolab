@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
+import 'studio_preview_dialog.dart';
 
 class ToneBand{
   const ToneBand({this.hue=0,this.saturation=0,this.lightness=0});
@@ -241,17 +242,25 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
   ]);
   @override Widget build(BuildContext context){
     final bytes=original?thumbnail:preview??thumbnail;
-    final h=MediaQuery.sizeOf(context).height;
-    return AlertDialog(
-      insetPadding:const EdgeInsets.symmetric(horizontal:12,vertical:10),title:const Text('Tone studio'),
-      content:SizedBox(width:390,height:(h*.57).clamp(100,490).toDouble(),child:Column(children:[
-        Expanded(flex:2,child:bytes==null?Center(child:Text(error??'Preparing preview…')):photoPreview(bytes)),
-        if(h>=400)SizedBox(height:42,width:double.infinity,child:CustomPaint(painter:_Histogram(histogram,Theme.of(context).colorScheme.primary))),
-        SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:[
-          for(final name in ['Levels','Curve','HSL','Balance','Optics','Detail','Retouch','LUT'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(name),selected:section==name,onSelected:(_)=>setState((){section=name;if(name=='Retouch')original=false;}))),
-          FilterChip(label:const Text('Original'),selected:original,onSelected:section=='Retouch'?null:(v)=>setState(()=>original=v)),
-        ])),
-        Expanded(flex:3,child:ListView(key:ValueKey(section),children:[
+    return StudioPreviewDialog(
+      title: 'Tone studio',
+      onDismiss: () => Navigator.pop(context),
+      onApply: thumbnail == null || importingLut ? null : () => Navigator.pop(context, recipe),
+      onCompare: section == 'Retouch' ? null : () => setState(() => original = !original),
+      comparing: original,
+      onReset: () => edit(const ToneRecipe().toJson()),
+      preview: bytes == null ? Center(child: Text(error ?? 'Preparing preview…')) : photoPreview(bytes),
+      previewAccessory: CustomPaint(painter: _Histogram(histogram, Theme.of(context).colorScheme.primary)),
+      tabs: [
+        for (final name in ['Levels','Curve','HSL','Balance','Optics','Detail','Retouch','LUT'])
+          ChoiceChip(
+            label: Text(name),
+            showCheckmark: false,
+            selected: section == name,
+            onSelected: (_) => setState(() {section = name; if (name == 'Retouch') original = false;}),
+          ),
+      ],
+      controls: ListView(key: ValueKey(section), padding: const EdgeInsets.fromLTRB(2, 4, 4, 6), children: [
           if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
           if(section=='Levels')...[
             control('Black point',recipe.black,0,.95,(v)=>edit({'black':math.min(v,recipe.white-.01)})),
@@ -334,9 +343,7 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
             control('Lightness',currentBand.lightness,-1,1,(v)=>editBand('lightness',v)),
             TextButton(onPressed:(){final values=recipe.effectiveBands.map((b)=>b.toJson()).toList();values[selectedBand]=const ToneBand().toJson();edit({'bands':values});},child:const Text('Reset range')),
           ],
-        ])),
-      ])),
-      actions:[TextButton(onPressed:()=>edit(const ToneRecipe().toJson()),child:const Text('Reset')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:thumbnail==null||importingLut?null:()=>Navigator.pop(context,recipe),child:const Text('Apply'))],
+      ]),
     );
   }
 }

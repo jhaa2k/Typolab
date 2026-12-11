@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'studio_preview_dialog.dart';
 import 'model.dart';
 
 const identityQuad=<Offset>[Offset(0,0),Offset(1,0),Offset(1,1),Offset(0,1)];
@@ -72,25 +73,27 @@ class _PerspectiveDialogState extends State<PerspectiveDialog>{
     setState((){quad=next;rejected=false;});
   }
   void preset(List<Offset> value){setState((){quad=List.of(value);rejected=false;});}
-  @override Widget build(BuildContext context)=>AlertDialog(scrollable:true,title:const Text('Perspective warp'),content:SizedBox(width:360,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const Text('Drag the four corner handles. Changes are non-destructive.'),
-    const SizedBox(height:8),
-    AspectRatio(aspectRatio:1.2,child:LayoutBuilder(builder:(ctx,c){
+  @override Widget build(BuildContext context)=>StudioPreviewDialog(
+    title:'Perspective warp',
+    onDismiss:()=>Navigator.pop(context),
+    onApply:()=>Navigator.pop(context,encodeQuad(quad)),
+    onReset:()=>preset(identityQuad),
+    preview:LayoutBuilder(builder:(ctx,c){
       final size=Size(c.maxWidth,c.maxHeight),r=frame(size);
       return GestureDetector(behavior:HitTestBehavior.opaque,onPanStart:(d)=>start(d.localPosition,r),onPanUpdate:(d)=>move(d.localPosition,r),onPanEnd:(_)=>handle=null,onPanCancel:()=>handle=null,
         child:CustomPaint(painter:_PerspectivePreview(quad,r,widget.drawArtwork)));
-    })),
-    const SizedBox(height:8),
-    Text(rejected?'Invalid or extreme perspective. Move the corner inward.':'Four-corner projective transform',style:TextStyle(color:rejected?Colors.orangeAccent:Colors.white54,fontSize:12)),
-    SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-      TextButton.icon(onPressed:()=>preset(identityQuad),icon:const Icon(Icons.restart_alt),label:const Text('Reset')),
+    }),
+    tabs:[
       OutlinedButton(onPressed:()=>preset(const [Offset(.12,.02),Offset(.88,.02),Offset(1,1),Offset(0,1)]),child:const Text('Top narrow')),
-      const SizedBox(width:6),
       OutlinedButton(onPressed:()=>preset(const [Offset(0,0),Offset(1,0),Offset(.88,.98),Offset(.12,.98)]),child:const Text('Bottom narrow')),
-      const SizedBox(width:6),
       OutlinedButton(onPressed:()=>preset(const [Offset(.04,.08),Offset(.96,0),Offset(.96,1),Offset(.04,.92)]),child:const Text('Side angle')),
-    ])),
-  ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,encodeQuad(quad)),child:const Text('Apply'))]);
+    ],
+    controls:ListView(padding:const EdgeInsets.all(6),children:[
+      const Text('Drag the four corner handles. Changes are non-destructive.'),
+      const SizedBox(height:6),
+      if(rejected)const Text('Extreme perspective. Move the corner inward.',style:TextStyle(color:Colors.orangeAccent,fontSize:12)),
+    ]),
+  );
 }
 class _PerspectivePreview extends CustomPainter{
   _PerspectivePreview(this.quad,this.frame,this.drawArtwork);

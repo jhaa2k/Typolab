@@ -75,7 +75,7 @@ class _FreeformGradientDialogState extends State<FreeformGradientDialog>{
   void remove(){if(points.length<=2)return;setState((){points=List.of(points)..removeAt(selected);selected=selected.clamp(0,points.length-1).toInt();syncHex();});}
   @override Widget build(BuildContext context){
     final n=points[selected],hsl=HSLColor.fromColor(n.color);
-    return AlertDialog(scrollable:true,title:const Text('Freeform gradient'),content:SizedBox(width:340,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    return AlertDialog(scrollable:true,insetPadding:const EdgeInsets.symmetric(horizontal:12,vertical:8),titlePadding:const EdgeInsets.fromLTRB(16,8,4,0),contentPadding:const EdgeInsets.fromLTRB(12,6,12,0),actionsPadding:const EdgeInsets.fromLTRB(8,0,8,6),title:Row(children:[Expanded(child:Text('Freeform gradient',maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium)),IconButton(tooltip:'Close gradient editor',onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close,size:20))]),content:SizedBox(width:340,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Text('Select a color point and drag it to reposition. Add up to 12 points.',style:TextStyle(fontSize:12)),
       const SizedBox(height:8),
       AspectRatio(aspectRatio:1.3,child:LayoutBuilder(builder:(ctx,c){
@@ -86,16 +86,16 @@ class _FreeformGradientDialogState extends State<FreeformGradientDialog>{
         for(var i=0;i<points.length;i++)Padding(padding:const EdgeInsets.all(4),child:InkWell(onTap:()=>select(i),child:Container(width:34,height:34,alignment:Alignment.center,decoration:BoxDecoration(color:points[i].color,shape:BoxShape.circle,border:Border.all(color:selected==i?Colors.white:Colors.white38,width:selected==i?3:1)),child:Text('${i+1}',style:TextStyle(fontSize:12,color:points[i].color.computeLuminance()>.45?Colors.black:Colors.white))))),
       ])),
       SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-        TextButton.icon(onPressed:points.length<12?add:null,icon:const Icon(Icons.add),label:const Text('Add point')),
-        TextButton.icon(onPressed:points.length>2?remove:null,icon:const Icon(Icons.remove_circle_outline),label:const Text('Remove')),
-        TextButton(onPressed:()=>setState((){points=List.of(widget.initial);power=widget.power;selected=0;syncHex();}),child:const Text('Reset')),
+        IconButton(tooltip:'Add gradient point',onPressed:points.length<12?add:null,icon:const Icon(Icons.add)),
+        IconButton(tooltip:'Remove gradient point',onPressed:points.length>2?remove:null,icon:const Icon(Icons.remove_circle_outline)),
+        IconButton(tooltip:'Reset gradient',onPressed:()=>setState((){points=List.of(widget.initial);power=widget.power;selected=0;syncHex();}),icon:const Icon(Icons.restart_alt)),
       ])),
       TextField(controller:hex,maxLength:8,decoration:const InputDecoration(labelText:'AARRGGBB or RRGGBB',counterText:''),onChanged:(value){final parsed=int.tryParse(value,radix:16);if(parsed!=null&&(value.length==6||value.length==8))update(points[selected].copy(color:Color(value.length==6?parsed|0xff000000:parsed)),sync:false);}),
       for(final item in [('Hue',hsl.hue,360.0),('Saturation',hsl.saturation,1.0),('Lightness',hsl.lightness,1.0),('Alpha',hsl.alpha,1.0)])
         Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(item.$1,style:const TextStyle(fontSize:12)),Slider(value:item.$2.clamp(0,item.$3).toDouble(),max:item.$3,onChanged:(v)=>update(n.copy(color:(switch(item.$1){'Hue'=>hsl.withHue(v),'Saturation'=>hsl.withSaturation(v),'Lightness'=>hsl.withLightness(v),_=>hsl.withAlpha(v)}).toColor())))]),
       Text('Influence: ${n.influence.toStringAsFixed(1)}',style:const TextStyle(fontSize:12)),Slider(value:n.influence,min:.1,max:4,onChanged:(v)=>update(n.copy(influence:v),sync:false)),
       Text('Falloff: ${power.toStringAsFixed(1)}',style:const TextStyle(fontSize:12)),Slider(value:power,min:1,max:5,onChanged:(v)=>setState(()=>power=v)),
-    ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,FreeformResult(points,power)),child:const Text('Apply'))]);
+    ])),actions:[FilledButton.icon(onPressed:()=>Navigator.pop(context,FreeformResult(points,power)),icon:const Icon(Icons.check,size:18),label:const Text('Apply'))]);
   }
 }
 class _GradientPreview extends CustomPainter{
