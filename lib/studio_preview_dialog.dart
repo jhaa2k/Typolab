@@ -42,6 +42,7 @@ class StudioPreviewDialog extends StatelessWidget {
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
+        key: const ValueKey('studio-dialog-frame'),
         width: width,
         height: height,
         child: LayoutBuilder(builder: (context, constraints) {

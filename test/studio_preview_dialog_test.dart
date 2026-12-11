@@ -33,7 +33,7 @@ void main() {
       await tester.tap(find.text('Open preview'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final dialog = tester.getRect(find.byType(StudioPreviewDialog));
+      final dialog = tester.getRect(find.byKey(const ValueKey('studio-dialog-frame')));
       expect(dialog.width, lessThan(size.width));
       expect(dialog.height, lessThan(size.height * .95));
       final preview = tester.getRect(find.byKey(const ValueKey('studio-dialog-preview')));
