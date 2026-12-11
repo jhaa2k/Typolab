@@ -102,3 +102,6 @@ Redesigned graphite tool surfaces, contextual inspector header, layer previews a
 
 ## 3.1 Workflow refinements
 Persistent local workspace preferences, optional contextual actions, selection alignment, isolate/show unlocked layers, and same-project same-type appearance copy/paste. Copy/paste uses a restricted style whitelist, preserving content, geometry, masks and asset IDs. Alignment uses transformed bounding boxes; visibility isolation respects locked layers and is undoable.
+
+## 3.1.1 Property grid and device export
+Hidden scrollbar indicators (scrolling remains available), stable mixed-width colored property tiles, full-width expanded sections, and Android device export. Android 10+ uses MediaStore Pictures/TypoLab for PNG/JPG/WebP and Downloads/TypoLab for PDF/SVG, with pending rows finalized after writing and removed on failure. Older Android uses the system create-document picker. Share after saving is optional. Project .tlp sharing remains unchanged.

@@ -33,6 +33,7 @@ for qualifier in ['values-v31','values-night-v31']:
 activity=root/'android/app/src/main/kotlin/com/jhaa2k/typolab/MainActivity.kt'
 activity.parent.mkdir(parents=True,exist_ok=True)
 activity.write_text('''package com.jhaa2k.typolab
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -42,10 +43,18 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 
 class MainActivity : FlutterActivity() {
+    private val storage by lazy { ExportStorage(this) }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!storage.onActivityResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+    }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "typolab/export")
             .setMethodCallHandler { call, result ->
+                if (call.method == "saveToDevice") {
+                    storage.save(call.argument<String>("path"), call.argument<String>("name"), call.argument<String>("extension"), result)
+                    return@setMethodCallHandler
+                }
                 if (call.method != "webp") {
                     result.notImplemented()
                     return@setMethodCallHandler
@@ -83,3 +92,5 @@ class MainActivity : FlutterActivity() {
     }
 }
 ''')
+
+shutil.copy2(root/'tool/ExportStorage.kt', activity.parent/'ExportStorage.kt')
