@@ -909,7 +909,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Color vision preview',()=>[pick('Simulation',visionPreview,visionModes,(v)=>workspaceChange(()=>visionPreview=v)),const Text('Approximate color-vision simulation for the editor only. Exported artwork keeps its original colors.',style:TextStyle(fontSize:12))]),
     card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>workspaceChange(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>workspaceChange(()=>layerThumbnails=v)),toggle('Layer actions in bottom bar',quickActions,(v)=>workspaceChange(()=>quickActions=v)),button('Reset workspace',Icons.restart_alt,(){workspaceChange((){workspaceDensity='Balanced';visionPreview='Normal';layerThumbnails=true;quickActions=true;snap=true;grid=false;showGuides=true;});}),button('Command search',Icons.search,commandSearch)]),
     card('Preferences',()=>[toggle('Auto-save',autoSave,(v){workspaceChange(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Grid',grid,(v)=>workspaceChange(()=>grid=v))]),
-    const Text('TYPOLAB / STUDIO 4.6',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    const Text('TYPOLAB / STUDIO 4.7',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);

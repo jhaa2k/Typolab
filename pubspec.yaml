@@ -1,7 +1,7 @@
 name: typolab
 description: Native mobile typography and graphic design studio.
 publish_to: none
-version: 4.6.0+39
+version: 4.7.0+40
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'cube_lut.dart';
+import 'photo_optics.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -20,22 +21,23 @@ class ToneBand{
   }
 }
 class ToneRecipe{
-  const ToneRecipe({this.black=0,this.white=1,this.gamma=1,this.curve=const [.25,.5,.75],this.redCurve=const [.25,.5,.75],this.greenCurve=const [.25,.5,.75],this.blueCurve=const [.25,.5,.75],this.lutData='',this.lutName='',this.lutIntensity=1,this.band=0,this.hue=0,this.saturation=0,this.lightness=0,this.bands});
+  const ToneRecipe({this.black=0,this.white=1,this.gamma=1,this.curve=const [.25,.5,.75],this.redCurve=const [.25,.5,.75],this.greenCurve=const [.25,.5,.75],this.blueCurve=const [.25,.5,.75],this.lutData='',this.lutName='',this.lutIntensity=1,this.band=0,this.hue=0,this.saturation=0,this.lightness=0,this.bands,this.optics=const PhotoOptics(),this.balance=const PhotoBalance()});
   final double black,white,gamma,hue,saturation,lightness;
   final List<double> curve,redCurve,greenCurve,blueCurve;
   final String lutData,lutName;
   final double lutIntensity;
   final int band;
   final List<ToneBand>? bands;
+  final PhotoOptics optics;final PhotoBalance balance;
   List<ToneBand> get effectiveBands=>bands??List.generate(6,(i)=>i==band?ToneBand(hue:hue,saturation:saturation,lightness:lightness):const ToneBand());
-  Map<String,dynamic> toJson()=>{'black':black,'white':white,'gamma':gamma,'curve':curve,'redCurve':redCurve,'greenCurve':greenCurve,'blueCurve':blueCurve,'lutData':lutData,'lutName':lutName,'lutIntensity':lutIntensity,'band':band,'hue':hue,'saturation':saturation,'lightness':lightness,'bands':effectiveBands.map((b)=>b.toJson()).toList()};
+  Map<String,dynamic> toJson()=>{'black':black,'white':white,'gamma':gamma,'curve':curve,'redCurve':redCurve,'greenCurve':greenCurve,'blueCurve':blueCurve,'lutData':lutData,'lutName':lutName,'lutIntensity':lutIntensity,'band':band,'hue':hue,'saturation':saturation,'lightness':lightness,'bands':effectiveBands.map((b)=>b.toJson()).toList(),'optics':optics.toJson(),'balance':balance.toJson()};
   factory ToneRecipe.fromJson(dynamic data){
     if(data is! Map)return const ToneRecipe();
     double n(String key,double fallback,double lo,double hi){final v=data[key];return v is num&&v.isFinite?v.toDouble().clamp(lo,hi).toDouble():fallback;}
     final black=n('black',0,0,.95),white=n('white',1,black+.01,1);
     List<double> points(String key){final raw=data[key];return raw is List&&raw.length==3&&raw.every((v)=>v is num&&v.isFinite)?(raw.map((v)=>(v as num).toDouble().clamp(0,1).toDouble()).toList()..sort()):[.25,.5,.75];}
     final dataValue=data['lutData'],nameValue=data['lutName'],rawBands=data['bands'];
-    return ToneRecipe(black:black,white:white,gamma:n('gamma',1,.2,3),curve:points('curve'),redCurve:points('redCurve'),greenCurve:points('greenCurve'),blueCurve:points('blueCurve'),lutData:dataValue is String&&dataValue.length<=maxCubeTextLength?dataValue:'',lutName:nameValue is String?nameValue.substring(0,math.min(120,nameValue.length)):'',lutIntensity:n('lutIntensity',1,0,1),band:n('band',0,0,5).round(),hue:n('hue',0,-90,90),saturation:n('saturation',0,-1,1),lightness:n('lightness',0,-1,1),bands:rawBands is List&&rawBands.length==6?rawBands.map(ToneBand.fromJson).toList():null);
+    return ToneRecipe(black:black,white:white,gamma:n('gamma',1,.2,3),curve:points('curve'),redCurve:points('redCurve'),greenCurve:points('greenCurve'),blueCurve:points('blueCurve'),lutData:dataValue is String&&dataValue.length<=maxCubeTextLength?dataValue:'',lutName:nameValue is String?nameValue.substring(0,math.min(120,nameValue.length)):'',lutIntensity:n('lutIntensity',1,0,1),band:n('band',0,0,5).round(),hue:n('hue',0,-90,90),saturation:n('saturation',0,-1,1),lightness:n('lightness',0,-1,1),bands:rawBands is List&&rawBands.length==6?rawBands.map(ToneBand.fromJson).toList():null,optics:PhotoOptics.fromJson(data['optics']),balance:PhotoBalance.fromJson(data['balance']));
   }
 }
 double _unit(num x)=>x.clamp(0,1).toDouble();
@@ -78,10 +80,14 @@ ToneRender renderTone(ToneJob job){
   final rt=channelTable(r.redCurve),gt=channelTable(r.greenCurve),bt=channelTable(r.blueCurve);
   final lut=r.lutData.isNotEmpty&&r.lutIntensity>0?parseCube(r.lutData):null;
   final out=img.Image(width:source.width,height:source.height,numChannels:4);
+  final optics=r.optics.active?OpticalSampler(source,r.optics):null;
+  final balance=r.balance.active?BalanceTransform(r.balance):null;
   final bands=r.effectiveBands,selective=bands.any((b)=>b.active),histogram=List<int>.filled(64,0);
   for(var y=0;y<source.height;y++){for(var x=0;x<source.width;x++){
-    final p=source.getPixel(x,y),alpha=_byte(p.aNormalized);
-    var red=rt[table[_byte(p.rNormalized)]]/255,green=gt[table[_byte(p.gNormalized)]]/255,blue=bt[table[_byte(p.bNormalized)]]/255;
+    final p=source.getPixel(x,y);
+    final pixel=optics?.sample(x,y)??(p.rNormalized.toDouble(),p.gNormalized.toDouble(),p.bNormalized.toDouble(),p.aNormalized.toDouble());
+    final alpha=_byte(pixel.$4);
+    var red=rt[table[_byte(pixel.$1)]]/255,green=gt[table[_byte(pixel.$2)]]/255,blue=bt[table[_byte(pixel.$3)]]/255;
     if(selective&&alpha>0){
       final high=math.max(red,math.max(green,blue)),low=math.min(red,math.min(green,blue)),delta=high-low;
       var light=(high+low)/2;
@@ -101,6 +107,7 @@ ToneRender renderTone(ToneJob job){
         red=rr+m;green=gg+m;blue=bb+m;
       }
     }
+    if(balance!=null&&alpha>0){final graded=balance.apply(red,green,blue);red=graded.$1;green=graded.$2;blue=graded.$3;}
     if(lut!=null&&alpha>0){final mapped=lut.sample(red,green,blue);red+=(mapped.$1-red)*r.lutIntensity;green+=(mapped.$2-green)*r.lutIntensity;blue+=(mapped.$3-blue)*r.lutIntensity;}
     out.setPixelRgba(x,y,_byte(red),_byte(green),_byte(blue),alpha);
     if(alpha>0)histogram[((.2126*red+.7152*green+.0722*blue)*63).round().clamp(0,63).toInt()]++;
@@ -117,6 +124,10 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
   Uint8List? thumbnail,preview;
   List<int> histogram=const [];
   String section='Levels',curveChannel='Master';
+  int balanceRange=1;
+  void editOptics(String key,dynamic value)=>edit({'optics':{...recipe.optics.toJson(),key:value}});
+  void editBalance(String key,dynamic value)=>edit({'balance':{...recipe.balance.toJson(),key:value}});
+  void editBalanceChannel(int channel,double value){final values=List<double>.of(recipe.balance.channels);values[balanceRange*3+channel]=value;editBalance('channels',values);}
   bool importingLut=false;
   late int selectedBand=recipe.band;
   ToneBand get currentBand=>recipe.effectiveBands[selectedBand];
@@ -176,7 +187,7 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
         Expanded(flex:2,child:bytes==null?Center(child:Text(error??'Preparing preview…')):Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true)),
         if(h>=400)SizedBox(height:42,width:double.infinity,child:CustomPaint(painter:_Histogram(histogram,Theme.of(context).colorScheme.primary))),
         SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:[
-          for(final name in ['Levels','Curve','HSL','LUT'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(name),selected:section==name,onSelected:(_)=>setState(()=>section=name))),
+          for(final name in ['Levels','Curve','HSL','Balance','Optics','LUT'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(name),selected:section==name,onSelected:(_)=>setState(()=>section=name))),
           FilterChip(label:const Text('Original'),selected:original,onSelected:(v)=>setState(()=>original=v)),
         ])),
         Expanded(flex:3,child:ListView(key:ValueKey(section),children:[
@@ -190,6 +201,35 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
             SizedBox(height:90,child:CustomPaint(painter:_CurvePreview(selectedCurve,switch(curveChannel){'Red'=>Colors.redAccent,'Green'=>Colors.greenAccent,'Blue'=>Colors.blueAccent,_=>Theme.of(context).colorScheme.primary}))),
             for(var i=0;i<3;i++)control(['Shadows','Midtones','Highlights'][i],selectedCurve[i],0,1,(v){final points=List<double>.of(selectedCurve);points[i]=v.clamp(i==0?0:points[i-1],i==2?1:points[i+1]).toDouble();edit({curveKey:points});}),
             TextButton(onPressed:()=>edit({curveKey:[.25,.5,.75]}),child:const Text('Reset channel')),
+          ]else if(section=='Balance')...[
+            const Text('Color balance',style:TextStyle(fontWeight:FontWeight.w600)),
+            SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:[
+              for(var i=0;i<3;i++)Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(['Shadows','Midtones','Highlights'][i]),selected:balanceRange==i,onSelected:(_)=>setState(()=>balanceRange=i))),
+            ])),
+            for(var i=0;i<3;i++)control(['Cyan / Red','Magenta / Green','Yellow / Blue'][i],recipe.balance.channels[balanceRange*3+i],-1,1,(v)=>editBalanceChannel(i,v)),
+            SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Preserve luminance'),value:recipe.balance.preserveLuma,onChanged:(v)=>editBalance('preserveLuma',v)),
+            const Divider(),const Text('Split toning',style:TextStyle(fontWeight:FontWeight.w600)),
+            control('Shadow hue',recipe.balance.shadowHue,0,360,(v)=>editBalance('shadowHue',v)),
+            control('Shadow intensity',recipe.balance.shadowStrength,0,1,(v)=>editBalance('shadowStrength',v)),
+            control('Highlight hue',recipe.balance.highlightHue,0,360,(v)=>editBalance('highlightHue',v)),
+            control('Highlight intensity',recipe.balance.highlightStrength,0,1,(v)=>editBalance('highlightStrength',v)),
+            control('Tonal balance',recipe.balance.split,-1,1,(v)=>editBalance('split',v)),
+            TextButton(onPressed:()=>edit({'balance':const PhotoBalance().toJson()}),child:const Text('Reset balance')),
+          ]else if(section=='Optics')...[
+            const Text('Lens distortion',style:TextStyle(fontWeight:FontWeight.w600)),
+            control('Distortion',recipe.optics.distortion,-.6,.6,(v)=>editOptics('distortion',v)),
+            control('Zoom compensation',recipe.optics.zoom,1,2,(v)=>editOptics('zoom',v)),
+            control('Chromatic aberration',recipe.optics.aberration,-.04,.04,(v)=>editOptics('aberration',v)),
+            const Divider(),const Text('Radial blur',style:TextStyle(fontWeight:FontWeight.w600)),
+            SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:[
+              for(final mode in ['Zoom','Spin'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(mode),selected:recipe.optics.mode==mode,onSelected:(_)=>editOptics('mode',mode))),
+            ])),
+            control('Blur strength',recipe.optics.blur,0,1,(v)=>editOptics('blur',v)),
+            control('Center X',recipe.optics.centerX,0,1,(v)=>editOptics('centerX',v)),
+            control('Center Y',recipe.optics.centerY,0,1,(v)=>editOptics('centerY',v)),
+            SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Transparent outside image'),value:recipe.optics.transparent,onChanged:(v)=>editOptics('transparent',v)),
+            TextButton(onPressed:()=>edit({'optics':const PhotoOptics().toJson()}),child:const Text('Reset optics')),
+            const Text('Five-tap radial blur; full-size processing may take longer on large photos. Original source is retained.',style:TextStyle(fontSize:11)),
           ]else if(section=='LUT')...[
             OutlinedButton.icon(onPressed:importingLut?null:importLut,icon:const Icon(Icons.file_open),label:Text(importingLut?'Reading LUT…':'Import .cube LUT')),
             if(lutError!=null)Text(lutError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),

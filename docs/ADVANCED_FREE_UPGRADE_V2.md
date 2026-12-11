@@ -130,3 +130,6 @@ Smart Assist adds one-shot shaped text fitting, background-aware black/white con
 
 ## v4.6 implementation update
 Text Frames adds balanced columns, column spacing, stacked Latin, rotated shaped paragraphs, an enlarged initial-cap/body block, adjustable cap size/gap and explicit LTR/RTL paragraph direction. Original text and existing path/warp metadata are retained. Column layout uses complete shaped paragraph line slices, so effects can be clipped at column boundaries; cap body does not wrap below the initial. Full vertical complex-script typesetting and wrapped drop caps remain pending. CI and device QA required.
+
+## v4.7 implementation update
+Tone Studio now includes radial zoom/spin blur, signed lens distortion, zoom compensation, chromatic aberration, edge policy and adjustable radial center. Color balance provides independent shadow/midtone/highlight channel offsets, approximate luminance preservation and split toning. Parameters persist in the tone recipe and can be reopened while the derived image remains current. Five-tap blur, generic lens model, 12 MP guard and preview-versus-final processing remain explicit limitations. CI and device QA required.
