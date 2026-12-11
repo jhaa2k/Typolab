@@ -7,6 +7,7 @@ import 'model.dart';
 import 'pattern_studio.dart';
 import 'text_path.dart';
 import 'material_studio.dart';
+import 'text_warp.dart';
 import 'stickers.dart';
 import 'creative_tools.dart';
 import 'vector_tools.dart';
@@ -34,12 +35,18 @@ class StudioRenderer {
       decoration:TextDecoration.combine([if(l.underline)TextDecoration.underline,if(l.flag('strike'))TextDecoration.lineThrough]),wordSpacing:l.number('wordSpacing',0,-20,100),
       height:l.leading,letterSpacing:l.spacing,
       color:foreground==null?(color??Color(l.fill)):null,foreground:foreground);
-    final rich=!pathGlyph&&text==l.text&&(l.flag('textPathEnabled')||l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle'||l.text.contains('\n'))?richRuns(l):<Map<String,dynamic>>[];
+    final rich=!pathGlyph&&text==l.text&&(wantsTextWarp(l)||l.flag('textPathEnabled')||l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle'||l.text.contains('\n'))?richRuns(l):<Map<String,dynamic>>[];
     return TextPainter(text:rich.isEmpty?TextSpan(text:text,style:base):richSpan(text,base,rich,inlineColors:inlineColors),
       textDirection:TextDirection.ltr,textAlign:l.align==0?TextAlign.left:l.align==1?TextAlign.center:l.align==2?TextAlign.right:TextAlign.justify)
       ..layout(minWidth:!pathGlyph&&l.option('box','Wrap')=='Fixed box'?l.w:0,maxWidth:pathGlyph||l.option('box','Wrap')=='Auto width'?double.infinity:math.max(1.0,l.w));
   }
   StudioSticker? _sticker(Layer l) => l.type == 'sticker' ? stickerById(l.shape) : null;
+  final _warpLayouts=<String,WarpLayout>{};
+  WarpLayout warpLayout(Layer l)=>_warpLayouts.putIfAbsent(l.id,(){
+    final glyphs=l.text.characters.toList(),sizes=<Size>[];
+    for(final glyph in glyphs){final t=textPainter(l,glyph,pathGlyph:true);sizes.add(Size(t.width,t.height));t.dispose();}
+    return layoutWarp(l,glyphs,sizes);
+  });
   Rect bounds(Layer l)=>_bounds.putIfAbsent(l.id,()=>_measure(l));
   Rect _measure(Layer l){
     if (_sticker(l) != null) {
@@ -49,7 +56,7 @@ class StudioRenderer {
     if(l.type=='text'||l.type=='sticker'){
       final t=textPainter(l,l.text);
       final b=Rect.fromCenter(center:Offset.zero,width:t.width+8,height:t.height+8);t.dispose();
-      final tBounds=usesCustomTextPath(l)?customTextPath(l).getBounds().inflate(l.size*2+ l.number('textPathNormal',0,-200,200).abs()):l.flag('textPathEnabled')?b:l.option('curveMode','Arc')=='Circle'?Rect.fromCenter(center:Offset.zero,width:math.max(l.size*2,b.width/math.pi+l.size*2),height:math.max(l.size*2,b.width/math.pi+l.size*2)):l.curve.abs()>1?b.inflate(l.size+l.curve.abs()*1.2):b;
+      final tBounds=usesTextWarp(l)?warpLayout(l).bounds.inflate(8):wantsTextWarp(l)?b:usesCustomTextPath(l)?customTextPath(l).getBounds().inflate(l.size*2+ l.number('textPathNormal',0,-200,200).abs()):l.flag('textPathEnabled')?b:l.option('curveMode','Arc')=='Circle'?Rect.fromCenter(center:Offset.zero,width:math.max(l.size*2,b.width/math.pi+l.size*2),height:math.max(l.size*2,b.width/math.pi+l.size*2)):l.curve.abs()>1?b.inflate(l.size+l.curve.abs()*1.2):b;
       return l.flag('badge')?Rect.fromLTRB(tBounds.left-l.number('padL',20,0,400),tBounds.top-l.number('padT',12,0,400),tBounds.right+l.number('padR',20,0,400),tBounds.bottom+l.number('padB',12,0,400)):tBounds;
     }
     return Rect.fromCenter(center:Offset.zero,width:l.w,height:l.h);
@@ -159,7 +166,8 @@ class StudioRenderer {
     final sticker = _sticker(l);
     final box = Rect.fromCenter(center: Offset.zero, width: l.size, height: l.size);
     final silhouette = sticker == null ? null : stickerPath(sticker, box);
-    final usePath=usesCustomTextPath(l);
+    final usePath=usesCustomTextPath(l),useWarp=usesTextWarp(l);
+    final warp=useWarp?warpLayout(l):null;
     final pathGlyphs=usePath?l.text.characters.toList():<String>[];
     final widths=<double>[];
     for(final glyph in pathGlyphs){final t=textPainter(l,glyph,pathGlyph:true);widths.add(t.width);t.dispose();}
@@ -173,6 +181,15 @@ class StudioRenderer {
         c.drawPath(shift == Offset.zero ? silhouette : silhouette.shift(shift), p);
         return;
       }
+      if(useWarp&&warp!=null){
+        if(!identical(cachedPathPaint,p)||cachedPathColor!=p.color){clearPathGlyphs();cachedPathPaint=p;cachedPathColor=p.color;}
+        for(final item in warp.placements){
+          final t=cachedGlyphs.putIfAbsent(item.glyph,()=>textPainter(l,item.glyph,foreground:p,pathGlyph:true));
+          c.save();c.translate(item.position.dx+shift.dx,item.position.dy+shift.dy);c.rotate(item.angle);c.scale(item.scaleX,item.scaleY);
+          t.paint(c,Offset(-t.width/2,-t.height/2));c.restore();
+        }
+        return;
+      }
       if(usePath){
         if(!identical(cachedPathPaint,p)||cachedPathColor!=p.color){clearPathGlyphs();cachedPathPaint=p;cachedPathColor=p.color;}
         for(final placement in pathPlacements){
@@ -183,7 +200,7 @@ class StudioRenderer {
         }
         return;
       }
-      if(l.flag('textPathEnabled')||(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){
+      if(wantsTextWarp(l)||l.flag('textPathEnabled')||(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){
         final t=textPainter(l,l.text,foreground:p,inlineColors:inlineColors);t.paint(c,Offset(-t.width/2,-t.height/2)+shift);t.dispose();return;
       }
       final glyphs=l.text.characters.map((s)=>textPainter(l,s,foreground:p)).toList();
@@ -218,12 +235,23 @@ class StudioRenderer {
     for(final s in l.effects('outlines').reversed){
       draw(Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..style=PaintingStyle.stroke..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()],Offset.zero);
     }
-    if(l.stroke>0)draw(outlinePaint(l,b),Offset.zero);
+    // A layer-space gradient is masked by the complete warped silhouette,
+    // rather than restarting in each transformed glyph's coordinate system.
+    void drawFace(Paint paint,{bool inlineColors=false}){
+      if(useWarp&&paint.shader!=null){
+        final buffer=b.inflate(math.max(l.size,l.stroke*2));
+        c.saveLayer(buffer,Paint());
+        draw(Paint()..color=Colors.white..style=paint.style..strokeWidth=paint.strokeWidth..strokeJoin=paint.strokeJoin..strokeCap=paint.strokeCap,Offset.zero);
+        c.saveLayer(buffer,Paint()..blendMode=BlendMode.srcIn);
+        c.drawRect(buffer,Paint()..color=paint.color..shader=paint.shader);c.restore();c.restore();
+      }else{draw(paint,Offset.zero,inlineColors:inlineColors);}
+    }
+    if(l.stroke>0)drawFace(outlinePaint(l,b));
     final fillOpacity=l.number('fillOpacity',1,0,1);
     if(fillOpacity<1)c.saveLayer(null,Paint()..color=Colors.white.withOpacity(fillOpacity));
     final texture=images[l.option('texture','')];
     if(hasMaterial(l)){drawMaterial(c,l,b.inflate(1),b.inflate(l.size),(paint,shift)=>draw(paint,shift));}
-    else if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawLayerMesh(c,l,b.inflate(1));c.restore();c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
+    else if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawLayerMesh(c,l,b.inflate(1));c.restore();c.restore();}else{drawFace(fill(l,b),inlineColors:!l.gradient);}
     if(hasFillPattern(l)){
       c.saveLayer(b.inflate(l.size),Paint());
       draw(Paint()..color=Colors.white,Offset.zero);
@@ -232,8 +260,8 @@ class StudioRenderer {
       c.restore();c.restore();
     }
     if(fillOpacity<1)c.restore();
-    if(!usePath)innerLighting(c,b.inflate(l.size),l,(canvas,shift,paint){canvas.save();canvas.translate(shift.dx,shift.dy);if(silhouette!=null){canvas.drawPath(silhouette,paint);}else if(l.flag('textPathEnabled')||(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){final t=textPainter(l,l.text,foreground:paint);t.paint(canvas,Offset(-t.width/2,-t.height/2));t.dispose();}canvas.restore();});
-    if(!usePath&&usesPixelOrnaments(l)){
+    if(!usePath&&!useWarp)innerLighting(c,b.inflate(l.size),l,(canvas,shift,paint){canvas.save();canvas.translate(shift.dx,shift.dy);if(silhouette!=null){canvas.drawPath(silhouette,paint);}else if(l.flag('textPathEnabled')||(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){final t=textPainter(l,l.text,foreground:paint);t.paint(canvas,Offset(-t.width/2,-t.height/2));t.dispose();}canvas.restore();});
+    if(!usePath&&!useWarp&&usesPixelOrnaments(l)){
       final text=textPainter(l,l.text);
       drawPixelOrnaments(c,l,text);
       text.dispose();

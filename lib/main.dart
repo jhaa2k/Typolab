@@ -35,6 +35,7 @@ import 'pixel_photo.dart';
 import 'pattern_studio.dart';
 import 'text_path.dart';
 import 'material_studio.dart';
+import 'text_warp.dart';
 import 'tone_studio.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
@@ -678,6 +679,22 @@ class _EditorScreenState extends State<EditorScreen>{
         extraRange(l,'End inset','pxOrnamentInset',0,0,.45),
         extraRange(l,'Line opacity','pxOrnamentOpacity',1,0,1),
       ],
+    ]),
+    if(l.type=='text')card('Text warp',()=>[
+      pick('Warp style',l.option('warpStyle','None'),warpStyles,(v)=>update((e){e.extra['warpStyle']=v;if(v!='None')e.extra['textPathEnabled']=false;})),
+      if(wantsTextWarp(l))...[
+        extraRange(l,'Strength','warpStrength',.5,-1,1),
+        if(l.option('warpStyle','None')=='Flag')...[
+          extraRange(l,'Cycles','warpCycles',1,.5,3),
+          extraRange(l,'Phase','warpPhase',0,0,360),
+          toggle('Follow wave',l.extra['warpTangent']!=false,(v)=>update((e)=>e.extra['warpTangent']=v)),
+        ],
+        if(l.option('warpStyle','None')=='Arch')toggle('Follow curve',l.extra['warpTangent']!=false,(v)=>update((e)=>e.extra['warpTangent']=v)),
+        button('Reset warp',Icons.restart_alt,l.locked?null:()=>update((e){for(final k in warpKeys)e.extra.remove(k);})),
+        if(!supportsTextWarp(l))const Text('This text uses regular layout. Warps support single-line Latin text up to 120 characters.',style:TextStyle(fontSize:12)),
+        const Text('Editable glyph deformation. Overrides the regular curve while active; path mode takes priority. Inline styles and ornaments use regular layout when warp is disabled.',style:TextStyle(fontSize:12)),
+      ],
+      if(l.flag('textPathEnabled')&&l.option('warpStyle','None')!='None')button('Use warp instead of path',Icons.transform,l.locked?null:()=>update((e)=>e.extra['textPathEnabled']=false)),
     ]),
     if(l.type=='text')card('Text on path',()=>[
       toggle('Enable custom path',l.flag('textPathEnabled'),(v)=>update((e){e.extra['textPathEnabled']=v;if(v&&readNodes(e.extra['textPathNodes']).length<2)e.extra['textPathNodes']=defaultTextPath();})),

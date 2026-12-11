@@ -118,3 +118,6 @@ Editable open Bezier text paths now support normalized nodes, width/height, star
 
 ## v4.2 implementation update
 Material Studio adds seven procedural face finishes and editable highlight/contrast/tint/bevel properties for text, vector stickers and closed shapes. Materials are 2.5D simulations using deterministic gradients and silhouette masks, not physically based 3D geometry or environment reflections. Existing texture/gradient metadata remains unchanged. Export uses the same renderer, with explicit rejection in editable vector SVG. Text-path extrusion color caching fixed. CI and physical-device QA required.
+
+## v4.3 implementation update
+Text Warp Studio implements Bulge, Squeeze, Flag, Fisheye and Arch with signed strength, flag phase/cycles, optional tangent orientation, reset, layer-local gradient masking, cached placement and measured bounds. Stored metadata stays editable. Current implementation transforms individual Latin glyphs, not a continuous mesh or shaped-script outline. Path mode has priority and unsupported text uses straight layout. Inline formatting, ornaments and inner lighting are not transformed. CI and device QA required.
