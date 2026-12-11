@@ -34,6 +34,7 @@ import 'pixel_workbench.dart';
 import 'pixel_photo.dart';
 import 'pattern_studio.dart';
 import 'text_path.dart';
+import 'material_studio.dart';
 import 'tone_studio.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
@@ -728,6 +729,22 @@ class _EditorScreenState extends State<EditorScreen>{
       if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e){e.fill2=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep','Mesh','Freeform'],(v)=>update((e)=>e.extra['gradientType']=v)),if(l.option('gradientType','Linear')=='Mesh')...[for(final item in [('Top left','meshTL',l.fill),('Top right','meshTR',l.fill2),('Bottom left','meshBL',0xfffa74bb),('Bottom right','meshBR',0xff3a66f6)])colorButton(item.$1,l.color(item.$2,item.$3),(v)=>update((e)=>e.extra[item.$2]=v))]else if(l.option('gradientType','Linear')=='Freeform')...[button('Edit gradient points',Icons.gradient,l.locked?null:()=>freeformDialog(l)),extraRange(l,'Blend falloff','freeformPower',2,1,5)]else...[button('Edit color stops',Icons.gradient,()=>gradientDialog(l)),extraRange(l,'Center X','gradientX',.5,0,1),extraRange(l,'Center Y','gradientY',.5,0,1),extraRange(l,'Spread','gradientSpread',1,.1,3),pick('Repeat',l.option('gradientRepeat','Clamp'),['Clamp','Repeat','Mirror'],(v)=>update((e)=>e.extra['gradientRepeat']=v))]],
       range('Stroke',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),colorButton('Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
       if(l.type!='text'&&l.type!='sticker')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
+    if(['text','shape','sticker'].contains(l.type))card('Material studio',()=>[
+      pick('Surface',l.option('materialType','None'),materialNames,(v)=>update((e)=>e.extra['materialType']=v)),
+      if(hasMaterial(l))...[
+        extraRange(l,'Light direction','materialAngle',90,0,360),
+        extraRange(l,'Highlight position','materialPosition',.5,.3,.7),
+        extraRange(l,'Highlight width','materialWidth',.12,.02,.28),
+        extraRange(l,'Contrast','materialContrast',1,0,2),
+        extraRange(l,'Tint strength','materialTintStrength',0,0,1),
+        colorButton('Tint color',l.color('materialTint',0xffffffff),(v)=>update((e)=>e.extra['materialTint']=v)),
+        extraRange(l,'Bevel width','materialBevel',4,0,24),
+        extraRange(l,'Bevel strength','materialBevelStrength',.65,0,1),
+        extraRange(l,'Bevel softness','materialSoftness',1,0,8),
+        button('Reset material',Icons.restart_alt,l.locked?null:()=>update((e){for(final k in materialKeys)e.extra.remove(k);})),
+        const Text('Material replaces the face fill while enabled. Existing gradient and texture settings are retained. Bevel is a simulated edge-lighting effect.',style:TextStyle(fontSize:12)),
+      ],
+    ]),
     if(['text','shape','sticker'].contains(l.type))card('Pattern studio',()=>[
       pick('Pattern',l.option('fillPattern','None'),patternNames,(v)=>update((e)=>e.extra['fillPattern']=v)),
       if(l.option('fillPattern','None')!='None')...[

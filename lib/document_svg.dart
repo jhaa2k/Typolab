@@ -30,6 +30,7 @@ String? vectorDocumentIssue(Project p,{required bool transparent}){
     if(l.tiltX!=0||l.tiltY!=0||hasPerspective(l))return '${l.name}: perspective or 3D tilt';
     if(l.blend!=0||l.blur>0||l.glass>0||l.shadow>0||l.flag('clipBelow')||l.option('texture','').isNotEmpty||l.effects('outlines').isNotEmpty||engine.filter(l)!=null)return '${l.name}: advanced compositing or effect';
     for(final k in ['objectDepth','edgeLight','innerHighlight','innerShade']){if(l.number(k,0)>0)return '${l.name}: $k';}
+    if(l.option('materialType','None')!='None')return '${l.name}: material surface';
     if(l.number('fillOpacity',1,0,1)!=1||l.flag('strokeGradient')&&l.stroke>0||l.number('longShadowLength',0,0,160)>0)return '${l.name}: advanced fill or outline';
     if(l.option('fillPattern','None')!='None'&&l.number('fillPatternOpacity',.45,0,1)>0)return '${l.name}: procedural pattern';
     if(l.gradient&&!['Linear','Radial'].contains(l.option('gradientType','Linear')))return '${l.name}: unsupported gradient';

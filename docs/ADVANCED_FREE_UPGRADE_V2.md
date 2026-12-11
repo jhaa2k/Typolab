@@ -115,3 +115,6 @@ Mask inversion and mask strength, separate fill opacity, two-color gradient stro
 
 ## v4.1 implementation update
 Editable open Bezier text paths now support normalized nodes, width/height, start/center/end alignment, travel offset, normal offset, tangent orientation, reverse direction and auto fit. Current scope is single-line printable ASCII/Latin-1 text (up to 120 graphemes); complex scripts and multiline text retain normal shaping. Rich runs, inner lighting and ornaments do not follow custom paths. Full shaped-run text-on-path and advanced mesh warps remain pending. CI/device profiling required.
+
+## v4.2 implementation update
+Material Studio adds seven procedural face finishes and editable highlight/contrast/tint/bevel properties for text, vector stickers and closed shapes. Materials are 2.5D simulations using deterministic gradients and silhouette masks, not physically based 3D geometry or environment reflections. Existing texture/gradient metadata remains unchanged. Export uses the same renderer, with explicit rejection in editable vector SVG. Text-path extrusion color caching fixed. CI and physical-device QA required.

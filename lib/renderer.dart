@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'model.dart';
 import 'pattern_studio.dart';
 import 'text_path.dart';
+import 'material_studio.dart';
 import 'stickers.dart';
 import 'creative_tools.dart';
 import 'vector_tools.dart';
@@ -164,6 +165,7 @@ class StudioRenderer {
     for(final glyph in pathGlyphs){final t=textPainter(l,glyph,pathGlyph:true);widths.add(t.width);t.dispose();}
     final pathPlacements=usePath?layoutTextPath(customTextPath(l),widths,alignment:l.option('textPathAlign','Center'),offset:l.number('textPathOffset',0,-1,1),normal:l.number('textPathNormal',0,-200,200),reverse:l.flag('textPathReverse'),fit:l.extra['textPathFit']!=false,rotate:l.extra['textPathRotate']!=false):<TextPathPlacement>[];
     Paint? cachedPathPaint;
+    Color? cachedPathColor;
     final cachedGlyphs=<String,TextPainter>{};
     void clearPathGlyphs(){for(final t in cachedGlyphs.values){t.dispose();}cachedGlyphs.clear();}
     void draw(Paint p,Offset shift,{bool inlineColors=false}){
@@ -172,7 +174,7 @@ class StudioRenderer {
         return;
       }
       if(usePath){
-        if(!identical(cachedPathPaint,p)){clearPathGlyphs();cachedPathPaint=p;}
+        if(!identical(cachedPathPaint,p)||cachedPathColor!=p.color){clearPathGlyphs();cachedPathPaint=p;cachedPathColor=p.color;}
         for(final placement in pathPlacements){
           final glyph=pathGlyphs[placement.index];
           final t=cachedGlyphs.putIfAbsent(glyph,()=>textPainter(l,glyph,foreground:p,pathGlyph:true));
@@ -220,7 +222,8 @@ class StudioRenderer {
     final fillOpacity=l.number('fillOpacity',1,0,1);
     if(fillOpacity<1)c.saveLayer(null,Paint()..color=Colors.white.withOpacity(fillOpacity));
     final texture=images[l.option('texture','')];
-    if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawLayerMesh(c,l,b.inflate(1));c.restore();c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
+    if(hasMaterial(l)){drawMaterial(c,l,b.inflate(1),b.inflate(l.size),(paint,shift)=>draw(paint,shift));}
+    else if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawLayerMesh(c,l,b.inflate(1));c.restore();c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
     if(hasFillPattern(l)){
       c.saveLayer(b.inflate(l.size),Paint());
       draw(Paint()..color=Colors.white,Offset.zero);
@@ -312,7 +315,8 @@ class StudioRenderer {
         }
         if(masked)applyImageMask(c,b,mask,inverted:maskInvert,strength:maskStrength);
         if(tint>0||fade>0||directional||masked)c.restore();c.restore();
-      }else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawLayerMesh(c,l,b);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
+      }else if(!openPath&&l.type=='shape'&&hasMaterial(l)){drawMaterial(c,l,b,b.inflate(28),(paint,shift)=>c.drawPath(path.shift(shift),paint));}
+      else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawLayerMesh(c,l,b);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
       if(!openPath&&l.type=='shape'&&hasFillPattern(l)){c.save();c.clipPath(path);drawFillPattern(c,b,l,preview:preview);c.restore();}
       if(fillOpacity<1)c.restore();
       if(!openPath&&l.type=='shape')innerLighting(c,b.inflate(60),l,(canvas,shift,paint)=>canvas.drawPath(path.shift(shift),paint));
