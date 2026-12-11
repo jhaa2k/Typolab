@@ -465,20 +465,39 @@ class _EditorScreenState extends State<EditorScreen>{
     final expanded = currentPropertyQuery.isNotEmpty||(openSections.containsKey(panel) ? openSections[panel] : defaults[panel]) == name;
     final section = panel;
     final colors=Theme.of(context).colorScheme;
-    final tint=propertyTint(name);
-    return PropertyTile(key:ValueKey('$section-$name'),name:name,expanded:expanded,child:Card(
-      margin:EdgeInsets.zero, clipBehavior:Clip.hardEdge,
-      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:BorderSide(color:tint.withOpacity(expanded ? .8 : .55),width:expanded?1.5:1)),
-      color:Color.alphaBlend(tint.withOpacity(.07),colors.surfaceContainer), elevation:0,
-      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Semantics(expanded:expanded,button:true,child:InkWell(onTap:()=>setState(()=>openSections[section]=expanded?null:name),child:Container(color:tint.withOpacity(.10),constraints:BoxConstraints(minHeight:expanded?48:propertyTileHeight(name)),padding:const EdgeInsets.symmetric(horizontal:10,vertical:9),child:Row(children:[Container(width:4,height:28,decoration:BoxDecoration(color:tint,borderRadius:BorderRadius.circular(4))),const SizedBox(width:7),Expanded(child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w700))),const SizedBox(width:3),Icon(expanded?Icons.keyboard_arrow_up:Icons.keyboard_arrow_down,color:tint,size:18)])))),
-        if(expanded)...[
-          Divider(height:1,color:tint.withOpacity(.4)),
-          Padding(padding:const EdgeInsets.fromLTRB(8,6,8,8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,
-            children:[for(final child in buildChildren())Padding(padding:const EdgeInsets.only(bottom:3),child:child)])),
-        ],
-      ]),
-    ));
+    final theme=Theme.of(context);
+    final titleColor=expanded?colors.primary:colors.onSurface;
+    return PropertyTile(
+      key:ValueKey('$section-$name'),
+      name:name,expanded:expanded,
+      child:Material(
+        color:expanded?Color.alphaBlend(colors.primary.withOpacity(.12),colors.surfaceContainer):colors.surfaceContainer,
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:BorderSide(color:expanded?colors.primary:colors.outlineVariant)),
+        clipBehavior:Clip.antiAlias,
+        child:Semantics(
+          button:true,selected:expanded,expanded:expanded,
+          child:InkWell(
+            onTap:()=>setState(()=>openSections[section]=expanded?null:name),
+            child:Padding(
+              padding:const EdgeInsets.symmetric(horizontal:10,vertical:8),
+              child:Center(child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:theme.textTheme.labelLarge?.copyWith(fontSize:13,fontWeight:FontWeight.w600,color:titleColor))),
+            ),
+          ),
+        ),
+      ),
+      details:expanded?Card(
+        key:ValueKey('$section-$name-controls'),
+        margin:EdgeInsets.zero,clipBehavior:Clip.hardEdge,elevation:0,
+        color:colors.surfaceContainer,
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:BorderSide(color:colors.outlineVariant)),
+        child:Padding(
+          padding:const EdgeInsets.fromLTRB(10,8,10,10),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            for(final child in buildChildren())Padding(padding:const EdgeInsets.only(bottom:3),child:child),
+          ]),
+        ),
+      ):null,
+    );
   }
   Widget row(List<Widget> children)=>PropertyStrip(children:children);
   Widget toggle(String name,bool value,ValueChanged<bool> cb)=>SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13)),value:value,onChanged:cb);
@@ -1417,15 +1436,13 @@ class _EditorScreenState extends State<EditorScreen>{
 }
 /// A clipped, single-line toolbar. Intrinsic control widths are preserved.
 
-int propertyHash(String name)=>name.codeUnits.fold<int>(0,(n,c)=>(n*31+c)&0x7fffffff);
-Color propertyTint(String name)=>const [Color(0xffb9f56a),Color(0xff70cbe8),Color(0xffedbe59),Color(0xffa99af4),Color(0xffee91b9),Color(0xff80cdb2)][propertyHash(name)%6];
-double propertyTileHeight(String name)=>[54.0,64.0,76.0][propertyHash(name)%3];
 class PropertyTile extends StatelessWidget{
-  const PropertyTile({super.key,required this.name,required this.expanded,required this.child});
-  final String name;final bool expanded;final Widget child;
+  const PropertyTile({super.key,required this.name,required this.expanded,required this.child,this.details});
+  final String name;final bool expanded;final Widget child;final Widget? details;
   @override Widget build(BuildContext context)=>child;
 }
-/// Stable bento-style rows; an expanded card always gets the entire inspector width.
+/// Uniform section tiles. Opening a section reveals a separate full-width control
+/// surface below its row, without resizing any of the grid tiles.
 class PropertyGrid extends StatelessWidget{
   const PropertyGrid({super.key,required this.children});
   final List<Widget> children;
@@ -1433,19 +1450,29 @@ class PropertyGrid extends StatelessWidget{
     final width=box.maxWidth,columns=width>=620?3:width>=260?2:1;
     const gap=7.0;
     final unit=(width-gap*(columns-1))/columns;
-    final rows=<Widget>[],pending=<Widget>[];
-    int count=0;
+    final tileHeight=math.max(64.0,MediaQuery.textScalerOf(ctx).scale(26)+24);
+    final rows=<Widget>[],pending=<PropertyTile>[];
     void flush(){
       if(pending.isEmpty)return;
-      rows.add(Row(crossAxisAlignment:CrossAxisAlignment.start,children:[for(var i=0;i<pending.length;i++)...[if(i>0)const SizedBox(width:gap),SizedBox(width:unit,child:pending[i])]]));
+      rows.add(Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        for(var i=0;i<pending.length;i++)...[
+          if(i>0)const SizedBox(width:gap),
+          SizedBox(width:unit,height:tileHeight,child:pending[i]),
+        ],
+      ]));
+      for(final tile in pending){
+        if(tile.expanded&&tile.details!=null)rows.add(SizedBox(width:width,child:tile.details!));
+      }
       pending.clear();
     }
     for(final child in children){
       if(child is SizedBox&&child.width==0&&child.height==0)continue;
-      if(child is! PropertyTile||child.expanded||columns==1||count%5==4){
+      if(child is PropertyTile){
+        pending.add(child);
+        if(pending.length==columns)flush();
+      }else{
         flush();rows.add(SizedBox(width:width,child:child));
-      }else{pending.add(child);if(pending.length==columns)flush();}
-      if(child is PropertyTile)count++;
+      }
     }
     flush();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[for(var i=0;i<rows.length;i++)...[if(i>0)const SizedBox(height:gap),rows[i]]]);

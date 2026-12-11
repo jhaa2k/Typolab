@@ -105,3 +105,6 @@ Persistent local workspace preferences, optional contextual actions, selection a
 
 ## 3.1.1 Property grid and device export
 Hidden scrollbar indicators (scrolling remains available), stable mixed-width colored property tiles, full-width expanded sections, and Android device export. Android 10+ uses MediaStore Pictures/TypoLab for PNG/JPG/WebP and Downloads/TypoLab for PDF/SVG, with pending rows finalized after writing and removed on failure. Older Android uses the system create-document picker. Share after saving is optional. Project .tlp sharing remains unchanged.
+
+## 3.1.2 Uniform property navigation
+All property section tiles use equal width and height within the responsive grid. Removed tile chevrons and per-section accent colors; surfaces, borders, labels and selected states follow the Material theme. Expanded controls occupy a separate full-width panel beneath the corresponding row, leaving tiles uniform. Hidden scrollbars and device export remain unchanged.
