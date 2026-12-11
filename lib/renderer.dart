@@ -11,6 +11,7 @@ import 'svg_import.dart';
 import 'rich_type.dart';
 import 'studio_effects.dart';
 import 'optical_effects.dart';
+import 'perspective.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
@@ -48,18 +49,22 @@ class StudioRenderer {
     }
     return Rect.fromCenter(center:Offset.zero,width:l.w,height:l.h);
   }
-  Matrix4 matrix(Layer l)=>Matrix4.identity()
+  Matrix4 matrix(Layer l){
+    final warp=perspectiveMatrix(bounds(l),readQuad(l.extra['perspectiveQuad']));
+    return Matrix4.identity()
     ..setEntry(3,2,.0007)
     ..translate(l.x,l.y)
     ..rotateZ(rad(l.rotation))
-    ..rotateX(rad(l.tiltX))
-    ..rotateY(rad(l.tiltY))
+    ..rotateX(rad(warp==null?l.tiltX:0))
+    ..rotateY(rad(warp==null?l.tiltY:0))
     ..scale(l.scale*l.number('stretchX',1,.25,3)*(l.flipX?-1:1),l.scale*l.number('stretchY',1,.25,3)*(l.flipY?-1:1))
-    ..multiply(Matrix4.identity()..setEntry(0,1,math.tan(rad(l.number('skewX',0,-45,45)))));
+    ..multiply(Matrix4.identity()..setEntry(0,1,math.tan(rad(l.number('skewX',0,-45,45)))))
+    ..multiply(warp??Matrix4.identity());
+  }
   Layer? hit(Offset point){
     for(final l in project.layers.reversed){
       if(!l.visible||l.locked)continue;
-      final inverse=Matrix4.tryInvert(matrix(l));
+      final inverse=Matrix4.tryInvert(planarMatrix(matrix(l)));
       if(inverse!=null&&bounds(l).contains(MatrixUtils.transformPoint(inverse,point)))return l;
     }return null;
   }

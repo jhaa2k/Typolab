@@ -87,3 +87,6 @@ Local version organizer with searchable display names/categories, favorites, sor
 
 ## 2.2 Memory and thumbnail update
 Preview images are decoded to a maximum 1536px edge / 2.36 MP rather than holding full-resolution decoded originals. Original encoded assets remain intact. Export and rasterize use separate source-derived decodes up to an output-dependent limit (maximum 8192px edge and 20 MP per image), and release temporary image handles after rendering. Extremely large input photos may be downsampled for memory safety; total memory still depends on layer count. New saved versions receive 256px thumbnail sidecars, copied/deleted with their projects; legacy versions use a placeholder. A busy overlay protects project library operations.
+
+## 2.3 Perspective studio
+Four-corner projective transforms for non-QR layers, with draggable normalized handles, live artwork preview, trapezoid presets and reset. Invalid/crossed/near-singular quads are rejected. Transform metadata persists in project snapshots and raster exports, including PNG/JPG/WebP/PDF. Hit testing uses the inverse planar projective matrix. Perspective replaces 3D tilt while active. Boolean and selected SVG export require resetting perspective; SVG affine transforms cannot represent arbitrary projective warps. This is a four-corner homography, not an arbitrary multi-node deformable mesh.

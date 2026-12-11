@@ -25,6 +25,7 @@ import 'rich_type.dart';
 import 'studio_effects.dart';
 import 'project_library.dart';
 import 'image_memory.dart';
+import 'perspective.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -556,6 +557,7 @@ class _EditorScreenState extends State<EditorScreen>{
       row([for(final n in [1.0,5.0,10.0])ChoiceChip(label:Text('${n.round()} px'),selected:n==nudgeStep,onSelected:(_)=>setState(()=>nudgeStep=n))]),
       row([button('Left',Icons.keyboard_arrow_left,()=>updateAll((e)=>e.x-=nudgeStep)),button('Right',Icons.keyboard_arrow_right,()=>updateAll((e)=>e.x+=nudgeStep)),button('Up',Icons.keyboard_arrow_up,()=>updateAll((e)=>e.y-=nudgeStep)),button('Down',Icons.keyboard_arrow_down,()=>updateAll((e)=>e.y+=nudgeStep)),button('Center X',Icons.align_horizontal_center,()=>update((e)=>e.x=p.width/2)),button('Center Y',Icons.align_vertical_center,()=>update((e)=>e.y=p.height/2)),button('Left edge',Icons.align_horizontal_left,()=>alignEdge('left')),button('Right edge',Icons.align_horizontal_right,()=>alignEdge('right')),button('Top edge',Icons.align_vertical_top,()=>alignEdge('top')),button('Bottom edge',Icons.align_vertical_bottom,()=>alignEdge('bottom'))])]),
     if(selected.length>1)card('Group selection',()=>[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
+    if(l.type!='qr')card('Perspective warp',()=>[button('Edit four corners',Icons.transform,l.locked?null:()=>editPerspective(l)),button('Reset perspective',Icons.restart_alt,()=>update((e)=>e.extra.remove('perspectiveQuad'))),const Text('Drag four corners independently. The original layer stays editable. Perspective replaces 3D tilt while active.')]),
     card('Skew & proportions',()=>[extraRange(l,'Horizontal skew','skewX',0,-45,45),extraRange(l,'Vertical stretch','stretchY',1,.25,3),extraRange(l,'Horizontal stretch','stretchX',1,.25,3),button('Reset distortion',Icons.restart_alt,()=>update((e){for(final k in ['skewX','stretchX','stretchY'])e.extra.remove(k);})),const Text('Affine distortion works on text, photos, shapes and vector paths.')]),
     card('Transform',()=>[range('Scale',l.scale,.05,5,(e,v)=>e.scale=v,reset:1),range('Rotation',l.rotation,-360,360,(e,v)=>e.rotation=v,reset:0),
       if(l.type!='text'&&l.type!='sticker')... [toggle('Lock aspect ratio',l.flag('ratioLock'),(v)=>update((e)=>e.extra['ratioLock']=v)),range('Width',l.w,10,8192,(e,v){if(e.flag('ratioLock'))e.h=(e.h*v/e.w).clamp(1,8192).toDouble();e.w=v;}),range('Height',l.h,10,8192,(e,v){if(e.flag('ratioLock'))e.w=(e.w*v/e.h).clamp(1,8192).toDouble();e.h=v;})],
@@ -578,7 +580,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Shadow',()=>[range('Softness',l.shadow,0,100,(e,v)=>e.shadow=v,reset:0),range('Offset X',l.shadowX,-150,150,(e,v)=>e.shadowX=v,reset:0),range('Offset Y',l.shadowY,-150,150,(e,v)=>e.shadowY=v,reset:0),colorButton('Shadow color',l.shadowColor,(v)=>update((e)=>e.shadowColor=v))]),
     if(l.type=='text'||l.type=='sticker')card('Multiple shadows & glow',()=>[...effectRows(l,'shadows'),button('Add shadow',Icons.add,()=>addEffect('shadows')),extraRange(l,'Glow radius','glow',0,0,100),extraRange(l,'Glow opacity','glowOpacity',.8,0,1),colorButton('Glow color',l.color('glowColor',0xffb9f56a),(v)=>update((e)=>e.extra['glowColor']=v))]),
     if(l.type=='text'||l.type=='sticker')card('Reflection',()=>[toggle('Enable reflection',l.flag('reflection'),(v)=>update((e)=>e.extra['reflection']=v)),extraRange(l,'Opacity','reflectionOpacity',.35,0,1),extraRange(l,'Offset','reflectionOffset',12,-200,500),extraRange(l,'Fade','reflectionFade',100,1,600)]),
-    if(l.type=='text'||l.type=='sticker')card('3D typography',()=>[range('Extrusion depth',l.depth,0,60,(e,v)=>e.depth=v,reset:0),range('Tilt X',l.tiltX,-60,60,(e,v)=>e.tiltX=v,reset:0),range('Tilt Y',l.tiltY,-60,60,(e,v)=>e.tiltY=v,reset:0),range('Light direction',l.light,0,360,(e,v)=>e.light=v,reset:135),colorButton('Depth color',l.depthColor,(v)=>update((e)=>e.depthColor=v))])
+    if(l.type=='text'||l.type=='sticker')card('3D typography',()=>[range('Extrusion depth',l.depth,0,60,(e,v)=>e.depth=v,reset:0),range('Tilt X',l.tiltX,-60,60,(e,v){e.tiltX=v;if(v!=0)e.extra.remove('perspectiveQuad');},reset:0),range('Tilt Y',l.tiltY,-60,60,(e,v){e.tiltY=v;if(v!=0)e.extra.remove('perspectiveQuad');},reset:0),range('Light direction',l.light,0,360,(e,v)=>e.light=v,reset:135),colorButton('Depth color',l.depthColor,(v)=>update((e)=>e.depthColor=v))])
   ]);
   Widget fxPanel(Layer l)=>Column(children:[
     card('Compositing',()=>[range('Opacity',l.opacity,0,1,(e,v)=>e.opacity=v,reset:1),
@@ -708,6 +710,25 @@ class _EditorScreenState extends State<EditorScreen>{
     c.dispose();if(result==null||result.isEmpty||!mounted)return;
     try{QrCode.fromData(data:result,errorCorrectLevel:QrErrorCorrectLevel.M);add('qr',text:result,width:400,height:400);update((l){l.fill=0xff000000;l.fill2=0xffffffff;l.name='QR code';});setState(()=>panel='Style');}catch(e){notice('QR content too long');}
   }
+  Future<void> editPerspective(Layer layer)async{
+    if(layer.locked||busy)return;
+    final project=p;
+    final original=Layer.fromJson(jsonDecode(jsonEncode(layer.toJson())) as Map<String,dynamic>);
+    original.x=0;original.y=0;original.rotation=0;original.scale=1;original.tiltX=0;original.tiltY=0;original.flipX=false;original.flipY=false;original.opacity=1;original.blend=0;original.blur=0;
+    original.extra.remove('stretchX');original.extra.remove('stretchY');original.extra.remove('skewX');original.extra.remove('perspectiveQuad');
+    final engine=StudioRenderer(project,images,preview:true),bounds=engine.bounds(original);
+    if(bounds.isEmpty){notice('Layer has no measurable artwork');return;}
+    final result=await settledDialog<List<List<double>>>(context:context,builder:(_)=>PerspectiveDialog(
+      initial:readQuad(layer.extra['perspectiveQuad']),aspect:bounds.width/math.max(1,bounds.height),
+      drawArtwork:(canvas,rect,quad){
+        original.extra['perspectiveQuad']=encodeQuad(quad);
+        canvas.save();canvas.translate(rect.left,rect.top);canvas.scale(rect.width/bounds.width,rect.height/bounds.height);canvas.translate(-bounds.left,-bounds.top);
+        engine.layer(canvas,original);canvas.restore();
+      }));
+    if(result==null||!mounted||!identical(p,project)||!p.layers.contains(layer)||layer.locked)return;
+    final points=readQuad(result);
+    change((){if(isIdentityQuad(points)){layer.extra.remove('perspectiveQuad');}else{layer.extra['perspectiveQuad']=encodeQuad(points);layer.tiltX=0;layer.tiltY=0;}});
+  }
   Future<void> richEditor(Layer layer)async{
     if(layer.locked)return;
     final result=await settledDialog<RichEditResult>(context:context,builder:(_)=>RichTypeDialog(text:layer.text,runs:richRuns(layer)));
@@ -747,7 +768,7 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Future<void> booleanDialog()async{
     final layers=p.layers.where((l)=>selected.contains(l.id)&&!l.locked&&l.visible).toList();
-    if(layers.length<2||layers.length>12||layers.any((l)=>l.type!='shape'||l.flag('svgNoFill')||(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.tiltX!=0||l.tiltY!=0)){notice('Select 2–12 visible unlocked closed 2D shapes');return;}
+    if(layers.length<2||layers.length>12||layers.any((l)=>l.type!='shape'||l.flag('svgNoFill')||(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.tiltX!=0||l.tiltY!=0||hasPerspective(l))){notice('Select 2–12 visible unlocked closed 2D shapes');return;}
     final project=p;
     final choice=await settledDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Combine vector shapes'),children:[
       const Padding(padding:EdgeInsets.all(16),child:Text('Creates a new combined layer. Originals are hidden, not deleted. Subtract cuts upper shapes from the bottom shape.')),
@@ -778,7 +799,7 @@ class _EditorScreenState extends State<EditorScreen>{
   Future<void> exportVectorSelection()async{
     final shapes=p.layers.where((l)=>selected.contains(l.id)&&l.visible&&l.type=='shape').toList();
     if(shapes.isEmpty){notice('Select visible vector shapes first');return;}
-    if(shapes.any((l)=>l.tiltX!=0||l.tiltY!=0)){notice('Reset 3D tilt before exporting vector geometry');return;}
+    if(shapes.any((l)=>l.tiltX!=0||l.tiltY!=0||hasPerspective(l))){notice('Reset 3D tilt and perspective before exporting SVG geometry');return;}
     final project=p;
     final confirmed=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Export SVG geometry'),content:const Text('Exports selected vector shapes with solid fills, opacity and basic strokes. Curves are sampled into vector contours. Text, photos, gradients, textures and advanced effects are not included.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Export SVG'))]));
     if(confirmed!=true||!mounted||!identical(project,p))return;
@@ -821,7 +842,7 @@ class _EditorScreenState extends State<EditorScreen>{
     final project=p;
     final previewLayer=Layer.fromJson(jsonDecode(jsonEncode(layer.toJson())) as Map<String,dynamic>)
       ..x=0..y=0..scale=1..rotation=0..tiltX=0..tiltY=0..flipX=false..flipY=false..opacity=1..blend=0..blur=0..shadow=0..stroke=0;
-    previewLayer.extra.remove('maskStrokes');previewLayer.extra.remove('outlines');previewLayer.extra.remove('objectDepth');previewLayer.extra.remove('edgeLight');
+    previewLayer.extra.remove('maskStrokes');previewLayer.extra.remove('outlines');previewLayer.extra.remove('perspectiveQuad');previewLayer.extra.remove('stretchX');previewLayer.extra.remove('stretchY');previewLayer.extra.remove('skewX');previewLayer.extra.remove('objectDepth');previewLayer.extra.remove('edgeLight');
     final result=await settledDialog<List<Map<String,dynamic>>>(context:context,builder:(_)=>ImageMaskDialog(
       aspect:layer.w/layer.h,initial:readMaskStrokes(layer.extra['maskStrokes']),
       paintImage:(canvas,rect){
