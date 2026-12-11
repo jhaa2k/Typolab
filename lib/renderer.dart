@@ -7,6 +7,8 @@ import 'model.dart';
 import 'stickers.dart';
 import 'creative_tools.dart';
 import 'vector_tools.dart';
+import 'svg_import.dart';
+import 'rich_type.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
@@ -16,13 +18,15 @@ class StudioRenderer {
   final _bounds=<String,Rect>{};
   final Project project;
   final Map<String,ui.Image> images;
-  TextPainter textPainter(Layer l,String text,{Paint? foreground,Color? color}){
-    return TextPainter(text:TextSpan(text:text,style:TextStyle(
+  TextPainter textPainter(Layer l,String text,{Paint? foreground,Color? color,bool inlineColors=false}){
+    final base=TextStyle(
       fontFamily:l.font,fontSize:l.size,fontWeight:FontWeight.values[l.weight],
       fontStyle:l.italic?FontStyle.italic:FontStyle.normal,
       decoration:TextDecoration.combine([if(l.underline)TextDecoration.underline,if(l.flag('strike'))TextDecoration.lineThrough]),wordSpacing:l.number('wordSpacing',0,-20,100),
       height:l.leading,letterSpacing:l.spacing,
-      color:foreground==null?(color??Color(l.fill)):null,foreground:foreground)),
+      color:foreground==null?(color??Color(l.fill)):null,foreground:foreground);
+    final rich=text==l.text&&(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle'||l.text.contains('\n'))?richRuns(l):<Map<String,dynamic>>[];
+    return TextPainter(text:rich.isEmpty?TextSpan(text:text,style:base):richSpan(text,base,rich,inlineColors:inlineColors),
       textDirection:TextDirection.ltr,textAlign:l.align==0?TextAlign.left:l.align==1?TextAlign.center:l.align==2?TextAlign.right:TextAlign.justify)
       ..layout(minWidth:l.option('box','Wrap')=='Fixed box'?l.w:0,maxWidth:l.option('box','Wrap')=='Auto width'?double.infinity:math.max(1.0,l.w));
   }
@@ -58,6 +62,7 @@ class StudioRenderer {
   Path shape(Layer l,Rect r){
     final p=Path();
     switch(l.shape){
+      case 'SVG path':return importedSvgPath(l.extra,r);
       case 'Boolean path':return contourPath(l.extra['contours'],r,evenOdd:l.flag('evenOdd'));
       case 'Custom path':return vectorPath(readNodes(l.extra['nodes']),r,l.extra['pathClosed']!=false);
       case 'Circle':p.addOval(r);break;
@@ -113,13 +118,13 @@ class StudioRenderer {
     final sticker = _sticker(l);
     final box = Rect.fromCenter(center: Offset.zero, width: l.size, height: l.size);
     final silhouette = sticker == null ? null : stickerPath(sticker, box);
-    void draw(Paint p,Offset shift){
+    void draw(Paint p,Offset shift,{bool inlineColors=false}){
       if (silhouette != null) {
         c.drawPath(shift == Offset.zero ? silhouette : silhouette.shift(shift), p);
         return;
       }
       if((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){
-        final t=textPainter(l,l.text,foreground:p);t.paint(c,Offset(-t.width/2,-t.height/2)+shift);t.dispose();return;
+        final t=textPainter(l,l.text,foreground:p,inlineColors:inlineColors);t.paint(c,Offset(-t.width/2,-t.height/2)+shift);t.dispose();return;
       }
       final glyphs=l.text.characters.map((s)=>textPainter(l,s,foreground:p)).toList();
       final total=glyphs.fold<double>(0,(v,t)=>v+t.width);
@@ -158,7 +163,7 @@ class StudioRenderer {
     }
     if(l.stroke>0)draw(Paint()..color=Color(l.strokeColor)..style=PaintingStyle.stroke..strokeWidth=l.stroke..strokeJoin=StrokeJoin.round,Offset.zero);
     final texture=images[l.option('texture','')];
-    if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else{draw(fill(l,b),Offset.zero);}
+    if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
     if (sticker != null) drawStickerDetails(c, sticker, box);
   }
   void textureFill(Canvas c,Layer l,Rect b,ui.Image image){
@@ -210,7 +215,7 @@ class StudioRenderer {
     }
     else{
       final path=shape(l,b);
-      final openPath=l.shape=='Custom path'&&l.extra['pathClosed']==false;
+      final openPath=(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.flag('svgNoFill');
       final depth=l.number('objectDepth',0,0,50).round(),angle=rad(l.number('objectLight',135,0,360));
       final step=preview?math.max(1,(1/(previewZoom*l.scale).clamp(.05,1)).floor()):1;
       for(var i=openPath?0:depth;i>0;i-=step){c.drawPath(path.shift(Offset(math.cos(angle)*i,math.sin(angle)*i)),Paint()..color=Color.lerp(Color(l.color('objectSide',0xff353b40)),Colors.black,i/math.max(1,depth)*.3)!);}

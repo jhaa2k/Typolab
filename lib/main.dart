@@ -21,6 +21,8 @@ import 'renderer.dart';
 import 'stickers.dart';
 import 'creative_tools.dart';
 import 'vector_tools.dart';
+import 'svg_import.dart';
+import 'rich_type.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -473,7 +475,7 @@ class _EditorScreenState extends State<EditorScreen>{
   Future<void> editText(Layer l)async{
     final c=TextEditingController(text:l.text);
     final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Edit text'),content:TextField(controller:c,autofocus:true,maxLines:5,maxLength:1000,decoration:const InputDecoration(hintText:'Type here')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text),child:const Text('Apply'))]));
-    c.dispose();if(result!=null&&mounted&&p.layers.contains(l)&&!l.locked)change(()=>l.text=result);
+    c.dispose();if(result!=null&&mounted&&p.layers.contains(l)&&!l.locked)change((){if(l.text!=result){l.extra.remove('richRuns');l.extra.remove('richSource');}l.text=result;});
   }
   Future<void> nameDialog(String initial,ValueChanged<String> apply)async{
     final c=TextEditingController(text:initial);
@@ -548,6 +550,7 @@ class _EditorScreenState extends State<EditorScreen>{
       row([for(var i=0;i<4;i++)ChoiceChip(label:Icon([Icons.format_align_left,Icons.format_align_center,Icons.format_align_right,Icons.format_align_justify][i],size:18),selected:l.align==i,onSelected:(_)=>update((e)=>e.align=i))]),
       toggle('Italic',l.italic,(v)=>update((e)=>e.italic=v)),toggle('Underline',l.underline,(v)=>update((e)=>e.underline=v)),toggle('Strikethrough',l.flag('strike'),(v)=>update((e)=>e.extra['strike']=v))
     ]),
+    card('Inline typography',()=>[button('Format selected text',Icons.format_bold,l.locked?null:()=>richEditor(l)),button('Clear inline formatting',Icons.format_clear,()=>update((e){e.extra.remove('richRuns');e.extra.remove('richSource');})),const Text('Style selected words with independent weight, italic, underline, size and color. Inline styles use straight text; gradient and texture fills override inline colors.')]),
     card('Text badge',()=>[toggle('Background',l.flag('badge'),(v)=>update((e)=>e.extra['badge']=v)),colorButton('Badge color',l.color('badgeColor',0x99000000),(v)=>update((e)=>e.extra['badgeColor']=v)),extraRange(l,'Corner radius','badgeRadius',16,0,500),for(final k in [('Left padding','padL'),('Right padding','padR'),('Top padding','padT'),('Bottom padding','padB')])extraRange(l,k.$1,k.$2,20,0,400),extraRange(l,'Border','badgeStroke',0,0,40),colorButton('Border color',l.color('badgeStrokeColor',0xffffffff),(v)=>update((e)=>e.extra['badgeStrokeColor']=v))]),
     card('Saved text styles',()=>[button('Save current style',Icons.bookmark_add_outlined,saveStyle),...savedStyles.map((s)=>button(s['name']?.toString()??'Style',Icons.style,()=>applyStyle(s)))]),
     card('Creative styles',()=>[for(final style in creativeStyles)Padding(padding:const EdgeInsets.only(bottom:6),child:ListTile(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),tileColor:const Color(0xff23282d),leading:Container(width:50,height:44,alignment:Alignment.center,decoration:BoxDecoration(color:Color(style.background),borderRadius:BorderRadius.circular(8)),child:Text('Aa',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(style.foreground),fontStyle:style.italic?FontStyle.italic:FontStyle.normal))),title:Text(style.name),subtitle:Text(style.description,maxLines:2,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:l.locked?null:()=>update(style.apply)))]),
@@ -625,7 +628,8 @@ class _EditorScreenState extends State<EditorScreen>{
         )]),
       ],
     ]),
-    card('Creation tools',()=>[row([button('Photo',Icons.image_outlined,importImage),button('Freehand',Icons.draw,drawDialog),button('Bezier pen',Icons.gesture,()=>pathEditor()),button('QR code',Icons.qr_code,qrDialog),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
+    card('Creation tools',()=>[row([button('Photo',Icons.image_outlined,importImage),button('Import SVG',Icons.insert_drive_file_outlined,importSvg),('Import SVG',Icons.insert_drive_file_outlined,importSvg),button('Freehand',Icons.draw,drawDialog),button('Bezier pen',Icons.gesture,()=>pathEditor()),button('QR code',Icons.qr_code,qrDialog),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
+    if(active?.type=='shape'&&active!.shape=='SVG path')card('SVG geometry',()=>[const Text('Imported vector curves remain scalable. Use Style and Move to edit fill, stroke and transforms.'),toggle('Disable fill',active!.flag('svgNoFill'),(v)=>update((e){e.extra['svgNoFill']=v;if(!v&&e.fill==0)e.fill=0xffb9f56a;})),button('Export SVG geometry',Icons.file_download_outlined,exportVectorSelection)]),
     if(active?.type=='shape'&&active!.shape=='Boolean path')card('Boolean geometry',()=>[const Text('Combined contours remain vector geometry. Edit their fill, outline and transform in Style and Move.'),button('Export SVG geometry',Icons.file_download_outlined,exportVectorSelection)]),
     if(active?.type=='shape'&&active!.shape=='Custom path')card('Vector path',()=>[button('Edit anchor points',Icons.gesture,()=>pathEditor(active!)),const Text('Move anchors or edit independent incoming and outgoing handles.')]),
     if(active?.type=='image')card('Erase & restore',()=>[button('Paint image mask',Icons.auto_fix_high,()=>maskEditor(active!)),button('Clear mask',Icons.restart_alt,()=>update((e)=>e.extra.remove('maskStrokes'))),const Text('Erase and restore without changing original image pixels.')]),
@@ -704,9 +708,46 @@ class _EditorScreenState extends State<EditorScreen>{
     c.dispose();if(result==null||result.isEmpty||!mounted)return;
     try{QrCode.fromData(data:result,errorCorrectLevel:QrErrorCorrectLevel.M);add('qr',text:result,width:400,height:400);update((l){l.fill=0xff000000;l.fill2=0xffffffff;l.name='QR code';});setState(()=>panel='Style');}catch(e){notice('QR content too long');}
   }
+  Future<void> richEditor(Layer layer)async{
+    if(layer.locked)return;
+    final result=await settledDialog<RichEditResult>(context:context,builder:(_)=>RichTypeDialog(text:layer.text,runs:richRuns(layer)));
+    if(result==null||!mounted||!p.layers.contains(layer)||layer.locked)return;
+    change((){layer.text=result.text;layer.curve=0;layer.extra['curveMode']='Arc';layer.extra['richSource']=result.text;layer.extra['richRuns']=result.runs;});
+  }
+  Future<void> importSvg()async{
+    if(busy)return;final project=p;
+    try{
+      final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['svg'],withData:true);
+      if(picked==null||!mounted||!identical(project,p))return;
+      final file=picked.files.single,bytes=file.bytes??await File(file.path!).readAsBytes();
+      if(bytes.length>1024*1024)throw const FormatException('SVG limit is 1 MB');
+      final items=parseEditableSvg(utf8.decode(bytes));
+      if(items.isEmpty)throw const FormatException('No supported vector geometry');
+      if(p.layers.length+items.length>200){notice('Layer limit reached');return;}
+      var bounds=items.first.bounds;
+      for(final item in items.skip(1)){bounds=bounds.expandToInclude(item.bounds);}
+      final scale=math.min(p.width*.82/math.max(1,bounds.width),p.height*.82/math.max(1,bounds.height));
+      final groupId=uid();
+      change((){
+        selected.clear();
+        for(final item in items){
+          final b=item.bounds;
+          final layer=Layer(uid(),'shape',item.name,p.width/2+(b.center.dx-bounds.center.dx)*scale,p.height/2+(b.center.dy-bounds.center.dy)*scale)
+            ..shape='SVG path'..w=b.width..h=b.height..scale=scale.clamp(.05,10).toDouble()..fill=item.fill..strokeColor=item.strokeColor..stroke=item.stroke.clamp(0,40).toDouble()..opacity=item.opacity..group=items.length>1?groupId:'';
+          layer.extra.addAll(item.extra);
+          // Use frame dimensions to preserve placement even for very small or large SVG source units.
+          final ratio=scale/layer.scale;layer.w=(layer.w*ratio).clamp(1,8192).toDouble();layer.h=(layer.h*ratio).clamp(1,8192).toDouble();layer.stroke=(item.stroke*ratio).clamp(0,40).toDouble();
+          if(layer.flag('dashed')){for(final k in ['dashLength','dashGap','dashOffset']){layer.extra[k]=layer.number(k,0)*ratio;}}
+          p.layers.add(layer);selected.add(layer.id);
+        }
+        panel='Objects';openSections['Objects']='SVG geometry';propertyQuery='';inspectorVisible=true;
+      });
+      notice('Imported ${items.length} editable SVG shapes');
+    }catch(e){notice('SVG import failed: $e');}
+  }
   Future<void> booleanDialog()async{
     final layers=p.layers.where((l)=>selected.contains(l.id)&&!l.locked&&l.visible).toList();
-    if(layers.length<2||layers.length>12||layers.any((l)=>l.type!='shape'||(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.tiltX!=0||l.tiltY!=0)){notice('Select 2–12 visible unlocked closed 2D shapes');return;}
+    if(layers.length<2||layers.length>12||layers.any((l)=>l.type!='shape'||l.flag('svgNoFill')||(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.tiltX!=0||l.tiltY!=0)){notice('Select 2–12 visible unlocked closed 2D shapes');return;}
     final project=p;
     final choice=await settledDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Combine vector shapes'),children:[
       const Padding(padding:EdgeInsets.all(16),child:Text('Creates a new combined layer. Originals are hidden, not deleted. Subtract cuts upper shapes from the bottom shape.')),
@@ -748,7 +789,7 @@ class _EditorScreenState extends State<EditorScreen>{
       for(final l in shapes){
         final path=engine.shape(l,engine.bounds(l)),data=svgPathData(path);
         if(data.isEmpty)continue;
-        final open=l.shape=='Custom path'&&l.extra['pathClosed']==false;
+        final open=(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.flag('svgNoFill');
         final dash=l.flag('dashed')?' stroke-dasharray="${l.number('dashLength',24,2,200)} ${l.number('dashGap',12,2,200)}" stroke-dashoffset="${-l.number('dashOffset',0,0,400)}"':'';
         final sx=l.scale*(l.flipX?-1:1),sy=l.scale*(l.flipY?-1:1);
         svg.write('<path d="$data" transform="translate(${l.x} ${l.y}) rotate(${l.rotation}) scale($sx $sy)" fill="${open?'none':hex(l.fill)}" fill-opacity="${alpha(l.fill)}" fill-rule="${path.fillType==PathFillType.evenOdd?'evenodd':'nonzero'}" stroke="${l.stroke>0?hex(l.strokeColor):'none'}" stroke-opacity="${alpha(l.strokeColor)}" stroke-width="${l.stroke}" stroke-linecap="${l.option('lineCap','Round').toLowerCase()=='square'?'square':l.option('lineCap','Round')=='Butt'?'butt':'round'}" stroke-linejoin="round" opacity="${l.opacity}"$dash/>');
