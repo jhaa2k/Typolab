@@ -30,6 +30,8 @@ import 'freeform_gradient.dart';
 import 'document_svg.dart';
 import 'workspace_tools.dart';
 import 'studio_color_picker.dart';
+import 'pixel_workbench.dart';
+import 'pixel_photo.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -649,8 +651,20 @@ class _EditorScreenState extends State<EditorScreen>{
       row([for(var i=0;i<4;i++)ChoiceChip(label:Icon([Icons.format_align_left,Icons.format_align_center,Icons.format_align_right,Icons.format_align_justify][i],size:18),selected:l.align==i,onSelected:(_)=>update((e)=>e.align=i))]),
       toggle('Italic',l.italic,(v)=>update((e)=>e.italic=v)),toggle('Underline',l.underline,(v)=>update((e)=>e.underline=v)),toggle('Strikethrough',l.flag('strike'),(v)=>update((e)=>e.extra['strike']=v))
     ]),
+    if(l.type=='text'&&((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')))card('Text ornaments',()=>[
+      pick('Placement',l.option('pxOrnament','None'),['None','Underline','Overline','Both'],(v)=>update((e)=>e.extra['pxOrnament']=v)),
+      if(l.option('pxOrnament','None')!='None')...[
+        pick('Line style',l.option('pxOrnamentStyle','Solid'),['Solid','Dash','Dot','Wave'],(v)=>update((e)=>e.extra['pxOrnamentStyle']=v)),
+        colorButton('Line color',l.color('pxOrnamentColor',0xffffffff),(v)=>update((e)=>e.extra['pxOrnamentColor']=v)),
+        extraRange(l,'Line thickness','pxOrnamentWidth',2,1,24),
+        extraRange(l,'Line offset','pxOrnamentOffset',4,-40,80),
+        extraRange(l,'End inset','pxOrnamentInset',0,0,.45),
+        extraRange(l,'Line opacity','pxOrnamentOpacity',1,0,1),
+      ],
+    ]),
     card('Variable font axes',()=>[toggle('Enable font variations',l.flag('fontAxes'),(v)=>update((e)=>e.extra['fontAxes']=v)),if(l.flag('fontAxes'))...[extraRange(l,'Weight axis','axisWeight',400,100,900),extraRange(l,'Width axis','axisWidth',100,50,200),extraRange(l,'Optical size','axisOptical',14,8,144),extraRange(l,'Slant axis','axisSlant',0,-20,0)],const Text('These axes affect compatible variable fonts only. Import a variable TTF or OTF if your current font does not respond.')]),
     card('Inline typography',()=>[button('Format selected text',Icons.format_bold,l.locked?null:()=>richEditor(l)),button('Clear inline formatting',Icons.format_clear,()=>update((e){e.extra.remove('richRuns');e.extra.remove('richSource');})),const Text('Style selected words with independent weight, italic, underline, size and color. Inline styles use straight text; gradient and texture fills override inline colors.')]),
+    card('Batch text tools',()=>[button('Open batch text',Icons.find_replace,openBatchText),const Text('Edit many unlocked text layers in one undo step. Inline formatting is cleared on changed layers.')]),
     card('Text badge',()=>[toggle('Background',l.flag('badge'),(v)=>update((e)=>e.extra['badge']=v)),colorButton('Badge color',l.color('badgeColor',0x99000000),(v)=>update((e)=>e.extra['badgeColor']=v)),extraRange(l,'Corner radius','badgeRadius',16,0,500),for(final k in [('Left padding','padL'),('Right padding','padR'),('Top padding','padT'),('Bottom padding','padB')])extraRange(l,k.$1,k.$2,20,0,400),extraRange(l,'Border','badgeStroke',0,0,40),colorButton('Border color',l.color('badgeStrokeColor',0xffffffff),(v)=>update((e)=>e.extra['badgeStrokeColor']=v))]),
     card('Saved text styles',()=>[button('Save current style',Icons.bookmark_add_outlined,saveStyle),...savedStyles.map((s)=>button(s['name']?.toString()??'Style',Icons.style,()=>applyStyle(s)))]),
     card('Creative styles',()=>[for(final style in creativeStyles)Padding(padding:const EdgeInsets.only(bottom:6),child:ListTile(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),tileColor:const Color(0xff23282d),leading:Container(width:50,height:44,alignment:Alignment.center,decoration:BoxDecoration(color:Color(style.background),borderRadius:BorderRadius.circular(8)),child:Text('Aa',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(style.foreground),fontStyle:style.italic?FontStyle.italic:FontStyle.normal))),title:Text(style.name),subtitle:Text(style.description,maxLines:2,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:l.locked?null:()=>update(style.apply)))]),
@@ -663,6 +677,7 @@ class _EditorScreenState extends State<EditorScreen>{
     if(selected.length>1)card('Group selection',()=>[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
     if(l.type!='qr')card('Perspective warp',()=>[button('Edit four corners',Icons.transform,l.locked?null:()=>editPerspective(l)),button('Reset perspective',Icons.restart_alt,()=>update((e)=>e.extra.remove('perspectiveQuad'))),const Text('Drag four corners independently. The original layer stays editable. Perspective replaces 3D tilt while active.')]),
     card('Selection alignment',()=>[const Text('Align unlocked selected layers relative to their combined bounds.'),row([button('Left',Icons.align_horizontal_left,()=>alignSelection('left')),button('Center X',Icons.align_horizontal_center,()=>alignSelection('centerX')),button('Right',Icons.align_horizontal_right,()=>alignSelection('right')),button('Top',Icons.align_vertical_top,()=>alignSelection('top')),button('Center Y',Icons.align_vertical_center,()=>alignSelection('centerY')),button('Bottom',Icons.align_vertical_bottom,()=>alignSelection('bottom'))])]),
+    card('Motif studio',()=>[button('Create editable motif',Icons.scatter_plot_outlined,l.locked||!l.visible?null:openMotifStudio)]),
     card('Radial repeat',()=>[button('Create radial arrangement',Icons.blur_circular,l.locked?null:radialRepeatDialog),const Text('Duplicate the selected object around a circle. Original and copies remain editable.',style:TextStyle(fontSize:12))]),
     card('Quick transform',()=>[row([button('Fit layer to canvas',Icons.fit_screen_outlined,l.locked?null:()=>fitActive(false)),button('Fill canvas',Icons.crop_free,l.locked?null:()=>fitActive(true)),button('Rotate 90°',Icons.rotate_right,()=>update((e)=>e.rotation=(e.rotation+90)%360)),button('Rotate −90°',Icons.rotate_left,()=>update((e)=>e.rotation=(e.rotation-90)%360))]),row([button('Mirror X',Icons.flip,()=>mirrorSelection(true)),button('Mirror Y',Icons.flip,()=>mirrorSelection(false)),button('Repeat grid',Icons.grid_on,l.locked?null:repeatGridDialog),button('Reset transform',Icons.restart_alt,()=>update(resetLayerTransform))])]),
     card('Skew & proportions',()=>[extraRange(l,'Horizontal skew','skewX',0,-45,45),extraRange(l,'Vertical stretch','stretchY',1,.25,3),extraRange(l,'Horizontal stretch','stretchX',1,.25,3),button('Reset distortion',Icons.restart_alt,()=>update((e){for(final k in ['skewX','stretchX','stretchY'])e.extra.remove(k);})),const Text('Affine distortion works on text, photos, shapes and vector paths.')]),
@@ -687,6 +702,30 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Shadow',()=>[range('Softness',l.shadow,0,100,(e,v)=>e.shadow=v,reset:0),range('Offset X',l.shadowX,-150,150,(e,v)=>e.shadowX=v,reset:0),range('Offset Y',l.shadowY,-150,150,(e,v)=>e.shadowY=v,reset:0),colorButton('Shadow color',l.shadowColor,(v)=>update((e)=>e.shadowColor=v))]),
     if(l.type=='text'||l.type=='sticker')card('Multiple shadows & glow',()=>[...effectRows(l,'shadows'),button('Add shadow',Icons.add,()=>addEffect('shadows')),extraRange(l,'Glow radius','glow',0,0,100),extraRange(l,'Glow opacity','glowOpacity',.8,0,1),colorButton('Glow color',l.color('glowColor',0xffb9f56a),(v)=>update((e)=>e.extra['glowColor']=v))]),
     if(l.type=='text'||l.type=='sticker')card('Reflection',()=>[toggle('Enable reflection',l.flag('reflection'),(v)=>update((e)=>e.extra['reflection']=v)),extraRange(l,'Opacity','reflectionOpacity',.35,0,1),extraRange(l,'Offset','reflectionOffset',12,-200,500),extraRange(l,'Fade','reflectionFade',100,1,600)]),
+    if(l.type=='text'||l.type=='sticker')card('Reflection shaping',()=>[
+      if(!l.flag('reflection'))const Text('Enable Reflection first.'),
+      if(l.flag('reflection'))...[
+        extraRange(l,'Horizontal offset','pxReflectionX',0,-400,400),
+        extraRange(l,'Vertical size','pxReflectionScale',1,.15,2),
+        extraRange(l,'Reflection blur','pxReflectionBlur',0,0,30),
+        extraRange(l,'Tint amount','pxReflectionTintAmount',0,0,1),
+        colorButton('Tint color',l.color('pxReflectionTint',0xffffffff),(v)=>update((e)=>e.extra['pxReflectionTint']=v)),
+        toggle('Mirror horizontally',l.flag('pxReflectionMirrorX'),(v)=>update((e)=>e.extra['pxReflectionMirrorX']=v)),
+        extraRange(l,'Fade curve','pxReflectionFadeCurve',1,.25,4),
+      ],
+    ]),
+    if(l.type=='text'||l.type=='sticker')card('Extrusion shaping',()=>[
+      if(l.depth<1)const Text('Set Extrusion depth above zero in 3D typography.'),
+      if(l.depth>=1)...[
+        toggle('Separate depth direction',l.flag('pxDepthSeparate'),(v)=>update((e)=>e.extra['pxDepthSeparate']=v)),
+        if(l.flag('pxDepthSeparate'))extraRange(l,'Depth direction','pxDepthAngle',135,0,360),
+        extraRange(l,'Depth color mix','pxDepthFade',.4,0,1),
+        colorButton('End color',l.color('pxDepthEnd',0xff000000),(v)=>update((e)=>e.extra['pxDepthEnd']=v)),
+        extraRange(l,'Far-end size','pxDepthTaper',1,.35,1.65),
+        extraRange(l,'Twist','pxDepthTwist',0,-45,45),
+        extraRange(l,'Step spacing','pxDepthSpacing',1,1,8),
+      ],
+    ]),
     if(l.type=='text'||l.type=='sticker')card('3D typography',()=>[range('Extrusion depth',l.depth,0,60,(e,v)=>e.depth=v,reset:0),range('Tilt X',l.tiltX,-60,60,(e,v){e.tiltX=v;if(v!=0)e.extra.remove('perspectiveQuad');},reset:0),range('Tilt Y',l.tiltY,-60,60,(e,v){e.tiltY=v;if(v!=0)e.extra.remove('perspectiveQuad');},reset:0),range('Light direction',l.light,0,360,(e,v)=>e.light=v,reset:135),colorButton('Depth color',l.depthColor,(v)=>update((e)=>e.depthColor=v))])
   ]);
   Widget fxPanel(Layer l)=>PropertyGrid(children:[
@@ -699,6 +738,7 @@ class _EditorScreenState extends State<EditorScreen>{
     if(l.type=='image')card('Image filters',()=>[for(final preset in photoPresets)button(preset,Icons.filter_outlined,()=>update((e)=>e.extra['photoPreset']=preset)),extraRange(l,'Filter intensity','photoIntensity',1,0,1),button('Reset filter',Icons.restart_alt,()=>update((e)=>e.extra.remove('photoPreset')))]),
     if(l.type=='image')card('Image processing',()=>[button('Remove background color',Icons.auto_fix_high,()=>cutoutDialog(l)),const Text('Offline color-based removal. For complex backgrounds, use the original image or a transparent PNG.',style:TextStyle(color:Colors.white54,fontSize:12)),button('Restore original image',Icons.restore,()=>update((e){final original=e.option('originalAsset','');if(original.isNotEmpty&&p.assets.containsKey(original)){e.asset=original;e.extra.remove('originalAsset');}}))]),
     if(l.type=='shape'||l.type=='image')card('Depth & lighting',()=>[extraRange(l,'Depth','objectDepth',0,0,50),extraRange(l,'Light direction','objectLight',135,0,360),colorButton('Side color',l.color('objectSide',0xff353b40),(v)=>update((e)=>e.extra['objectSide']=v)),extraRange(l,'Edge highlight','edgeLight',0,0,1)]),
+    if(l.type=='image')card('Photo Lab',()=>[button('Open Photo Lab',Icons.photo_filter,l.locked?null:()=>openPixelPhoto(l)),const Text('Offline color-key, crop and alpha tools. Apply keeps your original; Undo restores the previous edit.')]),
     if(l.type=='image')card('Photo enhancement',()=>[button('Auto levels',Icons.auto_fix_high,()=>enhancePhoto(l,'levels')),button('Sharpen details',Icons.details,()=>enhancePhoto(l,'sharpen')),extraRange(l,'Sharpen amount','sharpenAmount',.45,0,1),button('Pixelate photo',Icons.grid_on,()=>enhancePhoto(l,'pixelate')),extraRange(l,'Pixel block size','pixelAmount',12,2,80),button('Posterize photo',Icons.tonality,()=>enhancePhoto(l,'posterize')),extraRange(l,'Tonal levels','posterizeLevels',5,2,16),const Text('Creates an editable derived photo, with original retained. Auto levels and sharpening are local image-processing algorithms, not AI.')]),
     if(l.type=='image')card('Image tint & fade',()=>[extraRange(l,'Tint strength','overlayTint',0,0,1),colorButton('Tint color',l.color('overlayColor',0xffb9f56a),(v)=>update((e)=>e.extra['overlayColor']=v)),extraRange(l,'Edge fade','edgeFade',0,0,1),toggle('Directional fade',l.flag('directionalFade'),(v)=>update((e)=>e.extra['directionalFade']=v)),if(l.flag('directionalFade'))...[extraRange(l,'Fade angle','fadeAngle',90,0,360),extraRange(l,'Fade start','fadeStart',.35,0,.95),extraRange(l,'Fade strength','fadeStrength',1,0,1),toggle('Reverse fade',l.flag('fadeReverse'),(v)=>update((e)=>e.extra['fadeReverse']=v))]]),
     card('Color adjustment',()=>[extraRange(l,'Exposure','exposure',0,-2,2),extraRange(l,'Warmth','warmth',0,-100,100),extraRange(l,'Tint','tint',0,-100,100),extraRange(l,'Vibrance','vibrance',0,-100,100),range('Brightness',l.brightness,0,200,(e,v)=>e.brightness=v,reset:100),range('Contrast',l.contrast,0,200,(e,v)=>e.contrast=v,reset:100),range('Saturation',l.saturation,0,200,(e,v)=>e.saturation=v,reset:100),range('Hue',l.hue,0,360,(e,v)=>e.hue=v,reset:0)])
@@ -1068,6 +1108,81 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Duotone',()=>[projectRange('Strength','duotoneAmount',0,0,1),colorButton('Shadow color',p.color('duotoneDark',0xff17223b),(v)=>change(()=>p.extra['duotoneDark']=v)),colorButton('Highlight color',p.color('duotoneLight',0xffffbf69),(v)=>change(()=>p.extra['duotoneLight']=v))]),
     card('Light leak',()=>[projectRange('Amount','lightLeak',0,0,1),projectRange('Horizontal center','leakX',.8,0,1),projectRange('Vertical center','leakY',.2,0,1),projectRange('Radius','leakRadius',.7,.1,2),colorButton('Light color',p.color('leakColor',0xffff8b45),(v)=>change(()=>p.extra['leakColor']=v))])
   ]);
+  Future<void> openMotifStudio() async {
+    final source = active, project = p;
+    if (source == null || source.locked || !source.visible || busy || replacingProject) return;
+    final free = 200 - p.layers.length;
+    if (free <= 0) { notice('Layer limit reached'); return; }
+    final result = await settledDialog<MotifSpec>(context:context,builder:(_)=>MotifDialog(
+      available:free,canvasSize:Size(project.width.toDouble(),project.height.toDouble()),
+      allowPalette:['text','shape','sticker'].contains(source.type) && !source.gradient && source.option('texture','').isEmpty,
+    ));
+    if(result==null||!mounted||!identical(p,project)||!p.layers.contains(source)||source.locked||busy||replacingProject)return;
+    if(p.layers.length+result.count>200){notice('Layer limit reached');return;}
+    final anchor = result.anchor==MotifAnchor.layer?Offset(source.x,source.y):Offset(p.width/2,p.height/2);
+    change((){
+      final copies = makeMotifCopies(source,result,anchor,uid);
+      final at = p.layers.indexOf(source) + (result.behind ? 0 : 1);
+      p.layers.insertAll(at,copies);
+      selected..clear()..addAll(copies.map((e)=>e.id));
+      panel='Layers'; inspectorVisible=true;
+    });
+    notice('${result.count} editable motif copies added');
+  }
+
+  Future<void> openBatchText() async {
+    final project=p;
+    final eligible = p.layers.where((e)=>e.type=='text'&&!e.locked).toList();
+    if (eligible.isEmpty){notice('Add an unlocked text layer first');return;}
+    final selection = Set<String>.of(selected);
+    final first = eligible.where((item)=>selection.contains(item.id)).firstOrNull;
+    final result = await settledDialog<TextBatchSpec>(context:context,builder:(_)=>BatchTextDialog(
+      canUseSelection:first!=null,sample:(first??eligible.first).text,
+    ));
+    if(result==null||!mounted||!identical(p,project)||replacingProject||busy)return;
+    final targets=p.layers.where((l)=>l.type=='text'&&!l.locked&&(!result.selectedOnly||selection.contains(l.id))).toList();
+    final updates=<Layer,String>{};
+    for (var i=0;i<targets.length;i++){
+      final next=batchText(targets[i].text,result,i);
+      if(next!=targets[i].text)updates[targets[i]]=next;
+    }
+    if(updates.isEmpty){notice('No text changed');return;}
+    change((){
+      for(final entry in updates.entries){
+        entry.key.text=entry.value;
+        entry.key.extra.remove('richRuns');
+        entry.key.extra.remove('richSource');
+      }
+    });
+    notice('Updated ${updates.length} text layers · Undo available');
+  }
+
+  Future<void> openPixelPhoto(Layer layer) async {
+    if(layer.locked||busy||replacingProject)return;
+    final project=p,source=p.assets[layer.asset],oldAsset=layer.asset;
+    if(source==null){notice('Image unavailable');return;}
+    Uint8List initial;
+    try {initial=await compute(base64Decode,source);}
+    catch(_){notice('Image could not be decoded');return;}
+    if(!mounted||!identical(p,project)||!p.layers.contains(layer)||layer.asset!=oldAsset||layer.locked||busy)return;
+    final output=await settledDialog<Uint8List>(context:context,builder:(_)=>PixelPhotoDialog(source:initial));
+    if(output==null||!mounted||!identical(p,project)||!p.layers.contains(layer)||layer.asset!=oldAsset||layer.locked||busy)return;
+    setState(()=>busy=true);
+    ui.Image? decoded;
+    try{
+      decoded=await decodeStudioImage(output,maxEdge:1536,maxPixels:2359296);
+      final encoded=await compute(base64Encode,output);
+      if(!mounted||!identical(p,project)||!p.layers.contains(layer)||layer.asset!=oldAsset||layer.locked)return;
+      final id=uid();
+      images[id]=decoded;decoded=null;
+      change((){
+        p.assets[id]=encoded;layer.extra.putIfAbsent('originalAsset',()=>oldAsset);layer.asset=id;
+      });
+      notice('Photo Lab applied · original kept');
+    }catch(e){notice('Photo Lab could not apply: $e');}
+    finally{decoded?.dispose();if(mounted)setState(()=>busy=false);}
+  }
+
   Future<void> enhancePhoto(Layer layer,String operation)async{
     if(busy||layer.locked)return;
     final project=p,source=p.assets[layer.asset];
@@ -1390,6 +1505,7 @@ class _EditorScreenState extends State<EditorScreen>{
     final commands=<StudioCommand>[
       for(final name in panels)StudioCommand(name,'Open inspector · properties',icons[panels.indexOf(name)],()=>showPanel(name)),
       StudioCommand('Add text','Typography',Icons.text_fields,()=>add('text')),
+      StudioCommand('Batch text','Find, replace and number text layers',Icons.find_replace,openBatchText),
       StudioCommand('Import photo','Image',Icons.image_outlined,importImage),
       StudioCommand('Bezier pen','Vector path',Icons.gesture,()=>pathEditor()),
       StudioCommand('Freehand draw','Brush',Icons.draw,drawDialog),
@@ -1406,6 +1522,8 @@ class _EditorScreenState extends State<EditorScreen>{
         StudioCommand('Isolate selection','Hide other unlocked layers',Icons.visibility_outlined,isolateSelection),
         StudioCommand('Repeat grid','Duplicate selected layer',Icons.grid_on,repeatGridDialog),
         StudioCommand('Radial repeat','Circular layer duplication',Icons.blur_circular,radialRepeatDialog),
+        if(layer.visible)StudioCommand('Motif studio','Editable procedural designs and layout',Icons.scatter_plot_outlined,openMotifStudio),
+        if(layer.type=='image')StudioCommand('Photo Lab','Crop, color key, alpha and effects',Icons.photo_filter,()=>openPixelPhoto(layer)),
         StudioCommand('Fit layer to canvas','Transform',Icons.fit_screen_outlined,()=>fitActive(false)),
         if(layer.type!='qr')StudioCommand('Perspective warp','Four corners',Icons.transform,()=>editPerspective(layer)),
         if(['text','shape','sticker'].contains(layer.type))StudioCommand('Freeform gradient','Color points',Icons.gradient,()=>freeformDialog(layer)),
