@@ -29,6 +29,7 @@ import 'perspective.dart';
 import 'freeform_gradient.dart';
 import 'document_svg.dart';
 import 'workspace_tools.dart';
+import 'studio_color_picker.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -522,20 +523,10 @@ class _EditorScreenState extends State<EditorScreen>{
     ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:(){final n=double.tryParse(c.text);if(n!=null&&n.isFinite)Navigator.pop(ctx,n.clamp(min,max).toDouble());},child:const Text('Apply'))]));
     c.dispose();return v;
   }
+  final recentColors=<int>[];
   Future<void> colorDialog(String title,int initial,ValueChanged<int> apply)async{
-    var value=Color(initial);final text=TextEditingController(text:initial.toRadixString(16).padLeft(8,'0').toUpperCase());
-    final result=await settledDialog<int>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      Container(height:38,color:value),const SizedBox(height:10),
-      TextField(controller:text,decoration:const InputDecoration(labelText:'AARRGGBB hex'),onChanged:(s){final v=int.tryParse(s.replaceAll('#',''),radix:16);if(v!=null&&(s.length==6||s.length==8||s.length==7||s.length==9)){local(()=>value=Color(s.replaceAll('#','').length==6?v|0xff000000:v));}}),
-      for(final pair in [('Hue',0,360.0),('Saturation',1,1.0),('Lightness',2,1.0)])...[
-        Text(pair.$1),Slider(min:0,max:pair.$3,value:[HSLColor.fromColor(value).hue,HSLColor.fromColor(value).saturation,HSLColor.fromColor(value).lightness][pair.$2].clamp(0,pair.$3).toDouble(),onChanged:(v){local((){final h=HSLColor.fromColor(value);value=(pair.$2==0?h.withHue(v):pair.$2==1?h.withSaturation(v):h.withLightness(v)).toColor();text.text=value.value.toRadixString(16).padLeft(8,'0').toUpperCase();});})],
-      for(final pair in [('Red',0),('Green',1),('Blue',2),('Alpha',3)])...[
-        Text(pair.$1),Slider(min:0,max:255,value:[value.red,value.green,value.blue,value.alpha][pair.$2].toDouble(),onChanged:(v){local((){
-          final a=[value.red,value.green,value.blue,value.alpha];a[pair.$2]=v.round();value=Color.fromARGB(a[3],a[0],a[1],a[2]);text.text=value.value.toRadixString(16).padLeft(8,'0').toUpperCase();
-        });})],
-      row([0xffffffff,0xff000000,0xffb9f56a,0xffff5252,0xff7c4dff,0xff2196f3,0xffffd740,0xffff80ab,0x00000000].map((c)=>InkWell(onTap:()=>local((){value=Color(c);text.text=c.toRadixString(16).padLeft(8,'0');}),child:Container(width:30,height:30,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle)))).toList())
-    ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,value.value),child:const Text('Apply'))])));
-    text.dispose();if(result!=null&&mounted)apply(result);
+    final result=await settledDialog<int>(context:context,builder:(_)=>StudioColorDialog(title:title,initial:Color(initial),recent:List.of(recentColors)));
+    if(result!=null&&mounted){recentColors.remove(result);recentColors.insert(0,result);if(recentColors.length>16)recentColors.removeLast();apply(result);}
   }
   Widget colorButton(String name,int value,ValueChanged<int> apply)=>ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis),trailing:Container(width:30,height:30,decoration:BoxDecoration(color:Color(value),border:Border.all(color:Colors.white38),borderRadius:BorderRadius.circular(8))),onTap:()=>colorDialog(name,value,apply));
   Future<void> editText(Layer l)async{
@@ -728,7 +719,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Quick guide',()=>[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:accent),title:Text(tip.$2),subtitle:Text(tip.$3))]),
     card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>workspaceChange(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>workspaceChange(()=>layerThumbnails=v)),toggle('Layer actions in bottom bar',quickActions,(v)=>workspaceChange(()=>quickActions=v)),button('Reset workspace',Icons.restart_alt,(){workspaceChange((){workspaceDensity='Balanced';layerThumbnails=true;quickActions=true;snap=true;grid=false;showGuides=true;});}),button('Command search',Icons.search,commandSearch)]),
     card('Preferences',()=>[toggle('Auto-save',autoSave,(v){workspaceChange(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Grid',grid,(v)=>workspaceChange(()=>grid=v))]),
-    const Text('TYPOLAB / STUDIO 3.2',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    const Text('TYPOLAB / STUDIO 3.3',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -1298,6 +1289,8 @@ class _EditorScreenState extends State<EditorScreen>{
         if(panel==name&&inspectorVisible){setState(()=>inspectorVisible=false);}else{showPanel(name);}
       }),
       if(quickActions)StudioNavEntry('Actions',Icons.more_horiz,active==null?null:layerActions),
+      StudioNavEntry('Undo',Icons.undo,history.past.isEmpty?null:()=>undo(false)),
+      StudioNavEntry('Redo',Icons.redo,history.future.isEmpty?null:()=>undo(true)),
     ];
     return Material(color:colors.surface,child:Column(mainAxisSize:MainAxisSize.min,children:[
       Divider(height:1,color:colors.outlineVariant),
@@ -1355,22 +1348,7 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Widget editorActions(bool roomy)=>Row(mainAxisSize:MainAxisSize.min,children:[
     IconButton(tooltip:'Command search',onPressed:commandSearch,icon:const Icon(Icons.search,size:21)),
-    if(roomy)...[
-      IconButton(tooltip:'Undo',onPressed:history.past.isEmpty?null:()=>undo(false),icon:const Icon(Icons.undo,size:21)),
-      IconButton(tooltip:'Redo',onPressed:history.future.isEmpty?null:()=>undo(true),icon:const Icon(Icons.redo,size:21)),
-    ]else PopupMenuButton<String>(
-      tooltip:'Editor actions',onSelected:(action){
-        if(action=='undo')undo(false);
-        if(action=='redo')undo(true);
-        if(action=='clear')setState(()=>selected.clear());
-      },
-      itemBuilder:(_)=>[
-        PopupMenuItem(value:'undo',enabled:history.past.isNotEmpty,child:const Text('Undo')),
-        PopupMenuItem(value:'redo',enabled:history.future.isNotEmpty,child:const Text('Redo')),
-        PopupMenuItem(value:'clear',enabled:selected.isNotEmpty,child:const Text('Deselect')),
-      ],
-    ),
-    if(roomy)IconButton(tooltip:'Deselect',onPressed:selected.isEmpty?null:()=>setState(()=>selected.clear()),icon:const Icon(Icons.deselect)),
+    IconButton(tooltip:'Deselect',onPressed:selected.isEmpty?null:()=>setState(()=>selected.clear()),icon:const Icon(Icons.deselect,size:20)),
     if(roomy)Padding(padding:const EdgeInsets.only(right:8),child:FilledButton(onPressed:busy?null:exportDialog,child:const Text('Export')))
     else IconButton(tooltip:'Export',onPressed:busy?null:exportDialog,icon:const Icon(Icons.file_upload_outlined)),
   ]);

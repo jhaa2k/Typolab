@@ -79,7 +79,7 @@ void main() {
     await tester.tap(find.text(label));
     await tester.pumpAndSettle();
     expect(tester.getSize(artboard), initial);
-    expect(find.text(label), findsOneWidget);
+    expect(find.text(label), findsWidgets);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -94,7 +94,7 @@ void main() {
     for(final name in names){
       final tab=find.byKey(ValueKey('nav-$name'));
       await tester.ensureVisible(tab);
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds:250));
       await tester.tap(tab);
       await settleSheet();
       expect(tester.takeException(),isNull,reason:'inspector $name');

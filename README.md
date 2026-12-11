@@ -111,3 +111,6 @@ All property section tiles use equal width and height within the responsive grid
 
 ## 3.2 Single bottom toolbar
 One horizontal tool navigation bar at the bottom replaces inspector tabs and category dropdown. The selected tab can collapse/reopen the inspector; layer actions open from the same bar. Canvas view controls are consolidated into one small menu. Poppins is the default interface and new-layer font, with 9 upright and 9 italic weights bundled offline using a pinned verified Google Fonts source and OFL license. Existing project font selections are retained. Local developers must run `python3 tool/bootstrap_fonts.py` before building.
+
+## 3.3 Color studio
+Interactive hue ring, saturation/value field, alpha, hex validation, RGB and HSV sliders, preset swatches and session recent colors. Undo/redo move to the single bottom navigation. Tests account for contextual layer names and asynchronous project-library loading.
