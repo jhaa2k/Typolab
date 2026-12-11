@@ -18,7 +18,8 @@ String decodeProjectArchive(Uint8List bytes){
   return utf8.decode(bytes);
 }
 class LibraryEntry{
-  const LibraryEntry(this.file,this.name,this.category,this.favorite,this.modified,this.bytes);
+  const LibraryEntry(this.file,this.name,this.category,this.favorite,this.modified,this.bytes,{this.thumbnail});
+  final File? thumbnail;
   final File file;final String name,category;final bool favorite;final DateTime modified;final int bytes;
 }
 class ProjectLibrary{
@@ -26,6 +27,7 @@ class ProjectLibrary{
   final Directory directory;
   String baseName(File f)=>f.uri.pathSegments.last.replaceFirst(RegExp(r'\.tlp$'),'');
   File metadata(File f)=>File('${f.path}.meta.json');
+  File thumbnailFor(File f)=>File('${f.path}.preview.png');
   Future<Map<String,dynamic>> readMetadata(File f)async{
     try{final raw=await metadata(f).readAsString();if(raw.length>16384)return {};return Map<String,dynamic>.from(jsonDecode(raw) as Map);}catch(_){return {};}
   }
@@ -40,8 +42,8 @@ class ProjectLibrary{
     await for(final entity in directory.list(followLinks:false)){
       if(entity is! File||!entity.path.endsWith('.tlp'))continue;
       try{
-        final stat=await entity.stat(),data=await readMetadata(entity);
-        result.add(LibraryEntry(entity,data['name'] is String?data['name'] as String:baseName(entity),data['category'] is String?data['category'] as String:'',data['favorite']==true,stat.modified,stat.size));
+        final stat=await entity.stat(),data=await readMetadata(entity),thumb=thumbnailFor(entity);
+        result.add(LibraryEntry(entity,data['name'] is String?data['name'] as String:baseName(entity),data['category'] is String?data['category'] as String:'',data['favorite']==true,stat.modified,stat.size,thumbnail:await thumb.exists()?thumb:null));
       }catch(_){}
     }
     result.sort((a,b)=>b.modified.compareTo(a.modified));return result;
@@ -55,10 +57,11 @@ class ProjectLibrary{
     do{f=File('${directory.path}/${safe}_${id}_${attempt++}.tlp');}while(await f.exists());
     return f;
   }
-  Future<void> save(Uint8List bytes,String name)async{
+  Future<void> save(Uint8List bytes,String name,{Uint8List? thumbnail})async{
     final f=await uniqueFile(name),tmp=File('${f.path}.tmp');
     await tmp.writeAsBytes(bytes,flush:true);await tmp.rename(f.path);
     await writeMetadata(f,{'name':name,'category':'','favorite':false});
+    if(thumbnail!=null&&thumbnail.length<=1024*1024)await thumbnailFor(f).writeAsBytes(thumbnail,flush:true);
   }
   Future<void> update(LibraryEntry e,{String? name,String? category,bool? favorite})async{
     if(!await e.file.exists())throw const FileSystemException('Saved design no longer exists');
@@ -68,9 +71,10 @@ class ProjectLibrary{
     final name='${e.name} copy',f=await uniqueFile(name),tmp=File('${f.path}.tmp');
     await e.file.copy(tmp.path);await tmp.rename(f.path);
     await writeMetadata(f,{'name':name,'category':e.category,'favorite':false});
+    final thumb=thumbnailFor(e.file);if(await thumb.exists())await thumb.copy(thumbnailFor(f).path);
   }
   Future<void> delete(LibraryEntry e)async{
-    await e.file.delete();final meta=metadata(e.file);if(await meta.exists())await meta.delete();
+    await e.file.delete();final meta=metadata(e.file),thumb=thumbnailFor(e.file);if(await meta.exists())await meta.delete();if(await thumb.exists())await thumb.delete();
   }
 }
 List<LibraryEntry> filterLibrary(List<LibraryEntry> entries,{String query='',String category='All',bool favoritesOnly=false,String sort='Recent'}){

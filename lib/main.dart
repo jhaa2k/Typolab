@@ -24,6 +24,7 @@ import 'svg_import.dart';
 import 'rich_type.dart';
 import 'studio_effects.dart';
 import 'project_library.dart';
+import 'image_memory.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -122,8 +123,7 @@ class _EditorScreenState extends State<EditorScreen>{
     }
     for(final e in project.assets.entries){
       if(cache.containsKey(e.key))continue;
-      ui.Codec? codec;
-      try{codec=await ui.instantiateImageCodec(base64Decode(e.value));final frame=await codec.getNextFrame();if(!mounted){frame.image.dispose();return;}cache[e.key]=frame.image;}catch(_){}finally{codec?.dispose();}
+      try{final image=await decodeStudioImage(await compute(base64Decode,e.value),maxEdge:1536,maxPixels:2359296);if(!mounted){image.dispose();return;}cache[e.key]=image;}catch(_){}
     }
   }
   Future<void> replaceProject(Project next)async{
@@ -216,8 +216,7 @@ class _EditorScreenState extends State<EditorScreen>{
       final picked=await FilePicker.platform.pickFiles(type:FileType.image,withData:true);
       if(picked==null)return;final file=picked.files.single;final bytes=file.bytes??await File(file.path!).readAsBytes();
       if(bytes.length>30*1024*1024){notice('Image must be under 30 MB');return;}
-      final codec=await ui.instantiateImageCodec(bytes);final frame=await codec.getNextFrame();codec.dispose();
-      final im=frame.image;if(!mounted){im.dispose();return;}final id=uid();final project=p;final encoded=await compute(base64Encode,bytes);if(!mounted||!identical(project,p)){im.dispose();return;}images[id]=im;p.assets[id]=encoded;
+      final im=await decodeStudioImage(bytes,maxEdge:1536,maxPixels:2359296);if(!mounted){im.dispose();return;}final id=uid();final project=p;final encoded=await compute(base64Encode,bytes);if(!mounted||!identical(project,p)){im.dispose();return;}images[id]=im;p.assets[id]=encoded;
       final scale=math.min(p.width*.85/im.width,p.height*.85/im.height);
       if(mounted)add('image',asset:id,width:im.width*scale,height:im.height*scale);
     }catch(e){notice('Image import failed: $e');}
@@ -289,8 +288,12 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Future<void> export(String format,int w,int h,int quality,bool transparent,double dpi)async{
     if(busy)return;setState(()=>busy=true);ui.Image? output;
+    final exportCache=<String,ui.Image>{};
     try{
-      output=await renderer.renderImage(w,h,format=='JPG'?false:transparent);
+      final document=Project()..restore(p.snapshot());document.assets.addAll(p.assets);
+      await prepareExportImages(document,exportCache,w,h);
+      if(!mounted)return;
+      output=await StudioRenderer(document,exportCache).renderImage(w,h,format=='JPG'?false:transparent);
       final data=await output.toByteData(format:ui.ImageByteFormat.png);
       if(data==null)throw StateError('Renderer returned no image');
       var bytes=data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);
@@ -299,7 +302,7 @@ class _EditorScreenState extends State<EditorScreen>{
       if(format=='PDF'){final doc=pw.Document();final memory=pw.MemoryImage(bytes);
         doc.addPage(pw.Page(pageFormat:PdfPageFormat(w/dpi*72,h/dpi*72,marginAll:0),build:(_)=>pw.Image(memory,fit:pw.BoxFit.fill)));bytes=await doc.save();}
       await shareFile(bytes,format.toLowerCase());notice('Export prepared');
-    }catch(e){notice('Export failed: $e');}finally{output?.dispose();if(mounted)setState(()=>busy=false);}
+    }catch(e){notice('Export failed: $e');}finally{output?.dispose();for(final image in exportCache.values){image.dispose();}if(mounted)setState(()=>busy=false);}
   }
   void gestureStart(ScaleStartDetails d,double zoom){
     final local=(d.localFocalPoint-canvasOrigin)/zoom;
@@ -862,10 +865,11 @@ class _EditorScreenState extends State<EditorScreen>{
     if(indexes.last-indexes.first+1!=indexes.length){notice('Select adjacent layers to preserve stack order');return;}
     final scratch=Project()..width=p.width..height=p.height..transparent=true..layers=chosen;
     setState(()=>busy=true);ui.Image? output;
-    try{output=await StudioRenderer(scratch,images).renderImage(p.width,p.height,true);final data=await output.toByteData(format:ui.ImageByteFormat.png);if(data==null)throw StateError('No image');
-      final id=uid();p.assets[id]=base64Encode(data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes));images[id]=output;output=null;
+    final exportCache=<String,ui.Image>{};scratch.assets.addAll(p.assets);
+    try{await prepareExportImages(scratch,exportCache,p.width,p.height);if(!mounted)return;output=await StudioRenderer(scratch,exportCache).renderImage(p.width,p.height,true);final data=await output.toByteData(format:ui.ImageByteFormat.png);if(data==null)throw StateError('No image');
+      final id=uid(),bytes=data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);final previewImage=await decodeStudioImage(bytes,maxEdge:1536,maxPixels:2359296);final encoded=await compute(base64Encode,bytes);if(!mounted){previewImage.dispose();return;}p.assets[id]=encoded;images[id]=previewImage;
       if(mounted)change((){final index=indexes.first;p.layers.removeWhere(chosen.contains);final l=Layer(uid(),'image','Merged layers',p.width/2,p.height/2)..asset=id..w=p.width.toDouble()..h=p.height.toDouble();p.layers.insert(index,l);selected..clear()..add(l.id);});
-    }catch(e){notice('Rasterize failed: $e');}finally{output?.dispose();if(mounted)setState(()=>busy=false);}
+    }catch(e){notice('Rasterize failed: $e');}finally{output?.dispose();for(final image in exportCache.values){image.dispose();}if(mounted)setState(()=>busy=false);}
   }
   Future<void> backgroundImage()async{
     final before=p.layers.map((l)=>l.id).toSet();await importImage();
@@ -930,8 +934,7 @@ class _EditorScreenState extends State<EditorScreen>{
     setState(()=>busy=true);ui.Image? processed;
     try{
       final result=await compute(processPhoto,PhotoRequest(source,operation,operation=='pixelate'?layer.number('pixelAmount',12,2,80):operation=='posterize'?layer.number('posterizeLevels',5,2,16):layer.number('sharpenAmount',.45,0,1)));
-      final codec=await ui.instantiateImageCodec(result);
-      try{processed=(await codec.getNextFrame()).image;}finally{codec.dispose();}
+      processed=await decodeStudioImage(result,maxEdge:1536,maxPixels:2359296);
       final encoded=await compute(base64Encode,result);
       if(!mounted||!identical(project,p)||!p.layers.contains(layer)||layer.locked)return;
       final id=uid();images[id]=processed!;processed=null;p.assets[id]=encoded;
@@ -946,9 +949,7 @@ class _EditorScreenState extends State<EditorScreen>{
       if(picked==null||!mounted||!identical(project,p)||!p.layers.contains(layer)||layer.locked)return;
       final f=picked.files.single,bytes=f.bytes??await File(f.path!).readAsBytes();
       if(bytes.length>20*1024*1024){notice('Texture limit is 20 MB');return;}
-      final codec=await ui.instantiateImageCodec(bytes);
-      ui.Image image;
-      try{image=(await codec.getNextFrame()).image;}finally{codec.dispose();}
+      final image=await decodeStudioImage(bytes,maxEdge:1536,maxPixels:2359296);
       final encoded=await compute(base64Encode,bytes);
       if(!mounted||!identical(project,p)||!p.layers.contains(layer)){image.dispose();return;}
       final id=uid();images[id]=image;p.assets[id]=encoded;
@@ -973,8 +974,7 @@ class _EditorScreenState extends State<EditorScreen>{
     ui.Image? processed;
     try{
       final bytes=await compute(removeBackgroundColor,CutoutRequest(source,color,tolerance,feather,borderOnly,auto));
-      final codec=await ui.instantiateImageCodec(bytes);
-      try{processed=(await codec.getNextFrame()).image;}finally{codec.dispose();}
+      processed=await decodeStudioImage(bytes,maxEdge:1536,maxPixels:2359296);
       final encoded=await compute(base64Encode,bytes);
       if(!mounted||!identical(project,p)||!p.layers.contains(layer))return;
       final id=uid();images[id]=processed!;processed=null;p.assets[id]=encoded;
@@ -991,10 +991,13 @@ class _EditorScreenState extends State<EditorScreen>{
     if(libraryWorking||busy)return;
     setState(()=>libraryWorking=true);
     try{
-      final document={...p.document(),'version':1,'assets':Map<String,String>.of(p.assets),'fonts':Map<String,String>.of(p.fonts)},name=p.name;
+      final snapshot=Project()..restore(p.snapshot());snapshot.assets.addAll(p.assets);snapshot.fonts.addAll(p.fonts);
+      final document={...snapshot.document(),'version':1,'assets':snapshot.assets,'fonts':snapshot.fonts},name=snapshot.name;
+      Uint8List? thumbnail;
+      try{final scale=256/math.max(snapshot.width,snapshot.height);final image=await StudioRenderer(snapshot,images,preview:true).renderImage(math.max(1,(snapshot.width*scale).round()),math.max(1,(snapshot.height*scale).round()),snapshot.transparent);try{final data=await image.toByteData(format:ui.ImageByteFormat.png);if(data!=null)thumbnail=data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);}finally{image.dispose();}}catch(_){}
       final raw=await compute<Map<String,dynamic>,String>(jsonEncode,document);
       final dir=await projectDir(),bytes=await compute(encodeProjectArchive,raw);
-      await ProjectLibrary(dir).save(bytes,name);
+      await ProjectLibrary(dir).save(bytes,name,thumbnail:thumbnail);
       notice('Project version saved');refreshLibrary();
     }catch(e){notice('Version save failed: $e');}
     finally{if(mounted)setState(()=>libraryWorking=false);}
@@ -1070,7 +1073,7 @@ class _EditorScreenState extends State<EditorScreen>{
           row([for(final c in categories)ChoiceChip(label:Text(c,maxLines:1,overflow:TextOverflow.ellipsis),selected:category==c,onSelected:(_)=>setState(()=>libraryCategory=c))]),
           Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text('${files.length} saved designs',style:const TextStyle(fontSize:12,color:Colors.white70))),
           if(files.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No matching saved designs. Save a version to add one.')),
-          for(final entry in files)ListTile(dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:Icon(entry.favorite?Icons.star:Icons.description_outlined,color:entry.favorite?accent:null),title:Text(entry.name,maxLines:1,overflow:TextOverflow.ellipsis),subtitle:Text('${entry.category.isEmpty?'Uncategorized':entry.category} · ${(entry.bytes/1024/1024).toStringAsFixed(2)} MB · ${entry.modified.toLocal().toString().split(' ').first}',maxLines:2,overflow:TextOverflow.ellipsis),onTap:libraryWorking?null:()=>openVersion(entry),trailing:PopupMenuButton<String>(enabled:!libraryWorking,tooltip:'Saved design actions',onSelected:(v)=>manageVersion(entry,v),itemBuilder:(_)=>[for(final item in [('Rename','Rename'),('Category','Set category'),('Favorite',entry.favorite?'Remove favorite':'Add favorite'),('Duplicate','Duplicate'),('Share','Share .tlp'),('Delete','Delete')])PopupMenuItem(value:item.$1,child:Text(item.$2))])),
+          for(final entry in files)ListTile(dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:entry.thumbnail==null?Icon(entry.favorite?Icons.star:Icons.description_outlined,color:entry.favorite?accent:null):SizedBox(width:48,height:48,child:Stack(fit:StackFit.expand,children:[ClipRRect(borderRadius:BorderRadius.circular(6),child:Image.file(entry.thumbnail!,fit:BoxFit.contain,cacheWidth:144,errorBuilder:(_,__,___)=>const Icon(Icons.description_outlined))),if(entry.favorite)const Positioned(right:0,bottom:0,child:Icon(Icons.star,color:accent,size:16))])),title:Text(entry.name,maxLines:1,overflow:TextOverflow.ellipsis),subtitle:Text('${entry.category.isEmpty?'Uncategorized':entry.category} · ${(entry.bytes/1024/1024).toStringAsFixed(2)} MB · ${entry.modified.toLocal().toString().split(' ').first}',maxLines:2,overflow:TextOverflow.ellipsis),onTap:libraryWorking?null:()=>openVersion(entry),trailing:PopupMenuButton<String>(enabled:!libraryWorking,tooltip:'Saved design actions',onSelected:(v)=>manageVersion(entry,v),itemBuilder:(_)=>[for(final item in [('Rename','Rename'),('Category','Set category'),('Favorite',entry.favorite?'Remove favorite':'Add favorite'),('Duplicate','Duplicate'),('Share','Share .tlp'),('Delete','Delete')])PopupMenuItem(value:item.$1,child:Text(item.$2))])),
         ]);
       })]),
     card('Brand palette',()=>[row([for(final c in brandColors)InkWell(onTap:()=>update((l)=>l.fill=c),onLongPress:()=>change((){final values=brandColors..remove(c);p.extra['palette']=values;}),child:Container(width:36,height:36,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle))),button('Add color',Icons.add,()=>colorDialog('Brand color',0xffffffff,(v)=>change((){final colors=brandColors;if(colors.length<40&&!colors.contains(v))colors.add(v);p.extra['palette']=colors;})))]),const Text('Tap to apply; long press to remove.')]),
@@ -1225,7 +1228,7 @@ class _EditorScreenState extends State<EditorScreen>{
           )),
         ]);
       }),
-      if(busy)const Positioned.fill(child:ColoredBox(color:Colors.black87,child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[CircularProgressIndicator(),SizedBox(height:16),Text('Rendering artwork…')]))))
+      if(busy||libraryWorking)const Positioned.fill(child:ColoredBox(color:Colors.black87,child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[CircularProgressIndicator(),SizedBox(height:16),Text('Rendering artwork…')]))))
     ])));
   }
 }

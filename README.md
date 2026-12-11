@@ -84,3 +84,6 @@ Adds highlight-threshold bloom, RGB channel separation on opaque compositions, a
 
 ## 2.1 Project library
 Local version organizer with searchable display names/categories, favorites, sorting, duplicate/share/delete actions and open/delete confirmation. Metadata sidecars leave original .tlp bundles intact and old checkpoints remain discoverable. ZIP compression/decompression is moved to a worker isolate for library saves/opens and sharing/import. History is bounded by entry count and approximate snapshot size to limit memory growth. Categories are local organizational labels, not actual directories or cloud sync. No thumbnail cache yet.
+
+## 2.2 Memory and thumbnail update
+Preview images are decoded to a maximum 1536px edge / 2.36 MP rather than holding full-resolution decoded originals. Original encoded assets remain intact. Export and rasterize use separate source-derived decodes up to an output-dependent limit (maximum 8192px edge and 20 MP per image), and release temporary image handles after rendering. Extremely large input photos may be downsampled for memory safety; total memory still depends on layer count. New saved versions receive 256px thumbnail sidecars, copied/deleted with their projects; legacy versions use a placeholder. A busy overlay protects project library operations.
