@@ -136,25 +136,47 @@ class _EditorScreenState extends State<EditorScreen>{
     for(final e in project.fonts.entries){
       try{final loader=FontLoader(e.key)..addFont(Future.value(ByteData.sublistView(base64Decode(e.value))));await loader.load();}catch(_){}
     }
+    final retained=retainedImageIds(project);
     for(final e in project.assets.entries){
-      if(cache.containsKey(e.key))continue;
+      if(!mounted)return;
+      if(!retained.contains(e.key)||cache.containsKey(e.key))continue;
       try{final image=await decodeStudioImage(await compute(base64Decode,e.value),maxEdge:1536,maxPixels:2359296);if(!mounted){image.dispose();return;}cache[e.key]=image;}catch(_){}
     }
   }
+  bool replacingProject=false;
   Future<void> replaceProject(Project next)async{
+    if(replacingProject||!mounted)throw StateError('Another project is opening');
+    saveTimer?.cancel();
+    setState(()=>replacingProject=true);
     final fresh=<String,ui.Image>{};
-    await hydrate(next,target:fresh);
-    if(!mounted){for(final im in fresh.values){im.dispose();}return;}
-    final previous=images;
-    setState((){p=next;images=fresh;copiedAppearance=null;appearanceProject=null;selected.clear();history.clear();viewZoom=1;viewPan=Offset.zero;});
-    redraw();
-    WidgetsBinding.instance.addPostFrameCallback((_){for(final im in previous.values){im.dispose();}});
+    var installed=false;
+    try{
+      await saveQueue;
+      if(!mounted)return;
+      await hydrate(next,target:fresh);
+      if(!mounted)return;
+      final previous=images;
+      setState((){p=next;images=fresh;copiedAppearance=null;appearanceProject=null;selected.clear();history.clear();viewZoom=1;viewPan=Offset.zero;});
+      installed=true;redraw();
+      WidgetsBinding.instance.addPostFrameCallback((_){for(final im in previous.values){im.dispose();}});
+    }finally{
+      if(!installed){for(final im in fresh.values){im.dispose();}}
+      if(mounted)setState(()=>replacingProject=false);
+    }
   }
   Future<void> load()async{
     await loadWorkspacePreferences();
+    if(!mounted)return;
     bool restored=false;
-    try{final f=await storage();if(await f.exists()){p=Project.decode(await f.readAsString());await hydrate(p);restored=true;}}
-    catch(e){notice('Saved project could not be restored');}
+    try{
+      final f=await storage();
+      for(final candidate in [f,File('${f.path}.recovery')]){
+        if(!await candidate.exists())continue;
+        try{final next=Project.decode(await candidate.readAsString());if(!mounted)return;p=next;await hydrate(p);restored=true;if(candidate.path!=f.path)notice('Recovered previous autosave');break;}
+        catch(_){continue;}
+      }
+    }catch(_){}
+    if(!mounted)return;
     if(!restored&&p.layers.isEmpty&&p.name=='Untitled design'){
       final l=Layer(uid(),'text','Headline',540,610)..text='MAKE\nIT TYPE.'..size=142..w=950..weight=8;
       final s=Layer(uid(),'text','Caption',540,870)..text='T Y P O L A B   /   S T U D I O'..size=28..fill=0xffb9f56a..w=900..weight=5;
@@ -166,46 +188,52 @@ class _EditorScreenState extends State<EditorScreen>{
   Future<File> preferenceFile()async=>File('${(await getApplicationDocumentsDirectory()).path}/workspace_preferences.json');
   Future<void> loadWorkspacePreferences()async{
     try{final f=await preferenceFile();if(!await f.exists())return;final data=WorkspacePreferences.decode(await f.readAsString());
-      if(!mounted)return;workspaceDensity=data.density;layerThumbnails=data.thumbnails;quickActions=data.quickActions;autoSave=data.autoSave;snap=data.snap;grid=data.grid;showGuides=data.guides;
+      if(!mounted)return;workspaceDensity=data.density;layerThumbnails=data.thumbnails;quickActions=data.quickActions;autoSave=data.autoSave;snap=data.snap;grid=data.grid;showGuides=data.guides;recentColors..clear()..addAll(data.recentColors);
     }catch(_){}
   }
   void saveWorkspacePreferences(){
-    final value=WorkspacePreferences(density:workspaceDensity,thumbnails:layerThumbnails,quickActions:quickActions,autoSave:autoSave,snap:snap,grid:grid,guides:showGuides).encode();
+    final value=WorkspacePreferences(density:workspaceDensity,thumbnails:layerThumbnails,quickActions:quickActions,autoSave:autoSave,snap:snap,grid:grid,guides:showGuides,recentColors:List.of(recentColors)).encode();
     preferenceQueue=preferenceQueue.then((_)async{try{final f=await preferenceFile(),tmp=File('${f.path}.tmp');await tmp.writeAsString(value,flush:true);await tmp.rename(f.path);}catch(_){}});
   }
   void workspaceChange(VoidCallback action){if(!mounted)return;setState(action);saveWorkspacePreferences();}
   void notice(String s){if(!mounted)return;final messenger=ScaffoldMessenger.maybeOf(context);if(messenger!=null)messenger.showSnackBar(SnackBar(content:Text(s),duration:const Duration(seconds:2)));}
-  void scheduleSave(){if(!autoSave||!mounted)return;saveTimer?.cancel();saveTimer=Timer(const Duration(milliseconds:1200),()=>persist());}
+  void scheduleSave(){if(!autoSave||!mounted||replacingProject)return;saveTimer?.cancel();saveTimer=Timer(const Duration(milliseconds:1200),()=>persist());}
   Future<void> saveQueue=Future<void>.value();
-  Future<void> persist(){
+  Future<bool> persist(){
     final project=p;
+    var saved=false;
     saveQueue=saveQueue.then((_)async{
-      if(!mounted||!identical(project,p))return;
+      if(!mounted||!identical(project,p)||replacingProject)return;
       try{
         final document={...project.document(),'version':1,'assets':Map<String,String>.of(project.assets),'fonts':Map<String,String>.of(project.fonts)};
         final encoded=await compute<Map<String,dynamic>,String>(jsonEncode,document);
         if(!mounted||!identical(project,p))return;
         final f=await storage(),tmp=File('${f.path}.tmp');
         await tmp.writeAsString(encoded,flush:true);
-        if(await f.exists())await f.copy('${f.path}.recovery');
-        await tmp.rename(f.path);
+        if(await f.exists()){
+          final backup=File('${f.path}.recovery'),staged=File('${f.path}.recovery.tmp');
+          await f.copy(staged.path);await staged.rename(backup.path);
+        }
+        await tmp.rename(f.path);saved=true;
       }catch(e){notice('Save failed: $e');}
     });
-    return saveQueue;
+    return saveQueue.then((_)=>saved);
   }
   void change(VoidCallback action){
     if(!mounted)return;
+    if(replacingProject)return;
     final before=p.snapshot();setState(action);redraw();history.record(before,p.snapshot());scheduleSave();
   }
   void update(void Function(Layer) action){if(!mounted)return;final l=active;if(l==null||l.locked)return;change(()=>action(l));}
   void updateAll(void Function(Layer) action)=>change(()=>p.layers.where((l)=>selected.contains(l.id)&&!l.locked).forEach(action));
   void cleanSelection()=>selected.removeWhere((id)=>!p.layers.any((l)=>l.id==id));
   void undo(bool redo){
+    if(replacingProject||busy||libraryWorking)return;
     final result=redo?history.redo(p.snapshot()):history.undo(p.snapshot());
     if(result==null)return;setState((){p.restore(result);cleanSelection();});redraw();scheduleSave();
   }
   void add(String type,{String shape='Rectangle',String text='YOUR TEXT',String asset='',double? width,double? height}){
-    if(!mounted)return;
+    if(!mounted||replacingProject)return;
     if(p.layers.length>=200){notice('Layer limit reached');return;}
     change((){
       final l=Layer(uid(),type,type=='shape'?shape:type=='sticker'?'Sticker':type=='image'?'Image':'Text',p.width/2,p.height/2)
@@ -239,37 +267,44 @@ class _EditorScreenState extends State<EditorScreen>{
   });
   void group(){if(selected.length<2){notice('Select at least two layers');return;}final id=uid();updateAll((l)=>l.group=id);}
   Future<void> importImage()async{
+    if(busy||replacingProject||p.layers.length>=200){notice('Cannot add another layer right now');return;}
+    final originalProject=p;
     try{
       final picked=await FilePicker.platform.pickFiles(type:FileType.image,withData:true);
-      if(picked==null)return;final file=picked.files.single;final bytes=file.bytes??await File(file.path!).readAsBytes();
+      if(picked==null||!mounted||!identical(p,originalProject)||replacingProject)return;final file=picked.files.single;final bytes=file.bytes??await File(file.path!).readAsBytes();
       if(bytes.length>30*1024*1024){notice('Image must be under 30 MB');return;}
-      final im=await decodeStudioImage(bytes,maxEdge:1536,maxPixels:2359296);if(!mounted){im.dispose();return;}final id=uid();final project=p;final encoded=await compute(base64Encode,bytes);if(!mounted||!identical(project,p)){im.dispose();return;}images[id]=im;p.assets[id]=encoded;
+      final im=await decodeStudioImage(bytes,maxEdge:1536,maxPixels:2359296);if(!mounted){im.dispose();return;}final id=uid();final encoded=await compute(base64Encode,bytes);if(!mounted||!identical(originalProject,p)||replacingProject||p.layers.length>=200){im.dispose();return;}images[id]=im;p.assets[id]=encoded;
       final scale=math.min(p.width*.85/im.width,p.height*.85/im.height);
       if(mounted)add('image',asset:id,width:im.width*scale,height:im.height*scale);
     }catch(e){notice('Image import failed: $e');}
   }
   Future<void> importFont()async{
+    final project=p;
     try{
       final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['ttf','otf'],withData:true,allowMultiple:true);
       if(picked==null)return;
       String? last;int loaded=0;
       for(final file in picked.files){
+        if(!mounted||!identical(p,project)||replacingProject)return;
         try{final bytes=file.bytes??await File(file.path!).readAsBytes();if(bytes.length>20*1024*1024)continue;
           final family=file.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'),'_')+'_'+uid();
           final loader=FontLoader(family)..addFont(Future.value(ByteData.sublistView(bytes)));await loader.load();
-          p.fonts[family]=base64Encode(bytes);last=family;loaded++;
+          final encoded=await compute(base64Encode,bytes);if(!mounted||!identical(p,project)||replacingProject)return;project.fonts[family]=encoded;last=family;loaded++;
         }catch(_){}
       }
-      if(mounted){if(last!=null)update((l)=>l.font=last!);setState((){});scheduleSave();notice('Loaded $loaded of ${picked.files.length} fonts');}
+      if(mounted&&identical(p,project)&&!replacingProject){if(last!=null)update((l)=>l.font=last!);setState((){});scheduleSave();notice('Loaded $loaded of ${picked.files.length} fonts');}
     }catch(e){notice('Font import failed: $e');}
   }
   Future<void> importProject()async{
+    if(replacingProject||busy||libraryWorking)return;
+    final project=p;
     try{
       final result=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json','typolab','tlp'],withData:true);
-      if(result==null)return;final f=result.files.single;
+      if(result==null||!mounted||!identical(p,project)||replacingProject)return;final f=result.files.single;
       final bytes=f.bytes??await File(f.path!).readAsBytes();
       if(bytes.length>100*1024*1024)throw const FormatException('Project too large');
       final next=Project.decode(await compute(decodeProjectArchive,bytes));
+      if(!mounted||!identical(p,project)||replacingProject)return;
       await replaceProject(next);if(!mounted)return;
       scheduleSave();notice('Project opened');
     }catch(e){notice('Import failed: $e');}
@@ -526,7 +561,7 @@ class _EditorScreenState extends State<EditorScreen>{
   final recentColors=<int>[];
   Future<void> colorDialog(String title,int initial,ValueChanged<int> apply)async{
     final result=await settledDialog<int>(context:context,builder:(_)=>StudioColorDialog(title:title,initial:Color(initial),recent:List.of(recentColors)));
-    if(result!=null&&mounted){recentColors.remove(result);recentColors.insert(0,result);if(recentColors.length>16)recentColors.removeLast();apply(result);}
+    if(result!=null&&mounted){recentColors.remove(result);recentColors.insert(0,result);if(recentColors.length>16)recentColors.removeLast();saveWorkspacePreferences();apply(result);}
   }
   Widget colorButton(String name,int value,ValueChanged<int> apply)=>ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis),trailing:Container(width:30,height:30,decoration:BoxDecoration(color:Color(value),border:Border.all(color:Colors.white38),borderRadius:BorderRadius.circular(8))),onTap:()=>colorDialog(name,value,apply));
   Future<void> editText(Layer l)async{
@@ -713,13 +748,13 @@ class _EditorScreenState extends State<EditorScreen>{
     if(active?.type=='shape')card('Shape size',()=>[range('Width',active!.w,10,8192,(e,v)=>e.w=v),range('Height',active!.h,10,8192,(e,v)=>e.h=v)])
   ]);
   Widget setupPanel()=>PropertyGrid(children:[
-    card('Project',()=>[button(p.name,Icons.edit_outlined,()=>nameDialog(p.name,(v)=>change(()=>p.name=v))),const SizedBox(height:6),row([button('New',Icons.note_add_outlined,newProject),button('Open',Icons.folder_open,importProject),button('Save locally',Icons.save_outlined,()async{await persist();notice('Local save requested');}),button('Share project',Icons.ios_share,saveProject)])]),
-    card('Recovery',()=>[button('Recover last autosave',Icons.history,recoverAutosave)]),
+    card('Project',()=>[button(p.name,Icons.edit_outlined,()=>nameDialog(p.name,(v)=>change(()=>p.name=v))),const SizedBox(height:6),row([button('New',Icons.note_add_outlined,newProject),button('Open',Icons.folder_open,importProject),button('Save locally',Icons.save_outlined,()async{if(await persist())notice('Project saved locally');}),button('Share project',Icons.ios_share,saveProject)])]),
+    card('Recovery',()=>[button('Recover last autosave',Icons.history,recoverAutosave),button('Optimize project storage',Icons.cleaning_services_outlined,optimizeProjectStorage)]),
     card('Performance',()=>[pick('Preview quality',p.extra['previewQuality'] is String?p.extra['previewQuality'] as String:'Balanced',['Fast','Balanced','High'],(v)=>change(()=>p.extra['previewQuality']=v)),const Text('Fast reduces expensive preview effects. Export always uses full quality.',style:TextStyle(color:Colors.white70,fontSize:12))]),
     card('Quick guide',()=>[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:accent),title:Text(tip.$2),subtitle:Text(tip.$3))]),
     card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>workspaceChange(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>workspaceChange(()=>layerThumbnails=v)),toggle('Layer actions in bottom bar',quickActions,(v)=>workspaceChange(()=>quickActions=v)),button('Reset workspace',Icons.restart_alt,(){workspaceChange((){workspaceDensity='Balanced';layerThumbnails=true;quickActions=true;snap=true;grid=false;showGuides=true;});}),button('Command search',Icons.search,commandSearch)]),
     card('Preferences',()=>[toggle('Auto-save',autoSave,(v){workspaceChange(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Grid',grid,(v)=>workspaceChange(()=>grid=v))]),
-    const Text('TYPOLAB / STUDIO 3.3',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    const Text('TYPOLAB / STUDIO 3.4',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -1087,8 +1122,29 @@ class _EditorScreenState extends State<EditorScreen>{
       notice('Background removed. Original retained.');
     }catch(e){notice('Cutout failed: $e');}finally{processed?.dispose();if(mounted)setState(()=>busy=false);}
   }
+  Future<void> optimizeProjectStorage()async{
+    if(busy||replacingProject||libraryWorking)return;
+    final project=p,keep=retainedImageIds(project);
+    final unused=project.assets.keys.where((id)=>!keep.contains(id)).toList();
+    if(unused.isEmpty){notice('No unused images to remove');return;}
+    final ok=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Optimize project storage?'),
+      content:Text('Remove ${unused.length} unused image assets and clear undo/redo history. Current layers, original photos and saved project versions are preserved.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Optimize'))],
+    ));
+    if(ok!=true||!mounted||!identical(project,p)||replacingProject)return;
+    final retained=retainedImageIds(project),discarded=<ui.Image>[];
+    setState((){
+      for(final id in project.assets.keys.where((id)=>!retained.contains(id)).toList()){
+        project.assets.remove(id);final image=images.remove(id);if(image!=null)discarded.add(image);
+      }
+      history.clear();
+    });
+    redraw();WidgetsBinding.instance.addPostFrameCallback((_){for(final image in discarded){image.dispose();}});
+    if(await persist())notice('Project storage optimized');
+  }
   Future<void> recoverAutosave()async{
-    try{final f=await storage(),backup=File('${f.path}.recovery');if(!await backup.exists()){notice('No recovery snapshot');return;}final next=Project.decode(await backup.readAsString());await replaceProject(next);if(!mounted)return;notice('Recovered previous autosave');}catch(e){notice('Recovery failed: $e');}
+    try{final f=await storage(),backup=File('${f.path}.recovery');if(!await backup.exists()){notice('No recovery snapshot');return;}final next=Project.decode(await backup.readAsString());await replaceProject(next);if(!mounted)return;if(await persist())notice('Recovered previous autosave');}catch(e){notice('Recovery failed: $e');}
   }
   Future<Directory> projectDir()async{final dir=Directory('${(await getApplicationDocumentsDirectory()).path}/projects');await dir.create(recursive:true);return dir;}
   void refreshLibrary(){if(mounted)setState(()=>savedVersions=versions());}
@@ -1379,7 +1435,7 @@ class _EditorScreenState extends State<EditorScreen>{
       })),
       if(MediaQuery.viewInsetsOf(context).bottom==0)bottomTools(),
       ]),
-      if(busy||libraryWorking)const Positioned.fill(child:ColoredBox(color:Colors.black87,child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[CircularProgressIndicator(),SizedBox(height:16),Text('Rendering artwork…')]))))
+      if(busy||libraryWorking||replacingProject)const Positioned.fill(child:ColoredBox(color:Colors.black87,child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[CircularProgressIndicator(),SizedBox(height:16),Text('Rendering artwork…')]))))
     ])));
   }
 }

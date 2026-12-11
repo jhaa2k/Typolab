@@ -114,3 +114,6 @@ One horizontal tool navigation bar at the bottom replaces inspector tabs and cat
 
 ## 3.3 Color studio
 Interactive hue ring, saturation/value field, alpha, hex validation, RGB and HSV sliders, preset swatches and session recent colors. Undo/redo move to the single bottom navigation. Tests account for contextual layer names and asynchronous project-library loading.
+
+## 3.4 Stability and storage
+Project replacement is serialized against pending autosave work and blocks editor input during hydration. Imports check project identity. Recovery persists the restored project. Recent colors are stored in workspace preferences. Explicit Optimize project storage removes unreachable image assets after confirmation and clears history; current and original photo references plus saved style references are preserved. Export skips invisible/zero-opacity layers, rejects missing image sources, and distributes a 24MP decoded-source budget across visible images (per-image 20MP maximum, 0.25MP minimum), reducing source detail on image-heavy designs but not the requested output dimensions.

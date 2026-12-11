@@ -57,14 +57,14 @@ class _CommandSearchSheetState extends State<CommandSearchSheet>{
 }
 
 class WorkspacePreferences{
-  const WorkspacePreferences({this.density='Balanced',this.thumbnails=true,this.quickActions=true,this.autoSave=true,this.snap=true,this.grid=false,this.guides=true});
-  final String density;final bool thumbnails,quickActions,autoSave,snap,grid,guides;
-  String encode()=>jsonEncode({'density':density,'thumbnails':thumbnails,'quickActions':quickActions,'autoSave':autoSave,'snap':snap,'grid':grid,'guides':guides});
+  const WorkspacePreferences({this.density='Balanced',this.thumbnails=true,this.quickActions=true,this.autoSave=true,this.snap=true,this.grid=false,this.guides=true,this.recentColors=const []});
+  final String density;final bool thumbnails,quickActions,autoSave,snap,grid,guides;final List<int> recentColors;
+  String encode()=>jsonEncode({'density':density,'thumbnails':thumbnails,'quickActions':quickActions,'autoSave':autoSave,'snap':snap,'grid':grid,'guides':guides,'recentColors':recentColors});
   factory WorkspacePreferences.decode(String raw){
     final value=jsonDecode(raw);if(value is! Map)return const WorkspacePreferences();
     final density=value['density'];
     bool flag(String key,bool fallback)=>value[key] is bool?value[key] as bool:fallback;
-    return WorkspacePreferences(density:['Canvas first','Balanced','Controls first'].contains(density)?density as String:'Balanced',thumbnails:flag('thumbnails',true),quickActions:flag('quickActions',true),autoSave:flag('autoSave',true),snap:flag('snap',true),grid:flag('grid',false),guides:flag('guides',true));
+    return WorkspacePreferences(density:['Canvas first','Balanced','Controls first'].contains(density)?density as String:'Balanced',thumbnails:flag('thumbnails',true),quickActions:flag('quickActions',true),autoSave:flag('autoSave',true),snap:flag('snap',true),grid:flag('grid',false),guides:flag('guides',true),recentColors:value['recentColors'] is List?(value['recentColors'] as List).whereType<int>().where((v)=>v>=0&&v<=0xffffffff).toSet().take(16).toList():const []);
   }
 }
 const appearanceFields=['fill','fill2','gradient','gradientAngle','stroke','strokeColor','shadow','shadowX','shadowY','shadowColor','blur','opacity','blend','brightness','contrast','saturation','hue'];
