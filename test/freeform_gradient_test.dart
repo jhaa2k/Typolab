@@ -4,8 +4,8 @@ import 'package:typolab/freeform_gradient.dart';
 import 'package:typolab/model.dart';
 void main(){
  test('gradient points persist and interpolate endpoints',(){
-   final points=[const GradientPoint(Offset(0,0),Colors.red),const GradientPoint(Offset(1,0),Colors.blue)];
-   expect(freeformColor(points,Offset.zero,2).value,Colors.red.value);
+   final points=[const GradientPoint(Offset(0,0),Color(0xffff0000)),const GradientPoint(Offset(1,0),Color(0xff0000ff))];
+   expect(freeformColor(points,Offset.zero,2).value,Color(0xffff0000).value);
    final center=freeformColor(points,const Offset(.5,0),2);
    expect(center.red,closeTo(128,1));expect(center.blue,closeTo(128,1));
    final p=Project(),l=Layer('a','shape','Gradient',50,50)..gradient=true;
