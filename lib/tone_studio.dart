@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'cube_lut.dart';
 import 'photo_optics.dart';
+import 'photo_retouch.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -21,23 +22,23 @@ class ToneBand{
   }
 }
 class ToneRecipe{
-  const ToneRecipe({this.black=0,this.white=1,this.gamma=1,this.curve=const [.25,.5,.75],this.redCurve=const [.25,.5,.75],this.greenCurve=const [.25,.5,.75],this.blueCurve=const [.25,.5,.75],this.lutData='',this.lutName='',this.lutIntensity=1,this.band=0,this.hue=0,this.saturation=0,this.lightness=0,this.bands,this.optics=const PhotoOptics(),this.balance=const PhotoBalance()});
+  const ToneRecipe({this.black=0,this.white=1,this.gamma=1,this.curve=const [.25,.5,.75],this.redCurve=const [.25,.5,.75],this.greenCurve=const [.25,.5,.75],this.blueCurve=const [.25,.5,.75],this.lutData='',this.lutName='',this.lutIntensity=1,this.band=0,this.hue=0,this.saturation=0,this.lightness=0,this.bands,this.optics=const PhotoOptics(),this.balance=const PhotoBalance(),this.detail=const PhotoDetail(),this.retouch=const []});
   final double black,white,gamma,hue,saturation,lightness;
   final List<double> curve,redCurve,greenCurve,blueCurve;
   final String lutData,lutName;
   final double lutIntensity;
   final int band;
   final List<ToneBand>? bands;
-  final PhotoOptics optics;final PhotoBalance balance;
+  final PhotoOptics optics;final PhotoBalance balance;final PhotoDetail detail;final List<RetouchDab> retouch;
   List<ToneBand> get effectiveBands=>bands??List.generate(6,(i)=>i==band?ToneBand(hue:hue,saturation:saturation,lightness:lightness):const ToneBand());
-  Map<String,dynamic> toJson()=>{'black':black,'white':white,'gamma':gamma,'curve':curve,'redCurve':redCurve,'greenCurve':greenCurve,'blueCurve':blueCurve,'lutData':lutData,'lutName':lutName,'lutIntensity':lutIntensity,'band':band,'hue':hue,'saturation':saturation,'lightness':lightness,'bands':effectiveBands.map((b)=>b.toJson()).toList(),'optics':optics.toJson(),'balance':balance.toJson()};
+  Map<String,dynamic> toJson()=>{'black':black,'white':white,'gamma':gamma,'curve':curve,'redCurve':redCurve,'greenCurve':greenCurve,'blueCurve':blueCurve,'lutData':lutData,'lutName':lutName,'lutIntensity':lutIntensity,'band':band,'hue':hue,'saturation':saturation,'lightness':lightness,'bands':effectiveBands.map((b)=>b.toJson()).toList(),'optics':optics.toJson(),'balance':balance.toJson(),'detail':detail.toJson(),'retouch':retouch.map((d)=>d.toJson()).toList()};
   factory ToneRecipe.fromJson(dynamic data){
     if(data is! Map)return const ToneRecipe();
     double n(String key,double fallback,double lo,double hi){final v=data[key];return v is num&&v.isFinite?v.toDouble().clamp(lo,hi).toDouble():fallback;}
     final black=n('black',0,0,.95),white=n('white',1,black+.01,1);
     List<double> points(String key){final raw=data[key];return raw is List&&raw.length==3&&raw.every((v)=>v is num&&v.isFinite)?(raw.map((v)=>(v as num).toDouble().clamp(0,1).toDouble()).toList()..sort()):[.25,.5,.75];}
     final dataValue=data['lutData'],nameValue=data['lutName'],rawBands=data['bands'];
-    return ToneRecipe(black:black,white:white,gamma:n('gamma',1,.2,3),curve:points('curve'),redCurve:points('redCurve'),greenCurve:points('greenCurve'),blueCurve:points('blueCurve'),lutData:dataValue is String&&dataValue.length<=maxCubeTextLength?dataValue:'',lutName:nameValue is String?nameValue.substring(0,math.min(120,nameValue.length)):'',lutIntensity:n('lutIntensity',1,0,1),band:n('band',0,0,5).round(),hue:n('hue',0,-90,90),saturation:n('saturation',0,-1,1),lightness:n('lightness',0,-1,1),bands:rawBands is List&&rawBands.length==6?rawBands.map(ToneBand.fromJson).toList():null,optics:PhotoOptics.fromJson(data['optics']),balance:PhotoBalance.fromJson(data['balance']));
+    return ToneRecipe(black:black,white:white,gamma:n('gamma',1,.2,3),curve:points('curve'),redCurve:points('redCurve'),greenCurve:points('greenCurve'),blueCurve:points('blueCurve'),lutData:dataValue is String&&dataValue.length<=maxCubeTextLength?dataValue:'',lutName:nameValue is String?nameValue.substring(0,math.min(120,nameValue.length)):'',lutIntensity:n('lutIntensity',1,0,1),band:n('band',0,0,5).round(),hue:n('hue',0,-90,90),saturation:n('saturation',0,-1,1),lightness:n('lightness',0,-1,1),bands:rawBands is List&&rawBands.length==6?rawBands.map(ToneBand.fromJson).toList():null,optics:PhotoOptics.fromJson(data['optics']),balance:PhotoBalance.fromJson(data['balance']),detail:PhotoDetail.fromJson(data['detail']),retouch:readRetouchDabs(data['retouch']));
   }
 }
 double _unit(num x)=>x.clamp(0,1).toDouble();
@@ -112,7 +113,13 @@ ToneRender renderTone(ToneJob job){
     out.setPixelRgba(x,y,_byte(red),_byte(green),_byte(blue),alpha);
     if(alpha>0)histogram[((.2126*red+.7152*green+.0722*blue)*63).round().clamp(0,63).toInt()]++;
   }}
-  return ToneRender(img.encodePng(out),histogram);
+  final detailed=r.detail.active?renderDetail(out,r.detail):out;
+  final finalImage=r.retouch.isNotEmpty?renderRetouch(detailed,r.retouch):detailed;
+  if(!identical(finalImage,out)){
+    histogram.fillRange(0,64,0);
+    for(final p in finalImage){if(p.aNormalized>0){histogram[((.2126*p.rNormalized+.7152*p.gNormalized+.0722*p.bNormalized)*63).round().clamp(0,63).toInt()]++;}}
+  }
+  return ToneRender(img.encodePng(finalImage),histogram);
 }
 class ToneStudioDialog extends StatefulWidget{
   const ToneStudioDialog({super.key,required this.source,required this.initial});
@@ -125,6 +132,13 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
   List<int> histogram=const [];
   String section='Levels',curveChannel='Master';
   int balanceRange=1;
+  bool pickSource=true,heal=false;
+  Offset? sourcePoint,strokeOrigin,cursor;
+  double brushRadius=.025,brushSoftness=.7,brushOpacity=1;
+  final draft=<RetouchDab>[];
+  int strokeId=0;
+  void editDetail(String key,double value)=>edit({'detail':{...recipe.detail.toJson(),key:value}});
+  void undoRetouch(){if(recipe.retouch.isEmpty)return;final id=recipe.retouch.last.stroke;edit({'retouch':recipe.retouch.where((d)=>d.stroke!=id).map((d)=>d.toJson()).toList()});}
   void editOptics(String key,dynamic value)=>edit({'optics':{...recipe.optics.toJson(),key:value}});
   void editBalance(String key,dynamic value)=>edit({'balance':{...recipe.balance.toJson(),key:value}});
   void editBalanceChannel(int channel,double value){final values=List<double>.of(recipe.balance.channels);values[balanceRange*3+channel]=value;editBalance('channels',values);}
@@ -156,9 +170,9 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
   bool original=false,running=false,queued=false;
   Timer? debounce;
   int revision=0;
-  @override void initState(){super.initState();prepare();}
+  @override void initState(){super.initState();strokeId=recipe.retouch.fold<int>(0,(id,d)=>math.max(id,d.stroke+1));prepare();}
   Future<void> prepare()async{
-    try{final result=await compute(toneThumbnail,widget.source);if(!mounted)return;setState(()=>thumbnail=result);refresh();}
+    try{final result=await compute(toneThumbnail,widget.source);if(!mounted)return;final info=img.PngDecoder().startDecode(result);if(info!=null)previewSize=Size(info.width.toDouble(),info.height.toDouble());setState(()=>thumbnail=result);refresh();}
     catch(e){if(mounted)setState(()=>error=e.toString());}
   }
   void edit(Map<String,dynamic> values){
@@ -173,6 +187,53 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
     catch(e){if(mounted&&version==revision)setState(()=>error=e.toString());}
     finally{running=false;if(mounted&&queued){queued=false;refresh();}}
   }
+  Offset? normalized(Offset p,Size size,Size imageSize){
+    final fitted=applyBoxFit(BoxFit.contain,imageSize,size).destination,rect=Alignment.center.inscribe(fitted,Offset.zero&size);
+    if(!rect.contains(p))return null;
+    return Offset((p.dx-rect.left)/rect.width,(p.dy-rect.top)/rect.height);
+  }
+  void startStroke(Offset p){
+    if(pickSource||sourcePoint==null){setState((){sourcePoint=p;pickSource=false;cursor=null;});return;}
+    strokeOrigin=p;draft.clear();addDab(p);
+  }
+  void addDab(Offset p){
+    final origin=strokeOrigin,source=sourcePoint;if(origin==null||source==null)return;
+    final last=draft.lastOrNull;
+    final aspect=previewSize.width/previewSize.height;
+    final sx=aspect>=1?aspect:1.0,sy=aspect>=1?1.0:1/aspect;
+    final start=last==null?p:Offset(last.x,last.y);
+    final length=math.sqrt(math.pow((p.dx-start.dx)*sx,2)+math.pow((p.dy-start.dy)*sy,2));
+    final count=last==null?1:math.min(240,math.max(1,(length/(brushRadius*.6)).ceil()));
+    if(last!=null&&length<brushRadius*.25)return;
+    setState((){
+      for(var i=1;i<=count&&recipe.retouch.length+draft.length<maxRetouchDabs;i++){
+        final target=Offset.lerp(start,p,i/count)!,sample=source+target-origin;
+        if(sample.dx<0||sample.dx>1||sample.dy<0||sample.dy>1)continue;
+        draft.add(RetouchDab(x:target.dx,y:target.dy,sx:sample.dx,sy:sample.dy,radius:brushRadius,softness:brushSoftness,opacity:brushOpacity,heal:heal,stroke:strokeId));
+      }
+      cursor=p;
+    });
+  }
+  void finishStroke(){
+    if(draft.isNotEmpty){final values=[...recipe.retouch,...draft].map((d)=>d.toJson()).toList();draft.clear();strokeId++;edit({'retouch':values});}
+    setState(()=>strokeOrigin=null);
+  }
+  Size previewSize=const Size(1,1);
+  Widget photoPreview(Uint8List bytes){
+    if(section!='Retouch'||thumbnail==null)return Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true);
+    return LayoutBuilder(builder:(ctx,b){
+      final size=Size(b.maxWidth,b.maxHeight);
+      return GestureDetector(behavior:HitTestBehavior.opaque,
+        onTapUp:(d){final p=normalized(d.localPosition,size,previewSize);if(p!=null){startStroke(p);finishStroke();}},
+        onPanStart:(d){final p=normalized(d.localPosition,size,previewSize);if(p!=null)startStroke(p);},
+        onPanUpdate:(d){final p=normalized(d.localPosition,size,previewSize);if(p!=null)addDab(p);},
+        onPanEnd:(_)=>finishStroke(),onPanCancel:finishStroke,
+        child:Stack(fit:StackFit.expand,children:[
+          Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true),
+          IgnorePointer(child:CustomPaint(painter:_RetouchMarkers(previewSize,sourcePoint,cursor,brushRadius))),
+        ]));
+    });
+  }
   @override void dispose(){debounce?.cancel();super.dispose();}
   Widget control(String label,double v,double min,double max,ValueChanged<double> change)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text('$label · ${v.toStringAsFixed(2)}',style:const TextStyle(fontSize:12)),
@@ -184,11 +245,11 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
     return AlertDialog(
       insetPadding:const EdgeInsets.symmetric(horizontal:12,vertical:10),title:const Text('Tone studio'),
       content:SizedBox(width:390,height:(h*.57).clamp(100,490).toDouble(),child:Column(children:[
-        Expanded(flex:2,child:bytes==null?Center(child:Text(error??'Preparing preview…')):Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true)),
+        Expanded(flex:2,child:bytes==null?Center(child:Text(error??'Preparing preview…')):photoPreview(bytes)),
         if(h>=400)SizedBox(height:42,width:double.infinity,child:CustomPaint(painter:_Histogram(histogram,Theme.of(context).colorScheme.primary))),
         SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:[
-          for(final name in ['Levels','Curve','HSL','Balance','Optics','LUT'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(name),selected:section==name,onSelected:(_)=>setState(()=>section=name))),
-          FilterChip(label:const Text('Original'),selected:original,onSelected:(v)=>setState(()=>original=v)),
+          for(final name in ['Levels','Curve','HSL','Balance','Optics','Detail','Retouch','LUT'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(name),selected:section==name,onSelected:(_)=>setState((){section=name;if(name=='Retouch')original=false;}))),
+          FilterChip(label:const Text('Original'),selected:original,onSelected:section=='Retouch'?null:(v)=>setState(()=>original=v)),
         ])),
         Expanded(flex:3,child:ListView(key:ValueKey(section),children:[
           if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
@@ -230,6 +291,30 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
             SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Transparent outside image'),value:recipe.optics.transparent,onChanged:(v)=>editOptics('transparent',v)),
             TextButton(onPressed:()=>edit({'optics':const PhotoOptics().toJson()}),child:const Text('Reset optics')),
             const Text('Five-tap radial blur; full-size processing may take longer on large photos. Original source is retained.',style:TextStyle(fontSize:11)),
+          ]else if(section=='Detail')...[
+            const Text('Edge-aware smoothing',style:TextStyle(fontWeight:FontWeight.w600)),
+            control('Noise reduction',recipe.detail.denoise,0,1,(v)=>editDetail('denoise',v)),
+            control('Edge protection',recipe.detail.edge,0,1,(v)=>editDetail('edge',v)),
+            const Divider(),const Text('Unsharp mask',style:TextStyle(fontWeight:FontWeight.w600)),
+            control('Amount',recipe.detail.sharp,0,2,(v)=>editDetail('sharp',v)),
+            control('Radius (% short side)',recipe.detail.radius*100,.1,1,(v)=>editDetail('radius',v/100)),
+            control('Threshold',recipe.detail.threshold,0,.2,(v)=>editDetail('threshold',v)),
+            TextButton(onPressed:()=>edit({'detail':const PhotoDetail().toJson()}),child:const Text('Reset detail')),
+            const Text('Local four-neighbor detail filter; radius scales with image size. Alpha remains unchanged.',style:TextStyle(fontSize:11)),
+          ]else if(section=='Retouch')...[
+            Text(pickSource||sourcePoint==null?'Tap the preview to choose a source point.':'Paint over the target area. The source offset follows each stroke.',style:const TextStyle(fontSize:12)),
+            Wrap(spacing:6,runSpacing:4,children:[
+              ChoiceChip(label:const Text('Clone'),selected:!heal,onSelected:(_)=>setState(()=>heal=false)),
+              ChoiceChip(label:const Text('Heal'),selected:heal,onSelected:(_)=>setState(()=>heal=true)),
+              ActionChip(avatar:const Icon(Icons.colorize,size:18),label:const Text('Pick source'),onPressed:()=>setState(()=>pickSource=true)),
+              ActionChip(label:const Text('Undo stroke'),onPressed:recipe.retouch.isEmpty?null:undoRetouch),
+            ]),
+            control('Brush radius (% short side)',brushRadius*100,.5,6,(v)=>setState(()=>brushRadius=v/100)),
+            control('Softness',brushSoftness,0,1,(v)=>setState(()=>brushSoftness=v)),
+            control('Opacity',brushOpacity,0,1,(v)=>setState(()=>brushOpacity=v)),
+            Text('${recipe.retouch.length} / $maxRetouchDabs brush samples',style:const TextStyle(fontSize:11)),
+            TextButton(onPressed:()=>edit({'retouch':[]}),child:const Text('Clear retouch strokes')),
+            const Text('Source is the graded image before retouching. Healing approximately matches local brightness. Changes preview after each stroke; use a new source for another area.',style:TextStyle(fontSize:11)),
           ]else if(section=='LUT')...[
             OutlinedButton.icon(onPressed:importingLut?null:importLut,icon:const Icon(Icons.file_open),label:Text(importingLut?'Reading LUT…':'Import .cube LUT')),
             if(lutError!=null)Text(lutError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
@@ -254,6 +339,22 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
       actions:[TextButton(onPressed:()=>edit(const ToneRecipe().toJson()),child:const Text('Reset')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:thumbnail==null||importingLut?null:()=>Navigator.pop(context,recipe),child:const Text('Apply'))],
     );
   }
+}
+class _RetouchMarkers extends CustomPainter{
+  _RetouchMarkers(this.image,this.source,this.cursor,this.radius);
+  final Size image;final Offset? source,cursor;final double radius;
+  @override void paint(Canvas c,Size size){
+    final rect=Alignment.center.inscribe(applyBoxFit(BoxFit.contain,image,size).destination,Offset.zero&size);
+    final r=rect.shortestSide*radius;
+    void marker(Offset? point,Color color){
+      if(point==null)return;final p=Offset(rect.left+rect.width*point.dx,rect.top+rect.height*point.dy);
+      c.drawCircle(p,r,Paint()..style=PaintingStyle.stroke..strokeWidth=2..color=color);
+      c.drawLine(p-const Offset(5,0),p+const Offset(5,0),Paint()..color=color);
+      c.drawLine(p-const Offset(0,5),p+const Offset(0,5),Paint()..color=color);
+    }
+    marker(source,Colors.cyanAccent);marker(cursor,Colors.white);
+  }
+  @override bool shouldRepaint(covariant _RetouchMarkers old)=>old.image!=image||old.source!=source||old.cursor!=cursor||old.radius!=radius;
 }
 class _Histogram extends CustomPainter{
   _Histogram(this.values,this.color);final List<int> values;final Color color;

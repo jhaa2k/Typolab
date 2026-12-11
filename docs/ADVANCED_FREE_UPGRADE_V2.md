@@ -133,3 +133,6 @@ Text Frames adds balanced columns, column spacing, stacked Latin, rotated shaped
 
 ## v4.7 implementation update
 Tone Studio now includes radial zoom/spin blur, signed lens distortion, zoom compensation, chromatic aberration, edge policy and adjustable radial center. Color balance provides independent shadow/midtone/highlight channel offsets, approximate luminance preservation and split toning. Parameters persist in the tone recipe and can be reopened while the derived image remains current. Five-tap blur, generic lens model, 12 MP guard and preview-versus-final processing remain explicit limitations. CI and device QA required.
+
+## v4.8 implementation update
+Added Detail and Retouch tabs to Tone Studio: edge-aware smoothing, unsharp mask, clone brush and approximate local-luminance healing. Retouch recipes are normalized, source/target dabs with size, softness, opacity and stroke groups; up to 120 dabs, undo and clear. Source is the pre-retouch graded image. Processing remains local and isolate-based. Retouch preview updates after strokes; no content-aware fill. Existing 12 MP input guard remains. CI and device QA required.
