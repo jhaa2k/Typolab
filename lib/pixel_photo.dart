@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'pixel_workbench.dart' show StudioOptions;
 import 'studio_color_picker.dart';
+import 'studio_preview_dialog.dart';
 
 /// A local, destructive-to-output recipe. The source bytes are never mutated.
 enum PixelKeyMode { off, all, connected }
@@ -691,81 +692,47 @@ class _PixelPhotoDialogState extends State<PixelPhotoDialog> {
   @override
   Widget build(BuildContext context) {
     final bytes = (_sample || _original) ? _originalPreview : _result;
-    final h = MediaQuery.sizeOf(context).height;
-    return AlertDialog(
-      title: const Text('Photo Lab'),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      content: SizedBox(
-          width: 460,
-          height: (h * .52).clamp(90, 500).toDouble(),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Flexible(
-                flex: 2,
-                child: LayoutBuilder(builder: (context, b) {
-                  final box = Size(b.maxWidth, b.maxHeight);
-                  return ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: GestureDetector(
-                        onTapDown: _sample
-                            ? (d) => _pickAt(d.localPosition, box)
-                            : null,
-                        child: CustomPaint(
-                            painter: const _Checker(),
-                            child: SizedBox.expand(
-                                child: bytes == null
-                                    ? const Center(
-                                        child: Text('Loading photo…'))
-                                    : Image.memory(bytes,
-                                        fit: BoxFit.contain,
-                                        gaplessPlayback: true,
-                                        filterQuality: FilterQuality.low))),
-                      ));
-                })),
-            SizedBox(
-                height: 48,
-                child: ListView(scrollDirection: Axis.horizontal, children: [
-                  for (final section in ['Erase', 'Crop', 'Tone', 'Matte'])
-                    Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                            label: Text(section),
-                            selected: _section == section,
-                            onSelected: _busy
-                                ? null
-                                : (_) => setState(() => _section = section))),
-                  FilterChip(
-                      label: const Text('Original'),
-                      selected: _original,
-                      onSelected: _busy || _sample
-                          ? null
-                          : (v) => setState(() => _original = v)),
-                ])),
-            Expanded(
-                flex: 3,
-                child: ListView(
-                    key: ValueKey(_section),
-                    padding: const EdgeInsets.fromLTRB(2, 4, 2, 10),
-                    children: [
-                      if (_sample)
-                        const Text(
-                            'Tap the original preview to sample its color.'),
-                      if (_error != null)
-                        Text(_error!,
-                            style: TextStyle(
-                                color: Theme.of(context).colorScheme.error)),
-                      ..._controls()
-                    ])),
-          ])),
-      actions: [
-        TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context),
-            child: const Text('Cancel')),
-        FilledButton(
-            onPressed:
-                _busy || _preparing || _originalPreview == null ? null : _apply,
-            child: Text(_busy ? 'Processing…' : 'Apply copy')),
+    return StudioPreviewDialog(
+      title: 'Photo Lab',
+      onDismiss: _busy ? null : () => Navigator.pop(context),
+      onApply: _busy || _preparing || _originalPreview == null ? null : _apply,
+      applyLabel: 'Apply photo copy',
+      onCompare: _busy || _sample ? null : () => setState(() => _original = !_original),
+      comparing: _original,
+      processing: _busy,
+      preview: LayoutBuilder(builder: (context, bounds) {
+        final box = Size(bounds.maxWidth, bounds.maxHeight);
+        return GestureDetector(
+          onTapDown: _sample ? (d) => _pickAt(d.localPosition, box) : null,
+          child: CustomPaint(
+            painter: const _Checker(),
+            child: SizedBox.expand(
+              child: bytes == null
+                ? const Center(child: Text('Loading photo…'))
+                : Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true,
+                    filterQuality: FilterQuality.low),
+            ),
+          ),
+        );
+      }),
+      tabs: [
+        for (final section in ['Erase', 'Crop', 'Tone', 'Matte'])
+          ChoiceChip(
+            label: Text(section),
+            showCheckmark: false,
+            selected: _section == section,
+            onSelected: _busy ? null : (_) => setState(() => _section = section),
+          ),
       ],
+      controls: ListView(
+        key: ValueKey(_section),
+        padding: const EdgeInsets.fromLTRB(2, 4, 2, 8),
+        children: [
+          if (_sample) const Text('Tap the original preview to sample its color.'),
+          if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ..._controls(),
+        ],
+      ),
     );
   }
 }

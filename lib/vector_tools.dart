@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'studio_preview_dialog.dart';
 
 /// Anchor position and symmetric tangent offset, in normalized frame units.
 List<List<double>> readNodes(dynamic raw){
@@ -60,22 +61,28 @@ class _VectorPathDialogState extends State<VectorPathDialog>{
   void move(Offset p,Size size){if(selected<0||selected>=nodes.length)return;final n=normalized(p,size);setState((){
     final a=nodes[selected];if(mode=='Move'){a[0]=n.dx;a[1]=n.dy;}else if(mode=='Incoming'){a[4]=n.dx-a[0];a[5]=n.dy-a[1];}else{a[2]=n.dx-a[0];a[3]=n.dy-a[1];if(mode!='Outgoing'){a[4]=-a[2];a[5]=-a[3];}}
   });}
-  @override Widget build(BuildContext context)=>AlertDialog(scrollable:true,title:Text(widget.title),content:SizedBox(width:340,child:Column(mainAxisSize:MainAxisSize.min,children:[
-    const Text('Tap to add anchors. Select Move to reposition. Drag from an anchor in Tangent mode for symmetric handles, or use Incoming/Outgoing for independent handles.'),
-    const SizedBox(height:8),
-    SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[for(final v in ['Add','Move','Tangent','Incoming','Outgoing'])Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(label:Text(v),selected:mode==v,onSelected:(_)=>setState(()=>mode=v)))])),
-    const SizedBox(height:8),
-    AspectRatio(aspectRatio:1,child:LayoutBuilder(builder:(ctx,c){
+  @override Widget build(BuildContext context)=>StudioPreviewDialog(
+    title:widget.title,
+    onDismiss:()=>Navigator.pop(context),
+    onApply:nodes.length<(closed?3:2)?null:()=>Navigator.pop(context,VectorEditResult(nodes,closed)),
+    tabs:[
+      for(final v in ['Add','Move','Tangent','Incoming','Outgoing'])
+        ChoiceChip(label:Text(v),showCheckmark:false,selected:mode==v,onSelected:(_)=>setState(()=>mode=v)),
+    ],
+    preview:LayoutBuilder(builder:(ctx,c){
       final size=Size(c.maxWidth,c.maxHeight);
       return GestureDetector(behavior:HitTestBehavior.opaque,onTapUp:(d)=>start(d.localPosition,size),onPanStart:(d)=>start(d.localPosition,size),onPanUpdate:(d)=>move(d.localPosition,size),child:CustomPaint(painter:_VectorPreview(nodes,selected,closed)));
-    })),
-    if(widget.allowClosed)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Closed path'),value:closed,onChanged:(v)=>setState(()=>closed=v)),
-    SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-      TextButton.icon(onPressed:history.isEmpty?null:()=>setState((){nodes=history.removeLast();selected=-1;}),icon:const Icon(Icons.undo),label:const Text('Undo')),
-      TextButton.icon(onPressed:selected<0?null:()=>setState((){remember();nodes.removeAt(selected);selected=-1;}),icon:const Icon(Icons.delete_outline),label:const Text('Delete node')),
-      TextButton(onPressed:()=>setState((){remember();nodes.clear();selected=-1;}),child:const Text('Clear')),
-    ])),
-  ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:nodes.length<(closed?3:2)?null:()=>Navigator.pop(context,VectorEditResult(nodes,closed)),child:const Text('Apply'))]);
+    }),
+    controls:ListView(padding:const EdgeInsets.all(6),children:[
+      const Text('Tap to add anchors. Move repositions them. Drag in Tangent mode for linked handles or select Incoming/Outgoing to edit each handle.'),
+      if(widget.allowClosed)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Closed path'),value:closed,onChanged:(v)=>setState(()=>closed=v)),
+      SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+        IconButton(tooltip:'Undo path edit',onPressed:history.isEmpty?null:()=>setState((){nodes=history.removeLast();selected=-1;}),icon:const Icon(Icons.undo)),
+        IconButton(tooltip:'Delete selected node',onPressed:selected<0?null:()=>setState((){remember();nodes.removeAt(selected);selected=-1;}),icon:const Icon(Icons.delete_outline)),
+        IconButton(tooltip:'Clear path',onPressed:nodes.isEmpty?null:()=>setState((){remember();nodes.clear();selected=-1;}),icon:const Icon(Icons.layers_clear_outlined)),
+      ])),
+    ]),
+  );
 }
 class _VectorPreview extends CustomPainter{
   _VectorPreview(this.nodes,this.selected,this.closed);
@@ -147,23 +154,29 @@ class _ImageMaskDialogState extends State<ImageMaskDialog>{
   List<double> point(Offset p,Size s)=>[(p.dx/s.width).clamp(0,1).toDouble(),(p.dy/s.height).clamp(0,1).toDouble()];
   void start(Offset p,Size size){current=null;if(strokes.length>=100)return;setState((){removed.clear();strokes.add({'restore':restore,'radius':radius,'feather':feather,'points':<List<double>>[point(p,size)]});current=strokes.length-1;});}
   void move(Offset p,Size s){if(current==null)return;final points=strokes[current!]['points'] as List;if(points.length<1000)setState(()=>points.add(point(p,s)));}
-  @override Widget build(BuildContext context)=>AlertDialog(scrollable:true,title:const Text('Image mask'),content:SizedBox(width:340,child:Column(mainAxisSize:MainAxisSize.min,children:[
-    Text(widget.inverted?'Inverted mask: Erase reveals and Restore hides. Original stays unchanged.':'Paint to erase or restore. Your original image remains unchanged.'),
-    Row(children:[Expanded(child:ChoiceChip(label:const Text('Erase'),selected:!restore,onSelected:(_)=>setState(()=>restore=false))),Expanded(child:ChoiceChip(label:const Text('Restore'),selected:restore,onSelected:(_)=>setState(()=>restore=true)))]),
-    LayoutBuilder(builder:(ctx,limits){
-      final width=limits.maxWidth,aspect=widget.aspect.clamp(.1,10).toDouble(),height=math.min(260.0,width/aspect),w=math.min(width,height*aspect);
+  @override Widget build(BuildContext context)=>StudioPreviewDialog(
+    title:'Image mask',
+    onDismiss:()=>Navigator.pop(context),
+    onApply:()=>Navigator.pop(context,strokes),
+    onReset:()=>setState((){strokes.clear();removed.clear();}),
+    tabs:[
+      ChoiceChip(label:const Text('Erase'),showCheckmark:false,selected:!restore,onSelected:(_)=>setState(()=>restore=false)),
+      ChoiceChip(label:const Text('Restore'),showCheckmark:false,selected:restore,onSelected:(_)=>setState(()=>restore=true)),
+      IconButton(tooltip:'Undo mask stroke',onPressed:strokes.isEmpty?null:()=>setState(()=>removed.add(strokes.removeLast())),icon:const Icon(Icons.undo)),
+      IconButton(tooltip:'Redo mask stroke',onPressed:removed.isEmpty?null:()=>setState(()=>strokes.add(removed.removeLast())),icon:const Icon(Icons.redo)),
+    ],
+    preview:LayoutBuilder(builder:(ctx,limits){
+      final width=limits.maxWidth,aspect=widget.aspect.clamp(.1,10).toDouble(),height=math.min(limits.maxHeight,width/aspect),w=math.min(width,height*aspect);
       return Center(child:SizedBox(width:w,height:height,child:GestureDetector(behavior:HitTestBehavior.opaque,
         onTapUp:(d){start(d.localPosition,Size(w,height));current=null;},onPanStart:(d)=>start(d.localPosition,Size(w,height)),onPanUpdate:(d)=>move(d.localPosition,Size(w,height)),onPanEnd:(_)=>current=null,onPanCancel:()=>current=null,
         child:CustomPaint(painter:_MaskPreview(widget.paintImage,strokes,widget.inverted,widget.strength)))));
     }),
-    Text('Brush size: ${(radius*200).round()}%'),Slider(min:.005,max:.25,value:radius,onChanged:(v)=>setState(()=>radius=v)),
-    Text('Feather: ${(feather*100).round()}%'),Slider(min:0,max:1,value:feather,onChanged:(v)=>setState(()=>feather=v)),
-    SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-      TextButton.icon(onPressed:strokes.isEmpty?null:()=>setState(()=>removed.add(strokes.removeLast())),icon:const Icon(Icons.undo),label:const Text('Undo')),
-      TextButton.icon(onPressed:removed.isEmpty?null:()=>setState(()=>strokes.add(removed.removeLast())),icon:const Icon(Icons.redo),label:const Text('Redo')),
-      TextButton(onPressed:()=>setState((){strokes.clear();removed.clear();}),child:const Text('Reset')),
-    ])),
-  ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,strokes),child:const Text('Apply'))]);
+    controls:ListView(padding:const EdgeInsets.all(6),children:[
+      Text(widget.inverted?'Inverted mask: Erase reveals and Restore hides.':'Paint to erase or restore. Original stays unchanged.'),
+      Text('Brush size: ${(radius*200).round()}%'),Slider(min:.005,max:.25,value:radius,onChanged:(v)=>setState(()=>radius=v)),
+      Text('Feather: ${(feather*100).round()}%'),Slider(min:0,max:1,value:feather,onChanged:(v)=>setState(()=>feather=v)),
+    ]),
+  );
 }
 class _MaskPreview extends CustomPainter{
   _MaskPreview(this.paintImage,this.strokes,this.inverted,this.strength);
