@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'model.dart';
 
@@ -68,7 +69,7 @@ class WorkspacePreferences{
   }
 }
 const appearanceFields=['fill','fill2','gradient','gradientAngle','stroke','strokeColor','shadow','shadowX','shadowY','shadowColor','blur','opacity','blend','brightness','contrast','saturation','hue'];
-const appearanceExtras=['gradientType','gradientColors','gradientStops','gradientX','gradientY','gradientSpread','gradientRepeat','meshTL','meshTR','meshBL','meshBR','freeformPoints','freeformPower','outlines','shadows','glow','glowColor','glowRadius','innerHighlight','innerShade','innerAngle','innerWidth','innerSoftness','dashed','dashLength','dashGap','dashOffset','lineCap','exposure','warmth','tint','vibrance','photoPreset','photoIntensity','overlayTint','overlayColor','edgeFade','objectDepth','objectLight','objectSide','edgeLight'];
+const appearanceExtras=['gradientType','gradientColors','gradientStops','gradientX','gradientY','gradientSpread','gradientRepeat','meshTL','meshTR','meshBL','meshBR','freeformPoints','freeformPower','outlines','shadows','glow','glowColor','glowRadius','innerHighlight','innerShade','innerAngle','innerWidth','innerSoftness','dashed','dashLength','dashGap','dashOffset','lineCap','exposure','warmth','tint','vibrance','photoPreset','photoIntensity','overlayTint','overlayColor','edgeFade','directionalFade','fadeAngle','fadeStart','fadeStrength','fadeReverse','objectDepth','objectLight','objectSide','edgeLight'];
 Map<String,dynamic> captureAppearance(Layer source){
   final json=source.toJson();
   return jsonDecode(jsonEncode({'type':source.type,'fields':{for(final k in appearanceFields)k:json[k]},'extra':{for(final k in appearanceExtras)if(source.extra.containsKey(k))k:source.extra[k]}})) as Map<String,dynamic>;
@@ -82,4 +83,49 @@ Layer applyAppearance(Layer target,Map<String,dynamic> appearance){
   for(final k in appearanceExtras){extra.remove(k);if(extras.containsKey(k))extra[k]=extras[k];}
   json['extra']=extra;
   return Layer.fromJson(jsonDecode(jsonEncode(json)) as Map<String,dynamic>);
+}
+
+class RadialRepeatResult{
+  const RadialRepeatResult(this.count,this.radius,this.startAngle,this.rotateCopies);
+  final int count;final double radius,startAngle;final bool rotateCopies;
+}
+List<Layer> radialLayerCopies(Layer source,RadialRepeatResult settings,String Function() uid){
+  if(settings.count<2||settings.count>48||!settings.radius.isFinite||settings.radius<0||!settings.startAngle.isFinite)return [];
+  final start=rad(settings.startAngle),center=Offset(source.x,source.y)-Offset(math.cos(start),math.sin(start))*settings.radius;
+  return List.generate(settings.count-1,(i){
+    final delta=360*(i+1)/settings.count,angle=start+rad(delta),pos=center+Offset(math.cos(angle),math.sin(angle))*settings.radius;
+    final copy=Layer.fromJson(jsonDecode(jsonEncode(source.toJson())) as Map<String,dynamic>);
+    copy.id=uid();copy.name='${source.name} ${i+2}';copy.group='';copy.x=pos.dx;copy.y=pos.dy;
+    if(settings.rotateCopies)copy.rotation=(source.rotation+delta)%360;
+    return copy;
+  });
+}
+class RadialRepeatDialog extends StatefulWidget{
+  const RadialRepeatDialog({super.key,required this.initialRadius});
+  final double initialRadius;
+  @override State<RadialRepeatDialog> createState()=>_RadialRepeatDialogState();
+}
+class _RadialRepeatDialogState extends State<RadialRepeatDialog>{
+  int count=8;late double radius=widget.initialRadius.clamp(1,4096).toDouble();double angle=0;bool rotate=true;
+  @override Widget build(BuildContext context)=>AlertDialog(scrollable:true,title:const Text('Radial repeat'),content:SizedBox(width:300,child:Column(mainAxisSize:MainAxisSize.min,children:[
+    SizedBox(height:120,width:180,child:CustomPaint(painter:_RadialPreview(count,angle,rotate,radius/math.max(1,widget.initialRadius)))),
+    Text('$count objects · ${count-1} new layers'),Slider(min:2,max:48,divisions:46,value:count.toDouble(),onChanged:(v)=>setState(()=>count=v.round())),
+    Text('Radius · ${radius.round()} px'),Slider(min:1,max:math.max(4096.0,widget.initialRadius),value:radius,onChanged:(v)=>setState(()=>radius=v)),
+    Text('Start angle · ${angle.round()}°'),Slider(min:0,max:360,value:angle,onChanged:(v)=>setState(()=>angle=v)),
+    SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Rotate copies'),value:rotate,onChanged:(v)=>setState(()=>rotate=v)),
+    const Text('Original remains in its current position.',style:TextStyle(fontSize:11)),
+  ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,RadialRepeatResult(count,radius,angle,rotate)),child:const Text('Create'))]);
+}
+class _RadialPreview extends CustomPainter{
+  _RadialPreview(this.count,this.angle,this.rotate,this.ratio);
+  final int count;final double angle,ratio;final bool rotate;
+  @override void paint(Canvas c,Size size){
+    final center=size.center(Offset.zero),radius=math.min(size.width,size.height)*(.12+.29*ratio.clamp(0,1).toDouble());
+    c.drawCircle(center,radius,Paint()..style=PaintingStyle.stroke..color=Colors.white24);
+    for(var i=0;i<count;i++){
+      final a=rad(angle+360*i/count),point=center+Offset(math.cos(a),math.sin(a))*radius;
+      c.save();c.translate(point.dx,point.dy);if(rotate)c.rotate(a);c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:Offset.zero,width:12,height:8),const Radius.circular(2)),Paint()..color=(i==0?Colors.white:accent));c.restore();
+    }
+  }
+  @override bool shouldRepaint(covariant _RadialPreview old)=>old.count!=count||old.angle!=angle||old.rotate!=rotate||old.ratio!=ratio;
 }

@@ -117,3 +117,6 @@ Interactive hue ring, saturation/value field, alpha, hex validation, RGB and HSV
 
 ## 3.4 Stability and storage
 Project replacement is serialized against pending autosave work and blocks editor input during hydration. Imports check project identity. Recovery persists the restored project. Recent colors are stored in workspace preferences. Explicit Optimize project storage removes unreachable image assets after confirmation and clears history; current and original photo references plus saved style references are preserved. Export skips invisible/zero-opacity layers, rejects missing image sources, and distributes a 24MP decoded-source budget across visible images (per-image 20MP maximum, 0.25MP minimum), reducing source detail on image-heavy designs but not the requested output dimensions.
+
+## 3.5 Compact color and creative controls
+Compact adaptive color dialog with side-by-side wheel/HEX on suitable screens, optional precise RGB/HSV controls, persistent recent swatches, alpha preview, copy HEX and reset. Added radial repeat with 2–48 editable objects (original stays anchored), radius, start angle and optional rotation. Image FX includes a non-destructive directional alpha fade with angle, start, strength and reverse. Both effects persist in project snapshots.

@@ -241,12 +241,19 @@ class StudioRenderer {
       if(l.type=='image'&&images[l.asset]!=null){
         c.save();c.clipPath(path);
         final tint=l.number('overlayTint',0,0,1),fade=l.number('edgeFade',0,0,1),mask=readMaskStrokes(l.extra['maskStrokes']);
-        if(tint>0||fade>0||mask.isNotEmpty)c.saveLayer(b,Paint());
+        final directional=l.flag('directionalFade')&&l.number('fadeStrength',1,0,1)>0;
+        if(tint>0||fade>0||directional||mask.isNotEmpty)c.saveLayer(b,Paint());
         c.save();c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);c.restore();
         if(tint>0)c.drawRect(b,Paint()..blendMode=BlendMode.srcATop..color=Color(l.color('overlayColor',0xffb9f56a)).withOpacity(tint));
         if(fade>0)c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.radial(b.center,math.max(b.width,b.height)*.72,[Colors.white,Colors.white,Colors.white.withOpacity(1-fade)],[0,.45,1]));
+        if(directional){
+          final angle=rad(l.number('fadeAngle',90,0,360)),axis=Offset(math.cos(angle),math.sin(angle));
+          final extent=(axis.dx.abs()*b.width+axis.dy.abs()*b.height)/2;
+          final direction=l.flag('fadeReverse')?-axis:axis;
+          c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.linear(b.center-direction*extent,b.center+direction*extent,[Colors.white,Colors.white,Colors.white.withOpacity(1-l.number('fadeStrength',1,0,1))],[0,l.number('fadeStart',.35,0,.95),1]));
+        }
         if(mask.isNotEmpty)applyImageMask(c,b,mask);
-        if(tint>0||fade>0||mask.isNotEmpty)c.restore();c.restore();
+        if(tint>0||fade>0||directional||mask.isNotEmpty)c.restore();c.restore();
       }else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawLayerMesh(c,l,b);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
       if(!openPath&&l.type=='shape')innerLighting(c,b.inflate(60),l,(canvas,shift,paint)=>canvas.drawPath(path.shift(shift),paint));
       for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}

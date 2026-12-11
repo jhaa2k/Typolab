@@ -663,6 +663,7 @@ class _EditorScreenState extends State<EditorScreen>{
     if(selected.length>1)card('Group selection',()=>[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
     if(l.type!='qr')card('Perspective warp',()=>[button('Edit four corners',Icons.transform,l.locked?null:()=>editPerspective(l)),button('Reset perspective',Icons.restart_alt,()=>update((e)=>e.extra.remove('perspectiveQuad'))),const Text('Drag four corners independently. The original layer stays editable. Perspective replaces 3D tilt while active.')]),
     card('Selection alignment',()=>[const Text('Align unlocked selected layers relative to their combined bounds.'),row([button('Left',Icons.align_horizontal_left,()=>alignSelection('left')),button('Center X',Icons.align_horizontal_center,()=>alignSelection('centerX')),button('Right',Icons.align_horizontal_right,()=>alignSelection('right')),button('Top',Icons.align_vertical_top,()=>alignSelection('top')),button('Center Y',Icons.align_vertical_center,()=>alignSelection('centerY')),button('Bottom',Icons.align_vertical_bottom,()=>alignSelection('bottom'))])]),
+    card('Radial repeat',()=>[button('Create radial arrangement',Icons.blur_circular,l.locked?null:radialRepeatDialog),const Text('Duplicate the selected object around a circle. Original and copies remain editable.',style:TextStyle(fontSize:12))]),
     card('Quick transform',()=>[row([button('Fit layer to canvas',Icons.fit_screen_outlined,l.locked?null:()=>fitActive(false)),button('Fill canvas',Icons.crop_free,l.locked?null:()=>fitActive(true)),button('Rotate 90°',Icons.rotate_right,()=>update((e)=>e.rotation=(e.rotation+90)%360)),button('Rotate −90°',Icons.rotate_left,()=>update((e)=>e.rotation=(e.rotation-90)%360))]),row([button('Mirror X',Icons.flip,()=>mirrorSelection(true)),button('Mirror Y',Icons.flip,()=>mirrorSelection(false)),button('Repeat grid',Icons.grid_on,l.locked?null:repeatGridDialog),button('Reset transform',Icons.restart_alt,()=>update(resetLayerTransform))])]),
     card('Skew & proportions',()=>[extraRange(l,'Horizontal skew','skewX',0,-45,45),extraRange(l,'Vertical stretch','stretchY',1,.25,3),extraRange(l,'Horizontal stretch','stretchX',1,.25,3),button('Reset distortion',Icons.restart_alt,()=>update((e){for(final k in ['skewX','stretchX','stretchY'])e.extra.remove(k);})),const Text('Affine distortion works on text, photos, shapes and vector paths.')]),
     card('Transform',()=>[range('Scale',l.scale,.05,5,(e,v)=>e.scale=v,reset:1),range('Rotation',l.rotation,-360,360,(e,v)=>e.rotation=v,reset:0),
@@ -699,7 +700,7 @@ class _EditorScreenState extends State<EditorScreen>{
     if(l.type=='image')card('Image processing',()=>[button('Remove background color',Icons.auto_fix_high,()=>cutoutDialog(l)),const Text('Offline color-based removal. For complex backgrounds, use the original image or a transparent PNG.',style:TextStyle(color:Colors.white54,fontSize:12)),button('Restore original image',Icons.restore,()=>update((e){final original=e.option('originalAsset','');if(original.isNotEmpty&&p.assets.containsKey(original)){e.asset=original;e.extra.remove('originalAsset');}}))]),
     if(l.type=='shape'||l.type=='image')card('Depth & lighting',()=>[extraRange(l,'Depth','objectDepth',0,0,50),extraRange(l,'Light direction','objectLight',135,0,360),colorButton('Side color',l.color('objectSide',0xff353b40),(v)=>update((e)=>e.extra['objectSide']=v)),extraRange(l,'Edge highlight','edgeLight',0,0,1)]),
     if(l.type=='image')card('Photo enhancement',()=>[button('Auto levels',Icons.auto_fix_high,()=>enhancePhoto(l,'levels')),button('Sharpen details',Icons.details,()=>enhancePhoto(l,'sharpen')),extraRange(l,'Sharpen amount','sharpenAmount',.45,0,1),button('Pixelate photo',Icons.grid_on,()=>enhancePhoto(l,'pixelate')),extraRange(l,'Pixel block size','pixelAmount',12,2,80),button('Posterize photo',Icons.tonality,()=>enhancePhoto(l,'posterize')),extraRange(l,'Tonal levels','posterizeLevels',5,2,16),const Text('Creates an editable derived photo, with original retained. Auto levels and sharpening are local image-processing algorithms, not AI.')]),
-    if(l.type=='image')card('Image tint & fade',()=>[extraRange(l,'Tint strength','overlayTint',0,0,1),colorButton('Tint color',l.color('overlayColor',0xffb9f56a),(v)=>update((e)=>e.extra['overlayColor']=v)),extraRange(l,'Edge fade','edgeFade',0,0,1)]),
+    if(l.type=='image')card('Image tint & fade',()=>[extraRange(l,'Tint strength','overlayTint',0,0,1),colorButton('Tint color',l.color('overlayColor',0xffb9f56a),(v)=>update((e)=>e.extra['overlayColor']=v)),extraRange(l,'Edge fade','edgeFade',0,0,1),toggle('Directional fade',l.flag('directionalFade'),(v)=>update((e)=>e.extra['directionalFade']=v)),if(l.flag('directionalFade'))...[extraRange(l,'Fade angle','fadeAngle',90,0,360),extraRange(l,'Fade start','fadeStart',.35,0,.95),extraRange(l,'Fade strength','fadeStrength',1,0,1),toggle('Reverse fade',l.flag('fadeReverse'),(v)=>update((e)=>e.extra['fadeReverse']=v))]]),
     card('Color adjustment',()=>[extraRange(l,'Exposure','exposure',0,-2,2),extraRange(l,'Warmth','warmth',0,-100,100),extraRange(l,'Tint','tint',0,-100,100),extraRange(l,'Vibrance','vibrance',0,-100,100),range('Brightness',l.brightness,0,200,(e,v)=>e.brightness=v,reset:100),range('Contrast',l.contrast,0,200,(e,v)=>e.contrast=v,reset:100),range('Saturation',l.saturation,0,200,(e,v)=>e.saturation=v,reset:100),range('Hue',l.hue,0,360,(e,v)=>e.hue=v,reset:0)])
   ]);
   void resize(int w,int h){if(w<16||h<16||w>8192||h>8192){notice('Use 16–8192 pixels');return;}change((){if(p.flag('smartResize')){final sx=w/p.width,sy=h/p.height;for(final l in p.layers){l.x*=sx;l.y*=sy;l.scale=(l.scale*math.min(sx,sy)).clamp(.05,10).toDouble();}}p.width=w;p.height=h;viewZoom=1;viewPan=Offset.zero;});}
@@ -754,7 +755,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Quick guide',()=>[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:accent),title:Text(tip.$2),subtitle:Text(tip.$3))]),
     card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>workspaceChange(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>workspaceChange(()=>layerThumbnails=v)),toggle('Layer actions in bottom bar',quickActions,(v)=>workspaceChange(()=>quickActions=v)),button('Reset workspace',Icons.restart_alt,(){workspaceChange((){workspaceDensity='Balanced';layerThumbnails=true;quickActions=true;snap=true;grid=false;showGuides=true;});}),button('Command search',Icons.search,commandSearch)]),
     card('Preferences',()=>[toggle('Auto-save',autoSave,(v){workspaceChange(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Grid',grid,(v)=>workspaceChange(()=>grid=v))]),
-    const Text('TYPOLAB / STUDIO 3.4',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    const Text('TYPOLAB / STUDIO 3.5',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -1363,6 +1364,17 @@ class _EditorScreenState extends State<EditorScreen>{
     change((){l.scale=(l.scale*factor).clamp(.05,5).toDouble();final adjusted=MatrixUtils.transformRect(engine.matrix(l),engine.bounds(l));if(adjusted.center.dx.isFinite&&adjusted.center.dy.isFinite){l.x+=p.width/2-adjusted.center.dx;l.y+=p.height/2-adjusted.center.dy;}});
   }
   void mirrorSelection(bool horizontal)=>updateAll((l){if(horizontal){l.x=p.width-l.x;l.flipX=!l.flipX;l.rotation=-l.rotation;}else{l.y=p.height-l.y;l.flipY=!l.flipY;l.rotation=-l.rotation;}});
+  Future<void> radialRepeatDialog()async{
+    final l=active;if(l==null||l.locked||busy||replacingProject)return;
+    final project=p;
+    final result=await settledDialog<RadialRepeatResult>(context:context,builder:(_)=>RadialRepeatDialog(initialRadius:math.min(p.width,p.height)*.25));
+    if(result==null||!mounted||!identical(p,project)||!p.layers.contains(l)||l.locked||replacingProject)return;
+    if(p.layers.length+result.count-1>200){notice('Arrangement exceeds the 200-layer limit');return;}
+    change((){
+      final copies=radialLayerCopies(l,result,uid);
+      p.layers.addAll(copies);selected..clear()..add(l.id)..addAll(copies.map((e)=>e.id));panel='Layers';inspectorVisible=true;
+    });
+  }
   Future<void> repeatGridDialog()async{
     final l=active;if(l==null||l.locked)return;
     final project=p,engine=renderer,b=MatrixUtils.transformRect(engine.matrix(l),engine.bounds(l));
@@ -1393,6 +1405,7 @@ class _EditorScreenState extends State<EditorScreen>{
         if(copiedAppearance!=null&&identical(p,appearanceProject))StudioCommand('Paste appearance','Apply to similar selected layers',Icons.content_paste,pasteAppearance),
         StudioCommand('Isolate selection','Hide other unlocked layers',Icons.visibility_outlined,isolateSelection),
         StudioCommand('Repeat grid','Duplicate selected layer',Icons.grid_on,repeatGridDialog),
+        StudioCommand('Radial repeat','Circular layer duplication',Icons.blur_circular,radialRepeatDialog),
         StudioCommand('Fit layer to canvas','Transform',Icons.fit_screen_outlined,()=>fitActive(false)),
         if(layer.type!='qr')StudioCommand('Perspective warp','Four corners',Icons.transform,()=>editPerspective(layer)),
         if(['text','shape','sticker'].contains(layer.type))StudioCommand('Freeform gradient','Color points',Icons.gradient,()=>freeformDialog(layer)),
