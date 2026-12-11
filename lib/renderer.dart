@@ -13,6 +13,7 @@ import 'studio_effects.dart';
 import 'optical_effects.dart';
 import 'perspective.dart';
 import 'freeform_gradient.dart';
+import 'pixel_typography.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
@@ -168,12 +169,8 @@ class StudioRenderer {
     }
     final glow=l.number('glow',0,0,100);
     if(glow>0)draw(Paint()..color=Color(l.color('glowColor',0xffb9f56a)).withOpacity(l.number('glowOpacity',.8,0,1))..maskFilter=MaskFilter.blur(BlurStyle.normal,glow/2),Offset.zero);
-    final count=l.depth.round(),angle=rad(l.light);
     final step=preview?math.max(1,(1/(previewZoom*l.scale).clamp(.05,1)).floor()):1;
-    for(var i=count;i>0;i-=step){
-      final tone=Color.lerp(Color(l.depthColor),Colors.black,i/math.max(1,count)*.4)!;
-      draw(Paint()..color=tone,Offset(math.cos(angle)*i,math.sin(angle)*i));
-    }
+    drawPixelExtrusion(c,l,step,(paint,offset)=>draw(paint,offset));
     if (silhouette != null && l.stroke <= 0 && l.effects('outlines').isEmpty) drawStickerBorder(c, silhouette, l.size);
     for(final s in l.effects('outlines').reversed){
       draw(Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..style=PaintingStyle.stroke..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()],Offset.zero);
@@ -182,6 +179,11 @@ class StudioRenderer {
     final texture=images[l.option('texture','')];
     if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawLayerMesh(c,l,b.inflate(1));c.restore();c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
     innerLighting(c,b.inflate(l.size),l,(canvas,shift,paint){canvas.save();canvas.translate(shift.dx,shift.dy);if(silhouette!=null){canvas.drawPath(silhouette,paint);}else if((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){final t=textPainter(l,l.text,foreground:paint);t.paint(canvas,Offset(-t.width/2,-t.height/2));t.dispose();}canvas.restore();});
+    if(usesPixelOrnaments(l)){
+      final text=textPainter(l,l.text);
+      drawPixelOrnaments(c,l,text);
+      text.dispose();
+    }
     if (sticker != null) drawStickerDetails(c, sticker, box);
   }
   void textureFill(Canvas c,Layer l,Rect b,ui.Image image){
@@ -222,7 +224,7 @@ class StudioRenderer {
     if(l.type=='text'||l.type=='sticker'){
       if(l.flag('badge')){final rr=RRect.fromRectAndRadius(b,Radius.circular(l.number('badgeRadius',16,0,500)));c.drawRRect(rr,Paint()..color=Color(l.color('badgeColor',0x99000000)));final sw=l.number('badgeStroke',0,0,40);if(sw>0)c.drawRRect(rr,Paint()..color=Color(l.color('badgeStrokeColor',0xffffffff))..style=PaintingStyle.stroke..strokeWidth=sw);}
       drawText(c,l,b);
-      if(l.flag('reflection')){c.save();c.translate(0,b.bottom*2+l.number('reflectionOffset',12,-200,500));c.scale(1,-1);c.saveLayer(b,Paint()..color=Colors.white.withOpacity(l.number('reflectionOpacity',.35,0,1)));drawText(c,l,b);c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.linear(Offset(0,b.bottom),Offset(0,b.bottom-l.number('reflectionFade',100,1,600)),[Colors.white,Colors.transparent]));c.restore();c.restore();}
+      if(l.flag('reflection')) drawPixelReflection(c,l,b,()=>drawText(c,l,b));
     }else if(l.type=='brush'){
       final p=Paint()..color=Color(l.fill)..style=PaintingStyle.stroke..strokeWidth=l.stroke.clamp(1,100).toDouble()..strokeCap=strokeCapFor(l.option('lineCap','Round'))..strokeJoin=StrokeJoin.round;
       final raw=l.extra['paths'];if(raw is List){for(final points in raw.whereType<List>().take(100)){final valid=points.whereType<List>().take(4000).where((pt)=>pt.length==2&&pt.every((e)=>e is num&&e.isFinite)).toList();if(valid.isEmpty)continue;
