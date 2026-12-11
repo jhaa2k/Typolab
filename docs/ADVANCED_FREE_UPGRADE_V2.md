@@ -106,3 +106,6 @@ Tone Studio adds input black/white levels, gamma, piecewise-linear master curve 
 
 ## v3.9 implementation update
 Independent master/red/green/blue tone curves and local 3D .cube LUT import (2–33³, trilinear interpolation, domain bounds, strength 0–100%, embedded recipe). LUTs with unsupported directives or invalid sample counts are rejected. Full per-channel free-point curves, multiple simultaneous HSL ranges, generalized modifier stack and device acceptance tests remain pending.
+
+## v3.9.1 implementation update
+All six HSL ranges can be adjusted simultaneously, with independent reset and legacy single-band recipe migration. Hue weights are evaluated against the original hue after curves and accumulated before converting back to RGB. LUT import checks file length before reading. RGB curves and the existing 3D LUT implementation are retained.

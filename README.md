@@ -129,3 +129,6 @@ Offline photo recipe editor: black and white input levels, gamma, three editable
 
 ## 3.9 RGB curves and local LUTs
 Tone Studio adds independent red, green and blue curves (three internal monotonic control points each) after the master tone mapping, followed by existing selective HSL and optional 3D .cube LUT with adjustable intensity. Supports 2–33 grid points per axis, DOMAIN_MIN/MAX, red-fastest indexing, trilinear interpolation, and 2 MB text limit. Rejects malformed, 1D and combined LUT files. Imported LUT text persists in the re-editable recipe, not an external path. No network required. Source image and alpha preserved within existing 12MP limit.
+
+## 3.9.1 Selective color refinements
+Independent simultaneous HSL ranges, per-range reset and old-recipe migration. LUT import verifies size before reading rather than loading arbitrary file contents into memory. Retains v3.9 RGB curves and local 3D cube LUTs.
