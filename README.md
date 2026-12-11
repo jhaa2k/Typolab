@@ -90,3 +90,6 @@ Preview images are decoded to a maximum 1536px edge / 2.36 MP rather than holdin
 
 ## 2.3 Perspective studio
 Four-corner projective transforms for non-QR layers, with draggable normalized handles, live artwork preview, trapezoid presets and reset. Invalid/crossed/near-singular quads are rejected. Transform metadata persists in project snapshots and raster exports, including PNG/JPG/WebP/PDF. Hit testing uses the inverse planar projective matrix. Perspective replaces 3D tilt while active. Boolean and selected SVG export require resetting perspective; SVG affine transforms cannot represent arbitrary projective warps. This is a four-corner homography, not an arbitrary multi-node deformable mesh.
+
+## 2.4 Freeform color-point gradients
+Editable 2–12 color points with independent position, RGBA color, influence and shared falloff. Drag points directly, add/delete points, use HSL and alpha controls or a hex value, and reset. Supported text/vector/sticker fills and canvas backgrounds use bounded interpolated vertex grids; the renderer uses inverse-distance weighting rather than a traditional Bézier-patch mesh. Preview is coarse, export uses a finer grid, and encoded controls persist with undo/project saves. Textures take precedence over gradient fills. SVG export remains solid geometry only.

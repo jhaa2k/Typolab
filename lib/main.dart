@@ -26,6 +26,7 @@ import 'studio_effects.dart';
 import 'project_library.dart';
 import 'image_memory.dart';
 import 'perspective.dart';
+import 'freeform_gradient.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -570,7 +571,7 @@ class _EditorScreenState extends State<EditorScreen>{
     ]),
     card('Fill & gradient',()=>[colorButton('Primary color',l.fill,(v)=>update((e){e.fill=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),if(l.type=='qr')colorButton('QR background',l.fill2,(v)=>update((e)=>e.fill2=v)),
       if(l.type!='qr'&&l.type!='brush')toggle('Gradient',l.gradient,(v)=>update((e)=>e.gradient=v)),
-      if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e){e.fill2=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep','Mesh'],(v)=>update((e)=>e.extra['gradientType']=v)),if(l.option('gradientType','Linear')=='Mesh')...[for(final item in [('Top left','meshTL',l.fill),('Top right','meshTR',l.fill2),('Bottom left','meshBL',0xfffa74bb),('Bottom right','meshBR',0xff3a66f6)])colorButton(item.$1,l.color(item.$2,item.$3),(v)=>update((e)=>e.extra[item.$2]=v))]else...[button('Edit color stops',Icons.gradient,()=>gradientDialog(l)),extraRange(l,'Center X','gradientX',.5,0,1),extraRange(l,'Center Y','gradientY',.5,0,1),extraRange(l,'Spread','gradientSpread',1,.1,3),pick('Repeat',l.option('gradientRepeat','Clamp'),['Clamp','Repeat','Mirror'],(v)=>update((e)=>e.extra['gradientRepeat']=v))]],
+      if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e){e.fill2=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep','Mesh','Freeform'],(v)=>update((e)=>e.extra['gradientType']=v)),if(l.option('gradientType','Linear')=='Mesh')...[for(final item in [('Top left','meshTL',l.fill),('Top right','meshTR',l.fill2),('Bottom left','meshBL',0xfffa74bb),('Bottom right','meshBR',0xff3a66f6)])colorButton(item.$1,l.color(item.$2,item.$3),(v)=>update((e)=>e.extra[item.$2]=v))]else if(l.option('gradientType','Linear')=='Freeform')...[button('Edit gradient points',Icons.gradient,l.locked?null:()=>freeformDialog(l)),extraRange(l,'Blend falloff','freeformPower',2,1,5)]else...[button('Edit color stops',Icons.gradient,()=>gradientDialog(l)),extraRange(l,'Center X','gradientX',.5,0,1),extraRange(l,'Center Y','gradientY',.5,0,1),extraRange(l,'Spread','gradientSpread',1,.1,3),pick('Repeat',l.option('gradientRepeat','Clamp'),['Clamp','Repeat','Mirror'],(v)=>update((e)=>e.extra['gradientRepeat']=v))]],
       range('Stroke',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),colorButton('Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
       if(l.type!='text'&&l.type!='sticker')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
     if(l.type=='text'||l.type=='shape'||l.type=='sticker')card('Image texture',()=>[button(l.option('texture','').isEmpty?'Import texture':'Replace texture',Icons.texture,()=>chooseTexture(l)),if(l.option('texture','').isNotEmpty)...[extraRange(l,'Scale','textureScale',1,.1,5),extraRange(l,'Offset X','textureX',0,-1,1),extraRange(l,'Offset Y','textureY',0,-1,1),extraRange(l,'Rotation','textureRotate',0,-180,180),button('Remove texture',Icons.close,()=>update((e)=>e.extra.remove('texture')))] ]),
@@ -607,6 +608,7 @@ class _EditorScreenState extends State<EditorScreen>{
       row([for(final s in [('Instagram',1080,1350),('Story',1080,1920),('Square',1080,1080),('Thumbnail',1920,1080),('Facebook',1200,630),('Poster',1800,2400),('A4',2480,3508),('4K',3840,2160),('X header',1500,500),('LinkedIn',1584,396),('YouTube banner',2560,1440)])button('${s.$1} · ${s.$2}×${s.$3}',Icons.crop_free,()=>resize(s.$2,s.$3))])]),
     card('Background',()=>[toggle('Smart resize',p.flag('smartResize'),(v)=>change(()=>p.extra['smartResize']=v)),toggle('Gradient background',p.flag('bgGradient'),(v)=>change(()=>p.extra['bgGradient']=v)),if(p.flag('bgGradient'))...[colorButton('Second color',p.color('bg2',0xff536735),(v)=>change(()=>p.extra['bg2']=v)),projectRange('Angle','bgAngle',90,0,360)],button('Image backdrop',Icons.image_outlined,backgroundImage),colorButton('Background color',p.bg,(v)=>change(()=>p.bg=v)),toggle('Transparent canvas',p.transparent,(v)=>change(()=>p.transparent=v)),toggle('Grid overlay',grid,(v)=>setState(()=>grid=v)),toggle('Center and edge snapping',snap,(v)=>setState(()=>snap=v)),toggle('Show snap guides',showGuides,(v)=>setState(()=>showGuides=v))]),
     card('Background pattern',()=>[pick('Pattern',p.extra['bgPattern'] is String?p.extra['bgPattern'] as String:'None',['None','Dots','Grid','Diagonal'],(v)=>change(()=>p.extra['bgPattern']=v)),projectRange('Spacing','patternSpacing',48,8,200),projectRange('Thickness','patternWidth',2,1,20),projectRange('Opacity','patternOpacity',.2,0,1),colorButton('Pattern color',p.color('patternColor',0xffffffff),(v)=>change(()=>p.extra['patternColor']=v))]),
+    card('Freeform background',()=>[toggle('Enable color points',p.flag('bgFreeform'),(v)=>change(()=>p.extra['bgFreeform']=v)),button('Edit background points',Icons.gradient,()=>freeformDialog(null)),projectRange('Blend falloff','bgFreeformPower',2,1,5)]),
     card('Mesh background',()=>[toggle('Four-corner gradient',p.flag('bgMesh'),(v)=>change(()=>p.extra['bgMesh']=v)),for(final item in [('Top left','bgMeshTL',p.bg),('Top right','bgMeshTR',0xff5876a7),('Bottom left','bgMeshBL',0xffca6299),('Bottom right','bgMeshBR',0xff222b53)])colorButton(item.$1,p.color(item.$2,item.$3),(v)=>change(()=>p.extra[item.$2]=v))]),
     card('Grid & safe zones',()=>[projectRange('Rows','gridRows',8,1,50,integer:true),projectRange('Columns','gridCols',8,1,50,integer:true),projectRange('Safe margin','safeMargin',0,0,.45),row([button('Reels safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.15;grid=true;})),button('Thumbnail safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.05;grid=true;}))])])
   ]);
@@ -709,6 +711,17 @@ class _EditorScreenState extends State<EditorScreen>{
     final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('QR code'),content:TextField(controller:c,maxLength:500,maxLines:3,decoration:const InputDecoration(hintText:'URL or text')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Generate'))]));
     c.dispose();if(result==null||result.isEmpty||!mounted)return;
     try{QrCode.fromData(data:result,errorCorrectLevel:QrErrorCorrectLevel.M);add('qr',text:result,width:400,height:400);update((l){l.fill=0xff000000;l.fill2=0xffffffff;l.name='QR code';});setState(()=>panel='Style');}catch(e){notice('QR content too long');}
+  }
+  Future<void> freeformDialog(Layer? layer)async{
+    if(busy||layer?.locked==true)return;
+    final project=p;
+    final initial=layer==null?readGradientPoints(project.extra['bgFreeformPoints'],fallback:[project.bg,0xff5876a7,0xffca6299,0xff222b53]):readGradientPoints(layer.extra['freeformPoints'],fallback:[layer.fill,layer.fill2,0xfffa74bb,0xff3a66f6]);
+    final result=await settledDialog<FreeformResult>(context:context,builder:(_)=>FreeformGradientDialog(initial:initial,power:layer==null?project.number('bgFreeformPower',2,1,5):layer.number('freeformPower',2,1,5)));
+    if(result==null||!mounted||!identical(project,p)||layer!=null&&(!p.layers.contains(layer)||layer.locked))return;
+    change((){
+      if(layer==null){p.extra['bgFreeform']=true;p.extra['bgFreeformPoints']=result.points.map((n)=>n.toJson()).toList();p.extra['bgFreeformPower']=result.power;}
+      else{layer.gradient=true;layer.extra['gradientType']='Freeform';layer.extra['freeformPoints']=result.points.map((n)=>n.toJson()).toList();layer.extra['freeformPower']=result.power;}
+    });
   }
   Future<void> editPerspective(Layer layer)async{
     if(layer.locked||busy)return;

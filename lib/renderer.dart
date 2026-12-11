@@ -12,6 +12,7 @@ import 'rich_type.dart';
 import 'studio_effects.dart';
 import 'optical_effects.dart';
 import 'perspective.dart';
+import 'freeform_gradient.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
@@ -125,8 +126,11 @@ class StudioRenderer {
       else{p.shader=ui.Gradient.linear(center-v,center+v,colors,stops,tile);}
     }return p;
   }
-  bool mesh(Layer l)=>l.gradient&&l.option('gradientType','Linear')=='Mesh';
+  bool mesh(Layer l)=>l.gradient&&['Mesh','Freeform'].contains(l.option('gradientType','Linear'));
   List<Color> meshColors(Layer l)=>[Color(l.color('meshTL',l.fill)),Color(l.color('meshTR',l.fill2)),Color(l.color('meshBL',0xfffa74bb)),Color(l.color('meshBR',0xff3a66f6))];
+  void drawLayerMesh(Canvas c,Layer l,Rect b){
+    if(l.option('gradientType','Linear')=='Freeform'){drawFreeform(c,b,readGradientPoints(l.extra['freeformPoints'],fallback:[l.fill,l.fill2,0xfffa74bb,0xff3a66f6]),l.number('freeformPower',2,1,5),preview:preview);}else{drawMesh(c,b,meshColors(l),preview:preview);}
+  }
   void drawText(Canvas c,Layer l,Rect b){
     final sticker = _sticker(l);
     final box = Rect.fromCenter(center: Offset.zero, width: l.size, height: l.size);
@@ -176,7 +180,7 @@ class StudioRenderer {
     }
     if(l.stroke>0)draw(Paint()..color=Color(l.strokeColor)..style=PaintingStyle.stroke..strokeWidth=l.stroke..strokeJoin=StrokeJoin.round,Offset.zero);
     final texture=images[l.option('texture','')];
-    if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawMesh(c,b.inflate(1),meshColors(l),preview:preview);c.restore();c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
+    if(texture!=null){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);textureFill(c,l,b,texture);c.restore();}else if(mesh(l)){c.saveLayer(b.inflate(l.size),Paint());draw(Paint()..color=Colors.white,Offset.zero);c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);drawLayerMesh(c,l,b.inflate(1));c.restore();c.restore();}else{draw(fill(l,b),Offset.zero,inlineColors:!l.gradient);}
     innerLighting(c,b.inflate(l.size),l,(canvas,shift,paint){canvas.save();canvas.translate(shift.dx,shift.dy);if(silhouette!=null){canvas.drawPath(silhouette,paint);}else if((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')){final t=textPainter(l,l.text,foreground:paint);t.paint(canvas,Offset(-t.width/2,-t.height/2));t.dispose();}canvas.restore();});
     if (sticker != null) drawStickerDetails(c, sticker, box);
   }
@@ -243,7 +247,7 @@ class StudioRenderer {
         if(fade>0)c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.radial(b.center,math.max(b.width,b.height)*.72,[Colors.white,Colors.white,Colors.white.withOpacity(1-fade)],[0,.45,1]));
         if(mask.isNotEmpty)applyImageMask(c,b,mask);
         if(tint>0||fade>0||mask.isNotEmpty)c.restore();c.restore();
-      }else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawMesh(c,b,meshColors(l),preview:preview);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
+      }else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawLayerMesh(c,l,b);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
       if(!openPath&&l.type=='shape')innerLighting(c,b.inflate(60),l,(canvas,shift,paint)=>canvas.drawPath(path.shift(shift),paint));
       for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}
       final edge=l.number('edgeLight',0,0,1);if(edge>0)c.drawPath(path,Paint()..style=PaintingStyle.stroke..strokeWidth=math.max(1.0,math.min(b.width,b.height)*.012)..shader=ui.Gradient.linear(b.topLeft,b.bottomRight,[Colors.white.withOpacity(edge),Colors.transparent,Colors.black.withOpacity(edge*.4)]));
@@ -253,6 +257,7 @@ class StudioRenderer {
   }
   Path patternPath(Path path,Layer l)=>l.flag('dashed')?dashPath(path,l.number('dashLength',24,2,200),l.number('dashGap',12,2,200),l.number('dashOffset',0,0,400)):path;
   void background(Canvas c,Rect r){
+    if(project.flag('bgFreeform')){drawFreeform(c,r,readGradientPoints(project.extra['bgFreeformPoints'],fallback:[project.bg,0xff5876a7,0xffca6299,0xff222b53]),project.number('bgFreeformPower',2,1,5),preview:preview);backgroundPattern(c,r,project,preview:preview);return;}
     if(project.flag('bgMesh')){drawMesh(c,r,[Color(project.color('bgMeshTL',project.bg)),Color(project.color('bgMeshTR',0xff5876a7)),Color(project.color('bgMeshBL',0xffca6299)),Color(project.color('bgMeshBR',0xff222b53))],preview:preview);backgroundPattern(c,r,project,preview:preview);return;}
     final p=Paint()..color=Color(project.bg);
     if(project.flag('bgGradient')){final a=rad(project.number('bgAngle',90,0,360)),v=Offset(math.cos(a)*r.width/2,math.sin(a)*r.height/2);p.shader=ui.Gradient.linear(r.center-v,r.center+v,[Color(project.bg),Color(project.color('bg2',0xff536735))]);}
