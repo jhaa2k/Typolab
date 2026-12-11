@@ -1,0 +1,173 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
+
+class ToneRecipe{
+  const ToneRecipe({this.black=0,this.white=1,this.gamma=1,this.curve=const [.25,.5,.75],this.band=0,this.hue=0,this.saturation=0,this.lightness=0});
+  final double black,white,gamma,hue,saturation,lightness;
+  final List<double> curve;
+  final int band;
+  Map<String,dynamic> toJson()=>{'black':black,'white':white,'gamma':gamma,'curve':curve,'band':band,'hue':hue,'saturation':saturation,'lightness':lightness};
+  factory ToneRecipe.fromJson(dynamic data){
+    if(data is! Map)return const ToneRecipe();
+    double n(String key,double fallback,double lo,double hi){final v=data[key];return v is num&&v.isFinite?v.toDouble().clamp(lo,hi).toDouble():fallback;}
+    final black=n('black',0,0,.95),white=n('white',1,black+.01,1);
+    final raw=data['curve'];
+    final points=raw is List&&raw.length==3&&raw.every((v)=>v is num&&v.isFinite)?(raw.map((v)=>(v as num).toDouble().clamp(0,1).toDouble()).toList()..sort()):[.25,.5,.75];
+    return ToneRecipe(black:black,white:white,gamma:n('gamma',1,.2,3),curve:points,band:n('band',0,0,5).round(),hue:n('hue',0,-90,90),saturation:n('saturation',0,-1,1),lightness:n('lightness',0,-1,1));
+  }
+}
+double _unit(num x)=>x.clamp(0,1).toDouble();
+int _byte(num x)=>(x*255).round().clamp(0,255).toInt();
+List<int> toneTable(ToneRecipe raw){
+  final r=ToneRecipe.fromJson(raw.toJson()),points=[0.0,...r.curve,1.0];
+  return List.generate(256,(i){
+    final x=math.pow(_unit((i/255-r.black)/(r.white-r.black)),1/r.gamma).toDouble()*4;
+    final segment=math.min(3,x.floor()),t=x-segment;
+    return _byte(points[segment]+(points[segment+1]-points[segment])*t);
+  });
+}
+class ToneJob{
+  const ToneJob(this.source,this.recipe);
+  final Uint8List source;final ToneRecipe recipe;
+}
+class ToneRender{
+  const ToneRender(this.bytes,this.histogram);
+  final Uint8List bytes;final List<int> histogram;
+}
+img.Image _decode(Uint8List source){
+  if(source.length>48*1024*1024)throw const FormatException('Photo exceeds 48 MB');
+  final decoder=img.findDecoderForData(source),info=decoder?.startDecode(source);
+  if(decoder==null||info==null||info.width<1||info.height<1||info.width*info.height>12000000)throw const FormatException('Use a supported image up to 12 megapixels');
+  final frame=decoder.decodeFrame(0);
+  if(frame==null)throw const FormatException('Could not decode photo');
+  return img.bakeOrientation(frame);
+}
+Uint8List toneThumbnail(Uint8List source){
+  final image=_decode(source);
+  final scaled=math.max(image.width,image.height)<=480?image:image.width>=image.height?img.copyResize(image,width:480,interpolation:img.Interpolation.linear):img.copyResize(image,height:480,interpolation:img.Interpolation.linear);
+  return img.encodePng(scaled);
+}
+ToneRender renderTone(ToneJob job){
+  final source=_decode(job.source),r=ToneRecipe.fromJson(job.recipe.toJson()),table=toneTable(r);
+  final out=img.Image(width:source.width,height:source.height,numChannels:4);
+  final histogram=List<int>.filled(64,0),selective=r.hue!=0||r.saturation!=0||r.lightness!=0;
+  for(var y=0;y<source.height;y++){for(var x=0;x<source.width;x++){
+    final p=source.getPixel(x,y),alpha=_byte(p.aNormalized);
+    var red=table[_byte(p.rNormalized)]/255,green=table[_byte(p.gNormalized)]/255,blue=table[_byte(p.bNormalized)]/255;
+    if(selective&&alpha>0){
+      final high=math.max(red,math.max(green,blue)),low=math.min(red,math.min(green,blue)),delta=high-low;
+      var light=(high+low)/2;
+      if(delta>1e-6){
+        var h=(high==red?((green-blue)/delta)%6:high==green?(blue-red)/delta+2:(red-green)/delta+4)*60;
+        h=(h+360)%360;
+        var sat=delta/(1-(2*light-1).abs());
+        final distance=(((h-r.band*60+540)%360)-180).abs();
+        final t=_unit(1-distance/60),weight=t*t*(3-2*t);
+        h=(h+r.hue*weight+360)%360;
+        sat=_unit(sat+r.saturation*weight);light=_unit(light+r.lightness*weight);
+        final chroma=(1-(2*light-1).abs())*sat,q=h/60,second=chroma*(1-(q%2-1).abs()),m=light-chroma/2;
+        final (rr,gg,bb)=switch(q.floor()){0=>(chroma,second,0.0),1=>(second,chroma,0.0),2=>(0.0,chroma,second),3=>(0.0,second,chroma),4=>(second,0.0,chroma),_=>(chroma,0.0,second)};
+        red=rr+m;green=gg+m;blue=bb+m;
+      }
+    }
+    out.setPixelRgba(x,y,_byte(red),_byte(green),_byte(blue),alpha);
+    if(alpha>0)histogram[((.2126*red+.7152*green+.0722*blue)*63).round().clamp(0,63).toInt()]++;
+  }}
+  return ToneRender(img.encodePng(out),histogram);
+}
+class ToneStudioDialog extends StatefulWidget{
+  const ToneStudioDialog({super.key,required this.source,required this.initial});
+  final Uint8List source;final ToneRecipe initial;
+  @override State<ToneStudioDialog> createState()=>_ToneStudioDialogState();
+}
+class _ToneStudioDialogState extends State<ToneStudioDialog>{
+  late ToneRecipe recipe=widget.initial;
+  Uint8List? thumbnail,preview;
+  List<int> histogram=const [];
+  String section='Levels';
+  String? error;
+  bool original=false,running=false,queued=false;
+  Timer? debounce;
+  int revision=0;
+  @override void initState(){super.initState();prepare();}
+  Future<void> prepare()async{
+    try{final result=await compute(toneThumbnail,widget.source);if(!mounted)return;setState(()=>thumbnail=result);refresh();}
+    catch(e){if(mounted)setState(()=>error=e.toString());}
+  }
+  void edit(Map<String,dynamic> values){
+    setState(()=>recipe=ToneRecipe.fromJson({...recipe.toJson(),...values}));
+    revision++;debounce?.cancel();debounce=Timer(const Duration(milliseconds:180),refresh);
+  }
+  Future<void> refresh()async{
+    final source=thumbnail;if(source==null||!mounted)return;
+    if(running){queued=true;return;}
+    running=true;final version=revision;
+    try{final result=await compute(renderTone,ToneJob(source,recipe));if(mounted&&version==revision)setState((){preview=result.bytes;histogram=result.histogram;error=null;});}
+    catch(e){if(mounted&&version==revision)setState(()=>error=e.toString());}
+    finally{running=false;if(mounted&&queued){queued=false;refresh();}}
+  }
+  @override void dispose(){debounce?.cancel();super.dispose();}
+  Widget control(String label,double v,double min,double max,ValueChanged<double> change)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text('$label · ${v.toStringAsFixed(2)}',style:const TextStyle(fontSize:12)),
+    Slider(min:min,max:max,value:v.clamp(min,max).toDouble(),onChanged:change),
+  ]);
+  @override Widget build(BuildContext context){
+    final bytes=original?thumbnail:preview??thumbnail;
+    final h=MediaQuery.sizeOf(context).height;
+    return AlertDialog(
+      insetPadding:const EdgeInsets.symmetric(horizontal:12,vertical:10),title:const Text('Tone studio'),
+      content:SizedBox(width:390,height:(h*.57).clamp(100,490).toDouble(),child:Column(children:[
+        Expanded(flex:2,child:bytes==null?Center(child:Text(error??'Preparing preview…')):Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true)),
+        if(h>=400)SizedBox(height:42,width:double.infinity,child:CustomPaint(painter:_Histogram(histogram,Theme.of(context).colorScheme.primary))),
+        SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:[
+          for(final name in ['Levels','Curve','HSL'])Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(name),selected:section==name,onSelected:(_)=>setState(()=>section=name))),
+          FilterChip(label:const Text('Original'),selected:original,onSelected:(v)=>setState(()=>original=v)),
+        ])),
+        Expanded(flex:3,child:ListView(key:ValueKey(section),children:[
+          if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+          if(section=='Levels')...[
+            control('Black point',recipe.black,0,.95,(v)=>edit({'black':math.min(v,recipe.white-.01)})),
+            control('White point',recipe.white,.01,1,(v)=>edit({'white':math.max(v,recipe.black+.01)})),
+            control('Gamma',recipe.gamma,.2,3,(v)=>edit({'gamma':v})),
+          ]else if(section=='Curve')...[
+            SizedBox(height:90,child:CustomPaint(painter:_CurvePreview(recipe.curve,Theme.of(context).colorScheme.primary))),
+            for(var i=0;i<3;i++)control(['Shadows','Midtones','Highlights'][i],recipe.curve[i],0,1,(v){final points=List<double>.of(recipe.curve);points[i]=v.clamp(i==0?0:points[i-1],i==2?1:points[i+1]).toDouble();edit({'curve':points});}),
+          ]else...[
+            const Text('Selective hue range · one active band'),
+            SizedBox(height:46,child:ListView(scrollDirection:Axis.horizontal,children:[
+              for(var i=0;i<6;i++)Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(['Red','Yellow','Green','Cyan','Blue','Magenta'][i]),selected:recipe.band==i,onSelected:(_)=>edit({'band':i}))),
+            ])),
+            control('Hue shift',recipe.hue,-90,90,(v)=>edit({'hue':v})),
+            control('Saturation',recipe.saturation,-1,1,(v)=>edit({'saturation':v})),
+            control('Lightness',recipe.lightness,-1,1,(v)=>edit({'lightness':v})),
+          ],
+        ])),
+      ])),
+      actions:[TextButton(onPressed:()=>edit(const ToneRecipe().toJson()),child:const Text('Reset')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:thumbnail==null?null:()=>Navigator.pop(context,recipe),child:const Text('Apply'))],
+    );
+  }
+}
+class _Histogram extends CustomPainter{
+  _Histogram(this.values,this.color);final List<int> values;final Color color;
+  @override void paint(Canvas c,Size size){
+    if(values.isEmpty)return;final peak=values.reduce(math.max);if(peak==0)return;
+    final w=size.width/values.length,paint=Paint()..color=color.withOpacity(.7);
+    for(var i=0;i<values.length;i++){final h=math.sqrt(values[i]/peak)*size.height;c.drawRect(Rect.fromLTWH(i*w,size.height-h,math.max(1.0,w-1),h),paint);}
+  }
+  @override bool shouldRepaint(covariant _Histogram old)=>old.values!=values||old.color!=color;
+}
+class _CurvePreview extends CustomPainter{
+  _CurvePreview(this.points,this.color);final List<double> points;final Color color;
+  @override void paint(Canvas c,Size size){
+    final guide=Paint()..color=Colors.white24..strokeWidth=1;
+    c.drawLine(Offset(0,size.height),Offset(size.width,0),guide);
+    final p=Path()..moveTo(0,size.height);
+    for(var i=0;i<3;i++){p.lineTo(size.width*(i+1)/4,size.height*(1-points[i]));}
+    p.lineTo(size.width,0);c.drawPath(p,Paint()..color=color..strokeWidth=2..style=PaintingStyle.stroke);
+  }
+  @override bool shouldRepaint(covariant _CurvePreview old)=>old.points!=points||old.color!=color;
+}

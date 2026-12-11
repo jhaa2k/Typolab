@@ -123,3 +123,6 @@ Compact adaptive color dialog with side-by-side wheel/HEX on suitable screens, o
 
 ## 3.7 Canvas controls and pattern studio
 Canvas view uses compact, consistently aligned icon menu entries and explicit toggle indicators. Text, vector shapes and stickers support editable procedural pattern overlays (dots, stripes, checker, grid, concentric, waves), spacing, density, angle, opacity and color. Patterns overlay the existing fill and preserve text and vector geometry. Color Harmony generates complementary, analogous, triadic, split-complementary and tetradic palettes, saved to the project brand palette. Vector SVG rejects pattern overlays rather than silently losing them. No new network dependencies.
+
+## 3.8 Tone Studio
+Offline photo recipe editor: black and white input levels, gamma, three editable internal points on a master tone curve, six selective HSL bands, source/adjusted preview and luminance histogram. Preview processing uses a bounded thumbnail and debounced single-worker jobs. Apply generates a full-size derived PNG (up to 12MP source), retains the source asset and recipe, and supports reopening or resetting while the tone output is current. Other destructive photo operations start a new recipe chain. This is a re-editable cached recipe, not a live generalized modifier stack.

@@ -100,3 +100,6 @@ Current JSON version 1 has Layer.extra and Project.extra, brush masks, snapshots
 1. One consistent bottom navbar. 2. Uniform property tiles. 3. Theme-colored active indicators. 4. Compact searchable commands. 5. Real artwork thumbnails. 6. Optional precise numeric inputs. 7. Reversible effect presets and one-tap reset. 8. Live snap guides and spacing feedback. 9. Calm reduced-motion-friendly transitions. 10. Honest export progress and confirmed save path.
 
 Do not advertise these pending acceptance criteria as passed based on compilation alone.
+
+## v3.8 implementation update
+Tone Studio adds input black/white levels, gamma, piecewise-linear master curve (three adjustable interior points), one selectable HSL hue band per recipe, adjusted luminance histogram, and original/edited preview. Stored `toneSource`, `toneOutput`, and `toneRecipe` keep the immediate source editable. Apply regenerates a derived image on an isolate at source pixel dimensions for supported images up to 12 MP. Preview is debounced and bounded. Full per-channel curves, simultaneous multi-band HSL, LUT and generalized modifier stack remain pending. CI and physical device QA required.
