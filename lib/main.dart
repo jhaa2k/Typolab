@@ -38,6 +38,7 @@ import 'material_studio.dart';
 import 'text_warp.dart';
 import 'color_lab.dart';
 import 'smart_assist.dart';
+import 'text_frames.dart';
 import 'tone_studio.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
@@ -682,6 +683,24 @@ class _EditorScreenState extends State<EditorScreen>{
         extraRange(l,'Line opacity','pxOrnamentOpacity',1,0,1),
       ],
     ]),
+    if(l.type=='text')card('Text frames',()=>[
+      pick('Layout',l.option('textFrameMode','Normal'),textFrameModes,(v)=>update((e)=>e.extra['textFrameMode']=v)),
+      pick('Reading direction',l.option('textDirection','LTR'),['LTR','RTL'],(v)=>update((e)=>e.extra['textDirection']=v)),
+      if(l.option('textFrameMode','Normal')=='Columns')...[
+        extraRange(l,'Columns','frameColumns',2,2,4),
+        extraRange(l,'Column gap','frameGap',24,0,200),
+      ],
+      if(l.option('textFrameMode','Normal')=='Initial cap')...[
+        extraRange(l,'Initial size','frameCapSize',2.5,1.5,4),
+        extraRange(l,'Initial gap','frameCapGap',12,0,100),
+      ],
+      if(l.option('textFrameMode','Normal')=='Sideways')toggle('Reverse rotation',l.flag('frameReverse'),(v)=>update((e)=>e.extra['frameReverse']=v)),
+      if(wantsTextFrame(l))...[
+        button('Reset frame layout',Icons.restart_alt,l.locked?null:()=>update((e){for(final k in textFrameKeys)e.extra.remove(k);})),
+        if(!supportsTextFrame(l))const Text('This text uses normal layout. Frames support up to 4000 code units; stacked and initial-cap layouts support up to 120 Latin characters without line breaks or outer whitespace.',style:TextStyle(fontSize:12)),
+        const Text('Frame layout takes priority over curves, warps and paths. Initial cap places the enlarged first letter beside the body block. Inline formatting is retained in Columns and Sideways.',style:TextStyle(fontSize:12)),
+      ],
+    ]),
     if(l.type=='text')card('Smart text layout',()=>[
       extraRange(l,'Frame height','fitHeight',240,24,8192),
       extraRange(l,'Maximum size','fitMaxSize',600,8,600),
@@ -690,7 +709,7 @@ class _EditorScreenState extends State<EditorScreen>{
       const Text('Fit uses Text width and Frame height to find a font size. Contrast samples lower artwork, not the text itself. Use straight layout and solid fill for contrast.',style:TextStyle(fontSize:12)),
     ]),
     if(l.type=='text')card('Text warp',()=>[
-      pick('Warp style',l.option('warpStyle','None'),warpStyles,(v)=>update((e){e.extra['warpStyle']=v;if(v!='None')e.extra['textPathEnabled']=false;})),
+      pick('Warp style',l.option('warpStyle','None'),warpStyles,(v)=>update((e){e.extra['warpStyle']=v;if(v!='None'){e.extra['textPathEnabled']=false;e.extra['textFrameMode']='Normal';}})),
       if(wantsTextWarp(l))...[
         extraRange(l,'Strength','warpStrength',.5,-1,1),
         if(l.option('warpStyle','None')=='Flag')...[
@@ -706,7 +725,7 @@ class _EditorScreenState extends State<EditorScreen>{
       if(l.flag('textPathEnabled')&&l.option('warpStyle','None')!='None')button('Use warp instead of path',Icons.transform,l.locked?null:()=>update((e)=>e.extra['textPathEnabled']=false)),
     ]),
     if(l.type=='text')card('Text on path',()=>[
-      toggle('Enable custom path',l.flag('textPathEnabled'),(v)=>update((e){e.extra['textPathEnabled']=v;if(v&&readNodes(e.extra['textPathNodes']).length<2)e.extra['textPathNodes']=defaultTextPath();})),
+      toggle('Enable custom path',l.flag('textPathEnabled'),(v)=>update((e){e.extra['textPathEnabled']=v;if(v)e.extra['textFrameMode']='Normal';if(v&&readNodes(e.extra['textPathNodes']).length<2)e.extra['textPathNodes']=defaultTextPath();})),
       if(l.flag('textPathEnabled'))...[
         button('Edit Bezier path',Icons.gesture,l.locked?null:()=>editTextPath(l)),
         extraRange(l,'Path width','textPathWidth',600,80,4096),
@@ -890,7 +909,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Color vision preview',()=>[pick('Simulation',visionPreview,visionModes,(v)=>workspaceChange(()=>visionPreview=v)),const Text('Approximate color-vision simulation for the editor only. Exported artwork keeps its original colors.',style:TextStyle(fontSize:12))]),
     card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>workspaceChange(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>workspaceChange(()=>layerThumbnails=v)),toggle('Layer actions in bottom bar',quickActions,(v)=>workspaceChange(()=>quickActions=v)),button('Reset workspace',Icons.restart_alt,(){workspaceChange((){workspaceDensity='Balanced';visionPreview='Normal';layerThumbnails=true;quickActions=true;snap=true;grid=false;showGuides=true;});}),button('Command search',Icons.search,commandSearch)]),
     card('Preferences',()=>[toggle('Auto-save',autoSave,(v){workspaceChange(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Grid',grid,(v)=>workspaceChange(()=>grid=v))]),
-    const Text('TYPOLAB / STUDIO 4.5',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    const Text('TYPOLAB / STUDIO 4.6',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -1453,7 +1472,7 @@ class _EditorScreenState extends State<EditorScreen>{
       await replaceProject(next);if(!mounted)return;scheduleSave();notice('Project version opened');
     }catch(e){notice('Open failed: $e');}finally{if(mounted)setState(()=>libraryWorking=false);}
   }
-  bool canFitText(Layer l)=>l.type=='text'&&l.text.trim().isNotEmpty&&!l.flag('textPathEnabled')&&!wantsTextWarp(l)&&l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle';
+  bool canFitText(Layer l)=>l.type=='text'&&l.text.trim().isNotEmpty&&!wantsTextFrame(l)&&!l.flag('textPathEnabled')&&!wantsTextWarp(l)&&l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle';
   bool canSuggestContrast(Layer l)=>canFitText(l)&&!l.gradient&&!hasMaterial(l)&&l.option('texture','').isEmpty&&!hasFillPattern(l)&&!l.flag('badge')&&richRuns(l).every((r)=>r['color']==null)&&l.blend==0&&l.opacity==1&&l.number('fillOpacity',1)==1;
   void fitTextToFrame(Layer l){
     if(l.locked||!canFitText(l)||busy||replacingProject)return;

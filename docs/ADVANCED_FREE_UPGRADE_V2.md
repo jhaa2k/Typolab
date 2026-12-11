@@ -127,3 +127,6 @@ Color Lab implements palette extraction, artwork/photo sampling with magnified l
 
 ## v4.5 implementation update
 Smart Assist adds one-shot shaped text fitting, background-aware black/white contrast suggestion (lower layers, 9×9 grid, transparent areas on white), and preview-only approximate color-vision filters stored in workspace preferences. Auto fitting is an explicit command rather than a continuously resizing modifier; contrast is heuristic, not a guarantee. CI and device QA required.
+
+## v4.6 implementation update
+Text Frames adds balanced columns, column spacing, stacked Latin, rotated shaped paragraphs, an enlarged initial-cap/body block, adjustable cap size/gap and explicit LTR/RTL paragraph direction. Original text and existing path/warp metadata are retained. Column layout uses complete shaped paragraph line slices, so effects can be clipped at column boundaries; cap body does not wrap below the initial. Full vertical complex-script typesetting and wrapped drop caps remain pending. CI and device QA required.
