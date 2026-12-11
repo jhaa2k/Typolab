@@ -78,3 +78,6 @@ Fixes the v1.7 SVG menu static-analysis error. Four-corner bilinear gradient fil
 
 ## 1.9 Advanced transform and photo tools
 Responsive Add menu constrained to available height, with scrolling regression coverage. Compatible variable fonts can use weight, width, optical size and slant axes. Affine skew and independent horizontal/vertical stretch are included in canvas transforms, hit testing and selected SVG export. Added local pixelation and posterization with original alpha retention, plus bounded dot/grid/diagonal background pattern overlays. Variable axes require suitable font files; affine distortion is not a four-corner perspective mesh. Pixelation and posterization use derived images, not AI.
+
+## 2.0 Optical finishing
+Adds highlight-threshold bloom, RGB channel separation on opaque compositions, and customizable duotone grading. Optical passes reuse a recorded artwork picture; default zero effects do not incur additional passes. Transparent exports skip RGB splitting to preserve alpha; bloom can extend transparency as a glow. Duotone applies to the composed artwork after existing grading. Build concurrency no longer cancels an already-running build when a new main commit arrives. Physical-device performance still needs testing.

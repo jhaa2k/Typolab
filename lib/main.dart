@@ -928,6 +928,9 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Color wash',()=>[projectRange('Strength','colorWash',0,0,1),colorButton('Wash color',p.color('washColor',0xff7a5cff),(v)=>change(()=>p.extra['washColor']=v))]),
     card('Scanlines',()=>[projectRange('Opacity','scanlines',0,0,1),projectRange('Spacing','scanSpacing',10,2,100)]),
     card('Halftone dots',()=>[projectRange('Opacity','halftone',0,0,1),projectRange('Spacing','dotSpacing',24,6,100),projectRange('Dot size','dotSize',.35,.05,.95),colorButton('Dot color',p.color('dotColor',0xff000000),(v)=>change(()=>p.extra['dotColor']=v))]),
+    card('Optical bloom',()=>[projectRange('Intensity','bloomAmount',0,0,1),projectRange('Radius','bloomRadius',20,1,80),projectRange('Highlight threshold','bloomThreshold',.65,0,.95),const Text('Soft glow from bright areas of your artwork. Higher thresholds preserve dark details.')]),
+    card('RGB split',()=>[projectRange('Separation','rgbDistance',0,0,60),projectRange('Direction','rgbAngle',0,0,360),projectRange('Strength','rgbStrength',1,0,1),const Text('Red and blue channels shift around green. Applied to opaque artwork; disabled in transparent exports to protect alpha.')]),
+    card('Duotone',()=>[projectRange('Strength','duotoneAmount',0,0,1),colorButton('Shadow color',p.color('duotoneDark',0xff17223b),(v)=>change(()=>p.extra['duotoneDark']=v)),colorButton('Highlight color',p.color('duotoneLight',0xffffbf69),(v)=>change(()=>p.extra['duotoneLight']=v))]),
     card('Light leak',()=>[projectRange('Amount','lightLeak',0,0,1),projectRange('Horizontal center','leakX',.8,0,1),projectRange('Vertical center','leakY',.2,0,1),projectRange('Radius','leakRadius',.7,.1,2),colorButton('Light color',p.color('leakColor',0xffff8b45),(v)=>change(()=>p.extra['leakColor']=v))])
   ]);
   Future<void> enhancePhoto(Layer layer,String operation)async{

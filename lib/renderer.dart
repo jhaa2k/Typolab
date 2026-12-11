@@ -10,6 +10,7 @@ import 'vector_tools.dart';
 import 'svg_import.dart';
 import 'rich_type.dart';
 import 'studio_effects.dart';
+import 'optical_effects.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
@@ -252,6 +253,27 @@ class StudioRenderer {
     if(project.flag('bgGradient')){final a=rad(project.number('bgAngle',90,0,360)),v=Offset(math.cos(a)*r.width/2,math.sin(a)*r.height/2);p.shader=ui.Gradient.linear(r.center-v,r.center+v,[Color(project.bg),Color(project.color('bg2',0xff536735))]);}
     c.drawRect(r,p);backgroundPattern(c,r,project,preview:preview);
   }
+  void _paintArtwork(Canvas c,Rect r,bool transparent){
+    if(!transparent)background(c,r);
+    for(var i=0;i<project.layers.length;i++){
+      final l=project.layers[i];if(!l.visible)continue;
+      // Repaint the lower composite into a clipped blur layer for frosted shapes.
+      if(l.type=='shape'&&l.glass>0){
+        final transform=matrix(l),clip=shape(l,bounds(l)).transform(transform.storage);
+        c.save();c.clipPath(clip);
+        c.saveLayer(null,Paint()..imageFilter=ui.ImageFilter.blur(sigmaX:l.glass/2,sigmaY:l.glass/2));
+        if(!transparent)background(c,r);
+        for(var j=0;j<i;j++){layer(c,project.layers[j]);}
+        c.restore();c.restore();
+      }
+      if(l.flag('clipBelow')&&i>0){
+        final below=project.layers[i-1];
+        c.saveLayer(r,Paint());layer(c,l);
+        c.saveLayer(r,Paint()..blendMode=BlendMode.dstIn);
+        final mask=Layer.fromJson(below.toJson())..blend=0;layer(c,mask);c.restore();c.restore();
+      }else{layer(c,l);}
+    }
+  }
   void paint(Canvas c,{bool? transparent,Set<String> selected=const {},bool grid=false,bool checker=false}){
     _bounds.clear();
     final size=Size(project.width.toDouble(),project.height.toDouble()),r=Offset.zero&size;
@@ -263,29 +285,26 @@ class StudioRenderer {
     }
     final grading=Layer('global','shape','Global',0,0)..brightness=project.number('brightness',100,0,200)..contrast=project.number('contrast',100,0,200)..saturation=project.number('saturation',100,0,200)..hue=project.number('hue',0,-180,180);
     grading.extra['warmth']=project.number('warmth',0,-100,100);
-    final globalFilter=filter(grading);
+    final baseFilter=filter(grading);
+    final tone=duotoneMatrix(project);
+    final globalFilter=tone==null?baseFilter:ColorFilter.matrix(tone);
+    // Preserve the existing grading when duotone is active by nesting filters.
+    final nestedGrade=tone!=null?baseFilter:null;
     // Isolate artwork from the checkerboard, and apply post effects before the guides.
-    final isolate=globalFilter!=null||((transparent??project.transparent)&&(checker||project.number('vignette',0)>0||project.number('grain',0)>0||project.number('scanlines',0)>0||project.number('halftone',0)>0||project.number('lightLeak',0)>0||project.number('colorWash',0)>0));
+    final isolate=globalFilter!=null||((transparent??project.transparent)&&(checker||project.number('vignette',0)>0||project.number('grain',0)>0||project.number('scanlines',0)>0||project.number('halftone',0)>0||project.number('lightLeak',0)>0||project.number('colorWash',0)>0||project.number('bloomAmount',0)>0));
     if(isolate)c.saveLayer(r,Paint()..colorFilter=globalFilter);
-    if(!(transparent??project.transparent))background(c,r);
-    for(var i=0;i<project.layers.length;i++){
-      final l=project.layers[i];if(!l.visible)continue;
-      // Repaint the lower composite into a clipped blur layer for frosted shapes.
-      if(l.type=='shape'&&l.glass>0){
-        final transform=matrix(l),clip=shape(l,bounds(l)).transform(transform.storage);
-        c.save();c.clipPath(clip);
-        c.saveLayer(null,Paint()..imageFilter=ui.ImageFilter.blur(sigmaX:l.glass/2,sigmaY:l.glass/2));
-        if(!(transparent??project.transparent))background(c,r);
-        for(var j=0;j<i;j++){layer(c,project.layers[j]);}
-        c.restore();c.restore();
-      }
-      if(l.flag('clipBelow')&&i>0){
-        final below=project.layers[i-1];
-        c.saveLayer(r,Paint());layer(c,l);
-        c.saveLayer(r,Paint()..blendMode=BlendMode.dstIn);
-        final mask=Layer.fromJson(below.toJson())..blend=0;layer(c,mask);c.restore();c.restore();
-      }else{layer(c,l);}
-    }
+    if(nestedGrade!=null)c.saveLayer(r,Paint()..colorFilter=nestedGrade);
+    final alphaBackground=transparent??project.transparent;
+    final bloom=project.number('bloomAmount',0,0,1);
+    final rgb=alphaBackground?0.0:project.number('rgbDistance',0,0,60)*project.number('rgbStrength',1,0,1);
+    if(bloom>0||rgb>0){
+      final recorder=ui.PictureRecorder(),recording=Canvas(recorder,r);
+      _paintArtwork(recording,r,alphaBackground);
+      final picture=recorder.endRecording();
+      try{
+        drawOpticalArtwork(c,r,picture,project,transparent:alphaBackground,preview:preview,previewZoom:previewZoom);
+      }finally{picture.dispose();}
+    }else{_paintArtwork(c,r,alphaBackground);}
     final vig=project.number('vignette',0,0,1);
     if(vig>0)c.drawRect(r,Paint()..blendMode=BlendMode.srcATop..shader=ui.Gradient.radial(r.center,math.sqrt(r.width*r.width+r.height*r.height)/2,[Colors.transparent,Colors.transparent,Color(project.color('vignetteColor',0xff000000)).withOpacity(vig)],[0,project.number('vignetteMid',.55,0,.95),1]));
     final grain=project.number('grain',0,0,1);
@@ -309,6 +328,7 @@ class StudioRenderer {
     final leak=project.number('lightLeak',0,0,1);
     if(leak>0){c.drawRect(r,Paint()..blendMode=BlendMode.srcATop..shader=ui.Gradient.radial(Offset(r.width*project.number('leakX',.8,0,1),r.height*project.number('leakY',.2,0,1)),math.max(r.width,r.height)*project.number('leakRadius',.7,.1,2),[Color(project.color('leakColor',0xffff8b45)).withOpacity(leak),Colors.transparent]));}
     final wash=project.number('colorWash',0,0,1);if(wash>0)c.drawRect(r,Paint()..blendMode=BlendMode.srcATop..color=Color(project.color('washColor',0xff7a5cff)).withOpacity(wash));
+    if(nestedGrade!=null)c.restore();
     if(isolate)c.restore();
     if(grid){final p=Paint()..color=accent.withOpacity(.25)..strokeWidth=1.5;
       for(double x=0;x<size.width;x+=size.width/project.number('gridCols',8,1,50)){c.drawLine(Offset(x,0),Offset(x,size.height),p);}
