@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'model.dart';
 import 'pattern_studio.dart';
+import 'procedural_textures.dart';
 import 'text_path.dart';
 import 'material_studio.dart';
 import 'text_warp.dart';
@@ -374,11 +375,11 @@ class StudioRenderer {
   }
   Path patternPath(Path path,Layer l)=>l.flag('dashed')?dashPath(path,l.number('dashLength',24,2,200),l.number('dashGap',12,2,200),l.number('dashOffset',0,0,400)):path;
   void background(Canvas c,Rect r){
-    if(project.flag('bgFreeform')){drawFreeform(c,r,readGradientPoints(project.extra['bgFreeformPoints'],fallback:[project.bg,0xff5876a7,0xffca6299,0xff222b53]),project.number('bgFreeformPower',2,1,5),preview:preview);backgroundPattern(c,r,project,preview:preview);return;}
-    if(project.flag('bgMesh')){drawMesh(c,r,[Color(project.color('bgMeshTL',project.bg)),Color(project.color('bgMeshTR',0xff5876a7)),Color(project.color('bgMeshBL',0xffca6299)),Color(project.color('bgMeshBR',0xff222b53))],preview:preview);backgroundPattern(c,r,project,preview:preview);return;}
+    if(project.flag('bgFreeform')){drawFreeform(c,r,readGradientPoints(project.extra['bgFreeformPoints'],fallback:[project.bg,0xff5876a7,0xffca6299,0xff222b53]),project.number('bgFreeformPower',2,1,5),preview:preview);backgroundPattern(c,r,project,preview:preview);drawBackgroundTexture(c,r,project);return;}
+    if(project.flag('bgMesh')){drawMesh(c,r,[Color(project.color('bgMeshTL',project.bg)),Color(project.color('bgMeshTR',0xff5876a7)),Color(project.color('bgMeshBL',0xffca6299)),Color(project.color('bgMeshBR',0xff222b53))],preview:preview);backgroundPattern(c,r,project,preview:preview);drawBackgroundTexture(c,r,project);return;}
     final p=Paint()..color=Color(project.bg);
     if(project.flag('bgGradient')){final a=rad(project.number('bgAngle',90,0,360)),v=Offset(math.cos(a)*r.width/2,math.sin(a)*r.height/2);p.shader=ui.Gradient.linear(r.center-v,r.center+v,[Color(project.bg),Color(project.color('bg2',0xff536735))]);}
-    c.drawRect(r,p);backgroundPattern(c,r,project,preview:preview);
+    c.drawRect(r,p);backgroundPattern(c,r,project,preview:preview);drawBackgroundTexture(c,r,project);
   }
   void _paintArtwork(Canvas c,Rect r,bool transparent){
     if(!transparent)background(c,r);

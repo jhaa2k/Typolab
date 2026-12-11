@@ -24,6 +24,7 @@ String? vectorDocumentIssue(Project p,{required bool transparent}){
   }
   if(!transparent&&p.number('rgbDistance',0)>0&&p.number('rgbStrength',1)>0)return 'RGB split';
   if(!transparent&&(p.flag('bgMesh')||p.flag('bgFreeform')||(p.extra['bgPattern']!=null&&p.extra['bgPattern']!='None'&&p.number('patternOpacity',.2)>0)))return 'Advanced background';
+  if(!transparent&&p.extra['bgTextureType']!=null&&p.extra['bgTextureType']!='None'&&p.number('bgTextureOpacity',.45)>0)return 'Procedural background texture';
   final engine=StudioRenderer(p,{});
   for(final l in p.layers.where((l)=>l.visible&&l.opacity>0)){
     if(l.type!='shape')return '${l.name}: ${l.type} layer';

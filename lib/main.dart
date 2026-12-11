@@ -33,6 +33,7 @@ import 'studio_color_picker.dart';
 import 'pixel_workbench.dart';
 import 'pixel_photo.dart';
 import 'pattern_studio.dart';
+import 'procedural_textures.dart';
 import 'text_path.dart';
 import 'material_studio.dart';
 import 'text_warp.dart';
@@ -318,6 +319,26 @@ class _EditorScreenState extends State<EditorScreen>{
       await replaceProject(next);if(!mounted)return;
       scheduleSave();notice('Project opened');
     }catch(e){notice('Import failed: $e');}
+  }
+  Future<void> exportTextureTile(Layer l)async{
+    if(busy||replacingProject||!isProceduralTexture(l.option('fillPattern','None')))return;
+    final project=p,recipe=TextureRecipe.fromLayer(l);
+    final size=await settledDialog<int>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Seamless PNG tile'),children:[
+      const Padding(padding:EdgeInsets.fromLTRB(24,0,24,8),child:Text('Exports the unrotated repeating texture with its selected colors and opacity.')),
+      for(final n in [256,512,1024])SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,n),child:Text('$n × $n px')),
+    ]));
+    if(size==null||!mounted||!identical(project,p)||busy||replacingProject)return;
+    setState(()=>busy=true);
+    ui.Picture? picture;ui.Image? image;
+    try{
+      final recorder=ui.PictureRecorder(),canvas=Canvas(recorder);
+      drawTextureTile(canvas,Rect.fromLTWH(0,0,size.toDouble(),size.toDouble()),recipe);
+      picture=recorder.endRecording();image=await picture.toImage(size,size);
+      final bytes=await image.toByteData(format:ui.ImageByteFormat.png);
+      if(bytes==null)throw StateError('Tile encoder returned no bytes');
+      await saveArtwork(bytes.buffer.asUint8List(bytes.offsetInBytes,bytes.lengthInBytes),'png');
+    }catch(e){if(mounted)notice('Texture export: $e');}
+    finally{image?.dispose();picture?.dispose();if(mounted)setState(()=>busy=false);}
   }
   Future<String?> saveArtwork(Uint8List bytes,String ext,{bool share=false})async{
     if(bytes.isEmpty)throw StateError('Export produced no data');
@@ -795,6 +816,15 @@ class _EditorScreenState extends State<EditorScreen>{
       if(l.option('fillPattern','None')!='None')...[
         colorButton('Pattern color',l.color('fillPatternColor',0xffffffff),(v)=>update((e)=>e.extra['fillPatternColor']=v)),
         extraRange(l,'Spacing','fillPatternSpacing',36,6,240),extraRange(l,'Density','fillPatternDensity',.35,.05,.95),extraRange(l,'Opacity','fillPatternOpacity',.45,0,1),extraRange(l,'Rotation','fillPatternAngle',0,0,360),
+        if(isProceduralTexture(l.option('fillPattern','None')))...[
+          colorButton('Second color',l.color('fillPatternColor2',0xff23262b),(v)=>update((e)=>e.extra['fillPatternColor2']=v)),
+          extraRange(l,'Seed','fillPatternSeed',137,0,9999),
+          extraRange(l,'Detail','fillPatternDetail',.5,0,1),
+          extraRange(l,'Contrast','fillPatternContrast',1,0,2),
+          button('New seed',Icons.shuffle,l.locked?null:()=>update((e)=>e.extra['fillPatternSeed']=math.Random().nextInt(10000))),
+          button('Save seamless tile',Icons.download_outlined,()=>exportTextureTile(l)),
+          const Text('Repeats are bounded on large artwork. Tile export uses the exact texture recipe without artwork rotation.',style:TextStyle(fontSize:11)),
+        ],
         button('Reset pattern',Icons.restart_alt,()=>update((e){for(final k in patternKeys)e.extra.remove(k);})),
       ],
     ]),
@@ -860,6 +890,22 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Canvas size',()=>[button('${p.width} × ${p.height} · Custom',Icons.aspect_ratio,customSize),const SizedBox(height:8),
       row([for(final s in [('Instagram',1080,1350),('Story',1080,1920),('Square',1080,1080),('Thumbnail',1920,1080),('Facebook',1200,630),('Poster',1800,2400),('A4',2480,3508),('4K',3840,2160),('X header',1500,500),('LinkedIn',1584,396),('YouTube banner',2560,1440)])button('${s.$1} · ${s.$2}×${s.$3}',Icons.crop_free,()=>resize(s.$2,s.$3))])]),
     card('Background',()=>[toggle('Smart resize',p.flag('smartResize'),(v)=>change(()=>p.extra['smartResize']=v)),toggle('Gradient background',p.flag('bgGradient'),(v)=>change(()=>p.extra['bgGradient']=v)),if(p.flag('bgGradient'))...[colorButton('Second color',p.color('bg2',0xff536735),(v)=>change(()=>p.extra['bg2']=v)),projectRange('Angle','bgAngle',90,0,360)],button('Image backdrop',Icons.image_outlined,backgroundImage),colorButton('Background color',p.bg,(v)=>change(()=>p.bg=v)),toggle('Transparent canvas',p.transparent,(v)=>change(()=>p.transparent=v)),toggle('Grid overlay',grid,(v)=>workspaceChange(()=>grid=v)),toggle('Center and edge snapping',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Show snap guides',showGuides,(v)=>workspaceChange(()=>showGuides=v))]),
+    card('Background texture',()=>[
+      pick('Texture',p.extra['bgTextureType']?.toString()??'None',['None',...textureNames],(v)=>change(()=>p.extra['bgTextureType']=v)),
+      if(isProceduralTexture(p.extra['bgTextureType']?.toString()??'None'))...[
+        colorButton('First color',p.color('bgTextureColor',0xffffffff),(v)=>change(()=>p.extra['bgTextureColor']=v)),
+        colorButton('Second color',p.color('bgTextureColor2',0xff23262b),(v)=>change(()=>p.extra['bgTextureColor2']=v)),
+        projectRange('Spacing','bgTextureSpacing',36,6,240),
+        projectRange('Density','bgTextureDensity',.35,.05,.95),
+        projectRange('Opacity','bgTextureOpacity',.45,0,1),
+        projectRange('Rotation','bgTextureAngle',0,0,360),
+        projectRange('Seed','bgTextureSeed',137,0,9999,integer:true),
+        projectRange('Detail','bgTextureDetail',.5,0,1),
+        projectRange('Contrast','bgTextureContrast',1,0,2),
+        button('Save seamless tile',Icons.download_outlined,()=>exportTextureTile(backgroundTextureLayer(p))),
+        button('Reset texture',Icons.restart_alt,()=>change((){for(final k in backgroundTextureKeys)p.extra.remove(k);})),
+      ],
+    ]),
     card('Background pattern',()=>[pick('Pattern',p.extra['bgPattern'] is String?p.extra['bgPattern'] as String:'None',['None','Dots','Grid','Diagonal'],(v)=>change(()=>p.extra['bgPattern']=v)),projectRange('Spacing','patternSpacing',48,8,200),projectRange('Thickness','patternWidth',2,1,20),projectRange('Opacity','patternOpacity',.2,0,1),colorButton('Pattern color',p.color('patternColor',0xffffffff),(v)=>change(()=>p.extra['patternColor']=v))]),
     card('Freeform background',()=>[toggle('Enable color points',p.flag('bgFreeform'),(v)=>change(()=>p.extra['bgFreeform']=v)),button('Edit background points',Icons.gradient,()=>freeformDialog(null)),projectRange('Blend falloff','bgFreeformPower',2,1,5)]),
     card('Mesh background',()=>[toggle('Four-corner gradient',p.flag('bgMesh'),(v)=>change(()=>p.extra['bgMesh']=v)),for(final item in [('Top left','bgMeshTL',p.bg),('Top right','bgMeshTR',0xff5876a7),('Bottom left','bgMeshBL',0xffca6299),('Bottom right','bgMeshBR',0xff222b53)])colorButton(item.$1,p.color(item.$2,item.$3),(v)=>change(()=>p.extra[item.$2]=v))]),

@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'model.dart';
+import 'procedural_textures.dart';
 
-const patternNames=['None','Dots','Stripes','Checker','Grid','Concentric','Waves'];
-const patternKeys=['fillPattern','fillPatternColor','fillPatternSpacing','fillPatternDensity','fillPatternOpacity','fillPatternAngle'];
+const patternNames=['None','Dots','Stripes','Checker','Grid','Concentric','Waves',...textureNames];
+const patternKeys=['fillPattern','fillPatternColor','fillPatternSpacing','fillPatternDensity','fillPatternOpacity','fillPatternAngle',...textureExtraKeys];
 bool hasFillPattern(Layer l)=>patternNames.skip(1).contains(l.option('fillPattern','None'))&&l.number('fillPatternOpacity',.45,0,1)>0;
 void drawFillPattern(Canvas c,Rect bounds,Layer l,{bool preview=false}){
   if(!hasFillPattern(l)||bounds.isEmpty||!bounds.width.isFinite||!bounds.height.isFinite)return;
+  if(isProceduralTexture(l.option('fillPattern','None'))){drawProceduralTexture(c,bounds,l);return;}
   final pattern=l.option('fillPattern','None'),density=l.number('fillPatternDensity',.35,.05,.95);
   final color=Color(l.color('fillPatternColor',0xffffffff));
   final paint=Paint()..color=color.withOpacity(color.opacity*l.number('fillPatternOpacity',.45,0,1));

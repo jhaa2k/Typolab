@@ -136,3 +136,6 @@ Tone Studio now includes radial zoom/spin blur, signed lens distortion, zoom com
 
 ## v4.8 implementation update
 Added Detail and Retouch tabs to Tone Studio: edge-aware smoothing, unsharp mask, clone brush and approximate local-luminance healing. Retouch recipes are normalized, source/target dabs with size, softness, opacity and stroke groups; up to 120 dabs, undo and clear. Source is the pre-retouch graded image. Processing remains local and isolate-based. Retouch preview updates after strokes; no content-aware fill. Existing 12 MP input guard remains. CI and device QA required.
+
+## v4.9 implementation update
+Pattern Studio now includes six deterministic periodic textures with two colors, seed, detail, contrast and existing pattern properties. Same texture engine supports canvas backgrounds. Seamless transparent PNG tile output at 256/512/1024, with rotation applied only in the artwork. Mesh resolution and repeat count are bounded. Image-to-pattern cropping and a dedicated tile node editor remain pending. CI/device QA required.

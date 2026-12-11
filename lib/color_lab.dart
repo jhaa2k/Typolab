@@ -125,8 +125,8 @@ class _Loupe extends CustomPainter{
   }
   @override bool shouldRepaint(covariant _Loupe old)=>old.image!=image||old.x!=x||old.y!=y;
 }
-const _layerColors={'meshTL','meshTR','meshBL','meshBR','badgeColor','badgeStrokeColor','pxOrnamentColor','fillPatternColor','strokeGradientEnd','innerLightColor','innerShadeColor','longShadowColor','glowColor','pxReflectionTint','pxDepthEnd','objectSide','overlayColor','materialTint'};
-const _projectColors={'bg2','patternColor','bgMeshTL','bgMeshTR','bgMeshBL','bgMeshBR','vignetteColor','washColor','dotColor','duotoneDark','duotoneLight','leakColor'};
+const _layerColors={'meshTL','meshTR','meshBL','meshBR','badgeColor','badgeStrokeColor','pxOrnamentColor','fillPatternColor','fillPatternColor2','strokeGradientEnd','innerLightColor','innerShadeColor','longShadowColor','glowColor','pxReflectionTint','pxDepthEnd','objectSide','overlayColor','materialTint'};
+const _projectColors={'bg2','patternColor','bgTextureColor','bgTextureColor2','bgMeshTL','bgMeshTR','bgMeshBL','bgMeshBR','vignetteColor','washColor','dotColor','duotoneDark','duotoneLight','leakColor'};
 /// Only explicit color properties. Never traverse arbitrary IDs, numbers or assets.
 void visitEditableColors(Project p,int Function(int) map){
   int update(int color)=>color>=0&&color<=0xffffffff?map(color):color;
