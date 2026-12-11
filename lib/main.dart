@@ -27,6 +27,7 @@ import 'project_library.dart';
 import 'image_memory.dart';
 import 'perspective.dart';
 import 'freeform_gradient.dart';
+import 'document_svg.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -272,7 +273,9 @@ class _EditorScreenState extends State<EditorScreen>{
       return SafeArea(child:Padding(padding:const EdgeInsets.all(20),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('Export artwork',style:Theme.of(ctx).textTheme.headlineSmall),
         const SizedBox(height:12),
-        row(['PNG','JPG','WEBP','PDF'].map((f)=>ChoiceChip(label:Text(f),selected:f==format,onSelected:(_)=>setLocal(()=>format=f))).toList()),
+        row(['PNG','JPG','WEBP','PDF','SVG Vector','SVG Artwork'].map((f)=>ChoiceChip(label:Text(f),selected:f==format,onSelected:(_)=>setLocal(()=>format=f))).toList()),
+        if(format=='SVG Vector')const Padding(padding:EdgeInsets.only(top:8),child:Text('Editable vector document for supported shape layers and linear/radial gradients. Unsupported layers or effects must be removed or exported using SVG Artwork.')),
+        if(format=='SVG Artwork')const Padding(padding:EdgeInsets.only(top:8),child:Text('Preserves rendered appearance by embedding a PNG in an SVG file. Not independently editable vector layers.')),
         const SizedBox(height:12),const Text('Output scale'),
         row([1.0,2.0,3.0,4.0].map((s)=>ChoiceChip(label:Text('${s.toInt()}×'),selected:s==scale,onSelected:(_)=>setLocal(()=>scale=s))).toList()),
         SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Custom output dimensions'),value:custom,onChanged:(v)=>setLocal(()=>custom=v)),
@@ -293,6 +296,10 @@ class _EditorScreenState extends State<EditorScreen>{
     final exportCache=<String,ui.Image>{};
     try{
       final document=Project()..restore(p.snapshot());document.assets.addAll(p.assets);
+      if(format=='SVG Vector'){
+        final svg=buildVectorDocument(document,w,h,transparent:transparent);
+        await shareFile(Uint8List.fromList(utf8.encode(svg)),'svg');notice('Editable SVG prepared');return;
+      }
       await prepareExportImages(document,exportCache,w,h);
       if(!mounted)return;
       output=await StudioRenderer(document,exportCache).renderImage(w,h,format=='JPG'?false:transparent);
@@ -303,7 +310,8 @@ class _EditorScreenState extends State<EditorScreen>{
       if(format=='WEBP'){final encoded=await const MethodChannel('typolab/export').invokeMethod<Uint8List>('webp',{'png':bytes,'quality':quality,'lossless':transparent});if(encoded==null)throw StateError('WebP conversion failed');bytes=encoded;}
       if(format=='PDF'){final doc=pw.Document();final memory=pw.MemoryImage(bytes);
         doc.addPage(pw.Page(pageFormat:PdfPageFormat(w/dpi*72,h/dpi*72,marginAll:0),build:(_)=>pw.Image(memory,fit:pw.BoxFit.fill)));bytes=await doc.save();}
-      await shareFile(bytes,format.toLowerCase());notice('Export prepared');
+      if(format=='SVG Artwork'){bytes=await compute(svgArtworkBytes,(bytes,w,h));await shareFile(bytes,'svg');}
+      else{await shareFile(bytes,format.toLowerCase());}notice('Export prepared');
     }catch(e){notice('Export failed: $e');}finally{output?.dispose();for(final image in exportCache.values){image.dispose();}if(mounted)setState(()=>busy=false);}
   }
   void gestureStart(ScaleStartDetails d,double zoom){
