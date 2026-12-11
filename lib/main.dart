@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
-import 'package:archive/archive.dart';
 import 'package:qr/qr.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -24,6 +23,7 @@ import 'vector_tools.dart';
 import 'svg_import.dart';
 import 'rich_type.dart';
 import 'studio_effects.dart';
+import 'project_library.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -74,7 +74,10 @@ class _EditorScreenState extends State<EditorScreen>{
   String get currentPropertyQuery=>propertyQueryPanel==panel?propertyQuery:'';
   final guidePosition=ValueNotifier<Offset?>(null);
   bool showGuides=true;
-  Future<List<File>>? savedVersions;
+  Future<List<LibraryEntry>>? savedVersions;
+  String librarySort='Recent',libraryCategory='All';bool favoritesOnly=false;
+  final librarySearch=TextEditingController();
+  bool libraryWorking=false;
   void showPanel(String next, {String? section}) => setState(() {
     if(panel!=next)propertyQuery='';
     panel = next;
@@ -96,7 +99,7 @@ class _EditorScreenState extends State<EditorScreen>{
   StudioRenderer get renderer=>StudioRenderer(p,images);
   String uid()=> 'l'+DateTime.now().microsecondsSinceEpoch.toString()+'_'+(sequence++).toString();
   @override void initState(){super.initState(); load();}
-  @override void dispose(){saveTimer?.cancel();canvasRevision.dispose();guidePosition.dispose();for(final im in images.values){im.dispose();}super.dispose();}
+  @override void dispose(){saveTimer?.cancel();librarySearch.dispose();canvasRevision.dispose();guidePosition.dispose();for(final im in images.values){im.dispose();}super.dispose();}
   Future<File> storage()async=>File('${(await getApplicationDocumentsDirectory()).path}/typolab.json');
   Future<T?> settledDialog<T>({required BuildContext context,required WidgetBuilder builder})async{
     if(!mounted||!context.mounted)return null;
@@ -240,7 +243,7 @@ class _EditorScreenState extends State<EditorScreen>{
       if(result==null)return;final f=result.files.single;
       final bytes=f.bytes??await File(f.path!).readAsBytes();
       if(bytes.length>100*1024*1024)throw const FormatException('Project too large');
-      final next=decodeBundle(bytes);
+      final next=Project.decode(await compute(decodeProjectArchive,bytes));
       await replaceProject(next);if(!mounted)return;
       scheduleSave();notice('Project opened');
     }catch(e){notice('Import failed: $e');}
@@ -252,21 +255,8 @@ class _EditorScreenState extends State<EditorScreen>{
     await file.writeAsBytes(bytes,flush:true);
     await Share.shareXFiles([XFile(file.path)]);
   }
-  Uint8List bundle(Project project){
-    final bytes=utf8.encode(project.encode()),archive=Archive()..addFile(ArchiveFile('project.json',bytes.length,bytes));
-    return Uint8List.fromList(ZipEncoder().encodeBytes(archive));
-  }
-  Project decodeBundle(Uint8List bytes){
-    if(bytes.length>=2&&bytes[0]==80&&bytes[1]==75){
-      final zip=ZipDecoder().decodeBytes(bytes);
-      final file=zip.files.where((f)=>f.name=='project.json').firstOrNull;
-      if(file==null||file.size>100*1024*1024)throw const FormatException('Invalid project bundle');
-      return Project.decode(utf8.decode(file.content as List<int>));
-    }
-    return Project.decode(utf8.decode(bytes));
-  }
   Future<void> saveProject()async{
-    try{await shareFile(bundle(p),'tlp');}catch(e){notice('Project export failed: $e');}
+    try{final document={...p.document(),'version':1,'assets':Map<String,String>.of(p.assets),'fonts':Map<String,String>.of(p.fonts)};final raw=await compute<Map<String,dynamic>,String>(jsonEncode,document);await shareFile(await compute(encodeProjectArchive,raw),'tlp');}catch(e){notice('Project export failed: $e');}
   }
   Future<void> newProject()async{
     final yes=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('New project?'),content:const Text('Export the current project first if you want to keep it.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('New'))]));
@@ -996,12 +986,59 @@ class _EditorScreenState extends State<EditorScreen>{
     try{final f=await storage(),backup=File('${f.path}.recovery');if(!await backup.exists()){notice('No recovery snapshot');return;}final next=Project.decode(await backup.readAsString());await replaceProject(next);if(!mounted)return;notice('Recovered previous autosave');}catch(e){notice('Recovery failed: $e');}
   }
   Future<Directory> projectDir()async{final dir=Directory('${(await getApplicationDocumentsDirectory()).path}/projects');await dir.create(recursive:true);return dir;}
+  void refreshLibrary(){if(mounted)setState(()=>savedVersions=versions());}
   Future<void> checkpoint()async{
-    try{final dir=await projectDir(),name=p.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'),'_');final file=File('${dir.path}/${name}_${DateTime.now().millisecondsSinceEpoch}.tlp');await file.writeAsBytes(bundle(p),flush:true);notice('Project version saved');if(mounted)setState(()=>savedVersions=versions());}catch(e){notice('Version save failed: $e');}
+    if(libraryWorking||busy)return;
+    setState(()=>libraryWorking=true);
+    try{
+      final document={...p.document(),'version':1,'assets':Map<String,String>.of(p.assets),'fonts':Map<String,String>.of(p.fonts)},name=p.name;
+      final raw=await compute<Map<String,dynamic>,String>(jsonEncode,document);
+      final dir=await projectDir(),bytes=await compute(encodeProjectArchive,raw);
+      await ProjectLibrary(dir).save(bytes,name);
+      notice('Project version saved');refreshLibrary();
+    }catch(e){notice('Version save failed: $e');}
+    finally{if(mounted)setState(()=>libraryWorking=false);}
   }
-  Future<List<File>> versions()async{final dir=await projectDir();final files=await dir.list().where((e)=>e is File&&e.path.endsWith('.tlp')).cast<File>().toList();files.sort((a,b)=>b.lastModifiedSync().compareTo(a.lastModifiedSync()));return files;}
-  Future<void> openVersion(File file)async{
-    try{final next=decodeBundle(await file.readAsBytes());await replaceProject(next);if(!mounted)return;scheduleSave();notice('Project version opened');}catch(e){notice('Open failed: $e');}
+  Future<List<LibraryEntry>> versions()async=>ProjectLibrary(await projectDir()).entries();
+  Future<void> manageVersion(LibraryEntry entry,String action)async{
+    if(libraryWorking||busy)return;
+    final store=ProjectLibrary(await projectDir());
+    if(!mounted)return;
+    String? input;
+    if(action=='Rename'||action=='Category'){
+      final c=TextEditingController(text:action=='Rename'?entry.name:entry.category);
+      input=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(action=='Rename'?'Rename saved design':'Set category'),content:TextField(controller:c,maxLength:80,autofocus:true,decoration:InputDecoration(hintText:action=='Rename'?'Design name':'Example: Thumbnails')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Save'))]));
+      c.dispose();if(input==null||!mounted)return;if(action=='Rename'&&input.isEmpty)return;
+    }
+    if(action=='Delete'){
+      final ok=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Delete saved version?'),content:Text('Remove “${entry.name}” from the local library? The open canvas is not affected.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Delete'))]));
+      if(ok!=true||!mounted)return;
+    }
+    setState(()=>libraryWorking=true);
+    try{
+      switch(action){
+        case 'Rename':await store.update(entry,name:input);break;
+        case 'Category':await store.update(entry,category:input);break;
+        case 'Favorite':await store.update(entry,favorite:!entry.favorite);break;
+        case 'Duplicate':await store.duplicate(entry);break;
+        case 'Share':await Share.shareXFiles([XFile(entry.file.path)]);break;
+        case 'Delete':await store.delete(entry);break;
+      }
+      refreshLibrary();
+    }catch(e){notice('Library action failed: $e');}finally{if(mounted)setState(()=>libraryWorking=false);}
+  }
+  Future<void> openVersion(LibraryEntry entry)async{
+    if(libraryWorking||busy)return;
+    final ok=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text('Open ${entry.name}?'),content:const Text('Opening this version replaces the current canvas. Save a version first if you want to keep your current work.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Open'))]));
+    if(ok!=true||!mounted)return;
+    setState(()=>libraryWorking=true);
+    try{
+      final bytes=await entry.file.readAsBytes();
+      if(bytes.length>100*1024*1024)throw const FormatException('Project too large');
+      final raw=await compute(decodeProjectArchive,bytes);
+      final next=Project.decode(raw)..name=entry.name;
+      await replaceProject(next);if(!mounted)return;scheduleSave();notice('Project version opened');
+    }catch(e){notice('Open failed: $e');}finally{if(mounted)setState(()=>libraryWorking=false);}
   }
   List<int> get brandColors=>p.extra['palette'] is List?(p.extra['palette'] as List).whereType<int>().take(40).toList():[0xffb9f56a,0xff101215,0xffffffff];
   Future<void> applyStarter(StarterDesign template)async{
@@ -1018,13 +1055,23 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Widget projectsPanel()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     card('My projects',()=>[row([button('New',Icons.note_add_outlined,newProject),button('Import',Icons.folder_open,importProject),button('Save version',Icons.save_outlined,checkpoint),button('Share .tlp',Icons.ios_share,saveProject)]),
-      TextField(onChanged:(v)=>setState(()=>projectQuery=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search saved versions')),
-      FutureBuilder<List<File>>(future:savedVersions??=versions(),builder:(ctx,snapshot){
+      TextField(controller:librarySearch,onChanged:(v)=>setState(()=>projectQuery=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search designs or categories')),
+      if(libraryWorking)const LinearProgressIndicator(),
+      row([FilterChip(label:const Text('Favorites'),avatar:const Icon(Icons.star_border,size:16),selected:favoritesOnly,onSelected:(v)=>setState(()=>favoritesOnly=v)),button('Refresh',Icons.refresh,libraryWorking?null:refreshLibrary)]),
+      pick('Sort by',librarySort,['Recent','Oldest','Name','Size'],(v)=>setState(()=>librarySort=v)),
+      FutureBuilder<List<LibraryEntry>>(future:savedVersions??=versions(),builder:(ctx,snapshot){
         if(snapshot.hasError)return const Text('Could not read saved projects');
         if(!snapshot.hasData)return const LinearProgressIndicator();
-        final files=snapshot.data!.where((f)=>f.uri.pathSegments.last.toLowerCase().contains(projectQuery.toLowerCase())).toList();
-        if(files.isEmpty)return const Padding(padding:EdgeInsets.all(12),child:Text('No saved versions yet.'));
-        return Column(children:[for(final f in files)ListTile(dense:true,leading:const Icon(Icons.description_outlined),title:Text(f.uri.pathSegments.last,overflow:TextOverflow.ellipsis),subtitle:Text(f.lastModifiedSync().toLocal().toString().split('.').first),onTap:()=>openVersion(f))]);
+        final entries=snapshot.data!;
+        final categories=['All',...(entries.map((e)=>e.category).where((c)=>c.isNotEmpty&&c!='All').toSet().toList()..sort())];
+        final category=categories.contains(libraryCategory)?libraryCategory:'All';
+        final files=filterLibrary(entries,query:projectQuery,category:category,favoritesOnly:favoritesOnly,sort:librarySort);
+        return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          row([for(final c in categories)ChoiceChip(label:Text(c,maxLines:1,overflow:TextOverflow.ellipsis),selected:category==c,onSelected:(_)=>setState(()=>libraryCategory=c))]),
+          Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text('${files.length} saved designs',style:const TextStyle(fontSize:12,color:Colors.white70))),
+          if(files.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No matching saved designs. Save a version to add one.')),
+          for(final entry in files)ListTile(dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:Icon(entry.favorite?Icons.star:Icons.description_outlined,color:entry.favorite?accent:null),title:Text(entry.name,maxLines:1,overflow:TextOverflow.ellipsis),subtitle:Text('${entry.category.isEmpty?'Uncategorized':entry.category} · ${(entry.bytes/1024/1024).toStringAsFixed(2)} MB · ${entry.modified.toLocal().toString().split(' ').first}',maxLines:2,overflow:TextOverflow.ellipsis),onTap:libraryWorking?null:()=>openVersion(entry),trailing:PopupMenuButton<String>(enabled:!libraryWorking,tooltip:'Saved design actions',onSelected:(v)=>manageVersion(entry,v),itemBuilder:(_)=>[for(final item in [('Rename','Rename'),('Category','Set category'),('Favorite',entry.favorite?'Remove favorite':'Add favorite'),('Duplicate','Duplicate'),('Share','Share .tlp'),('Delete','Delete')])PopupMenuItem(value:item.$1,child:Text(item.$2))])),
+        ]);
       })]),
     card('Brand palette',()=>[row([for(final c in brandColors)InkWell(onTap:()=>update((l)=>l.fill=c),onLongPress:()=>change((){final values=brandColors..remove(c);p.extra['palette']=values;}),child:Container(width:36,height:36,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle))),button('Add color',Icons.add,()=>colorDialog('Brand color',0xffffffff,(v)=>change((){final colors=brandColors;if(colors.length<40&&!colors.contains(v))colors.add(v);p.extra['palette']=colors;})))]),const Text('Tap to apply; long press to remove.')]),
     card('Starter designs',()=>[const Text('Editable compositions, not flattened images.'),for(final template in starterDesigns)ListTile(tileColor:const Color(0xff23282d),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),leading:Container(width:46,height:46,decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(template.bg),Color(template.accent)]),borderRadius:BorderRadius.circular(8)),child:const Icon(Icons.auto_awesome,size:20)),title:Text(template.name),subtitle:Text('${template.width} × ${template.height}'),onTap:()=>applyStarter(template))]),

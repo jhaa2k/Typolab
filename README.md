@@ -81,3 +81,6 @@ Responsive Add menu constrained to available height, with scrolling regression c
 
 ## 2.0 Optical finishing
 Adds highlight-threshold bloom, RGB channel separation on opaque compositions, and customizable duotone grading. Optical passes reuse a recorded artwork picture; default zero effects do not incur additional passes. Transparent exports skip RGB splitting to preserve alpha; bloom can extend transparency as a glow. Duotone applies to the composed artwork after existing grading. Build concurrency no longer cancels an already-running build when a new main commit arrives. Physical-device performance still needs testing.
+
+## 2.1 Project library
+Local version organizer with searchable display names/categories, favorites, sorting, duplicate/share/delete actions and open/delete confirmation. Metadata sidecars leave original .tlp bundles intact and old checkpoints remain discoverable. ZIP compression/decompression is moved to a worker isolate for library saves/opens and sharing/import. History is bounded by entry count and approximate snapshot size to limit memory growth. Categories are local organizational labels, not actual directories or cloud sync. No thumbnail cache yet.

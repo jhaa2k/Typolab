@@ -100,12 +100,14 @@ class Project {
 
 class History {
   final List<String> past=[],future=[];
+  static const maxHistoryUnits=6*1024*1024;
+  void trim(List<String> entries){int total=entries.fold(0,(sum,v)=>sum+v.length);while(entries.length>1&&(entries.length>60||total>maxHistoryUnits)){total-=entries.removeAt(0).length;}}
   void record(String before,String after){
     if(before==after)return;
-    past.add(before);if(past.length>60)past.removeAt(0);future.clear();
+    past.add(before);trim(past);future.clear();
   }
-  String? undo(String current){if(past.isEmpty)return null;future.add(current);return past.removeLast();}
-  String? redo(String current){if(future.isEmpty)return null;past.add(current);return future.removeLast();}
+  String? undo(String current){if(past.isEmpty)return null;future.add(current);trim(future);return past.removeLast();}
+  String? redo(String current){if(future.isEmpty)return null;past.add(current);trim(past);return future.removeLast();}
   void clear(){past.clear();future.clear();}
 }
 
