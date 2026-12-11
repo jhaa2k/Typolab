@@ -55,3 +55,31 @@ class _CommandSearchSheetState extends State<CommandSearchSheet>{
     ])))));
   }
 }
+
+class WorkspacePreferences{
+  const WorkspacePreferences({this.density='Balanced',this.thumbnails=true,this.quickActions=true,this.autoSave=true,this.snap=true,this.grid=false,this.guides=true});
+  final String density;final bool thumbnails,quickActions,autoSave,snap,grid,guides;
+  String encode()=>jsonEncode({'density':density,'thumbnails':thumbnails,'quickActions':quickActions,'autoSave':autoSave,'snap':snap,'grid':grid,'guides':guides});
+  factory WorkspacePreferences.decode(String raw){
+    final value=jsonDecode(raw);if(value is! Map)return const WorkspacePreferences();
+    final density=value['density'];
+    bool flag(String key,bool fallback)=>value[key] is bool?value[key] as bool:fallback;
+    return WorkspacePreferences(density:['Canvas first','Balanced','Controls first'].contains(density)?density as String:'Balanced',thumbnails:flag('thumbnails',true),quickActions:flag('quickActions',true),autoSave:flag('autoSave',true),snap:flag('snap',true),grid:flag('grid',false),guides:flag('guides',true));
+  }
+}
+const appearanceFields=['fill','fill2','gradient','gradientAngle','stroke','strokeColor','shadow','shadowX','shadowY','shadowColor','blur','opacity','blend','brightness','contrast','saturation','hue'];
+const appearanceExtras=['gradientType','gradientColors','gradientStops','gradientX','gradientY','gradientSpread','gradientRepeat','meshTL','meshTR','meshBL','meshBR','freeformPoints','freeformPower','outlines','shadows','glow','glowColor','glowRadius','innerHighlight','innerShade','innerAngle','innerWidth','innerSoftness','dashed','dashLength','dashGap','dashOffset','lineCap','exposure','warmth','tint','vibrance','photoPreset','photoIntensity','overlayTint','overlayColor','edgeFade','objectDepth','objectLight','objectSide','edgeLight'];
+Map<String,dynamic> captureAppearance(Layer source){
+  final json=source.toJson();
+  return jsonDecode(jsonEncode({'type':source.type,'fields':{for(final k in appearanceFields)k:json[k]},'extra':{for(final k in appearanceExtras)if(source.extra.containsKey(k))k:source.extra[k]}})) as Map<String,dynamic>;
+}
+Layer applyAppearance(Layer target,Map<String,dynamic> appearance){
+  if(target.type!=appearance['type'])return target;
+  final json=jsonDecode(jsonEncode(target.toJson())) as Map<String,dynamic>;
+  final fields=appearance['fields'] as Map,extras=appearance['extra'] as Map;
+  for(final k in appearanceFields){if(fields.containsKey(k))json[k]=fields[k];}
+  final extra=Map<String,dynamic>.from(json['extra'] as Map);
+  for(final k in appearanceExtras){extra.remove(k);if(extras.containsKey(k))extra[k]=extras[k];}
+  json['extra']=extra;
+  return Layer.fromJson(jsonDecode(jsonEncode(json)) as Map<String,dynamic>);
+}

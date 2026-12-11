@@ -78,7 +78,10 @@ class _EditorScreenState extends State<EditorScreen>{
   String panel='Layers';
   bool inspectorVisible = true;
   String workspaceDensity='Balanced';
-  bool layerThumbnails=true;
+  bool layerThumbnails=true,quickActions=true;
+  Map<String,dynamic>? copiedAppearance;
+  Project? appearanceProject;
+  Future<void> preferenceQueue=Future<void>.value();
   final openSections = <String,String?>{};
   String propertyQuery='',propertyQueryPanel='';
   String get currentPropertyQuery=>propertyQueryPanel==panel?propertyQuery:'';
@@ -140,11 +143,12 @@ class _EditorScreenState extends State<EditorScreen>{
     await hydrate(next,target:fresh);
     if(!mounted){for(final im in fresh.values){im.dispose();}return;}
     final previous=images;
-    setState((){p=next;images=fresh;selected.clear();history.clear();viewZoom=1;viewPan=Offset.zero;});
+    setState((){p=next;images=fresh;copiedAppearance=null;appearanceProject=null;selected.clear();history.clear();viewZoom=1;viewPan=Offset.zero;});
     redraw();
     WidgetsBinding.instance.addPostFrameCallback((_){for(final im in previous.values){im.dispose();}});
   }
   Future<void> load()async{
+    await loadWorkspacePreferences();
     bool restored=false;
     try{final f=await storage();if(await f.exists()){p=Project.decode(await f.readAsString());await hydrate(p);restored=true;}}
     catch(e){notice('Saved project could not be restored');}
@@ -156,6 +160,17 @@ class _EditorScreenState extends State<EditorScreen>{
     await Future<void>.delayed(const Duration(milliseconds:450));
     if(mounted)setState(()=>ready=true);
   }
+  Future<File> preferenceFile()async=>File('${(await getApplicationDocumentsDirectory()).path}/workspace_preferences.json');
+  Future<void> loadWorkspacePreferences()async{
+    try{final f=await preferenceFile();if(!await f.exists())return;final data=WorkspacePreferences.decode(await f.readAsString());
+      if(!mounted)return;workspaceDensity=data.density;layerThumbnails=data.thumbnails;quickActions=data.quickActions;autoSave=data.autoSave;snap=data.snap;grid=data.grid;showGuides=data.guides;
+    }catch(_){}
+  }
+  void saveWorkspacePreferences(){
+    final value=WorkspacePreferences(density:workspaceDensity,thumbnails:layerThumbnails,quickActions:quickActions,autoSave:autoSave,snap:snap,grid:grid,guides:showGuides).encode();
+    preferenceQueue=preferenceQueue.then((_)async{try{final f=await preferenceFile(),tmp=File('${f.path}.tmp');await tmp.writeAsString(value,flush:true);await tmp.rename(f.path);}catch(_){}});
+  }
+  void workspaceChange(VoidCallback action){if(!mounted)return;setState(action);saveWorkspacePreferences();}
   void notice(String s){if(!mounted)return;final messenger=ScaffoldMessenger.maybeOf(context);if(messenger!=null)messenger.showSnackBar(SnackBar(content:Text(s),duration:const Duration(seconds:2)));}
   void scheduleSave(){if(!autoSave||!mounted)return;saveTimer?.cancel();saveTimer=Timer(const Duration(milliseconds:1200),()=>persist());}
   Future<void> saveQueue=Future<void>.value();
@@ -391,7 +406,7 @@ class _EditorScreenState extends State<EditorScreen>{
           icon:const Icon(Icons.tune_outlined),
           onSelected:(value)=>setState((){
             if(value=='pan')panMode=!panMode;
-            if(value=='grid')grid=!grid;
+            if(value=='grid'){grid=!grid;saveWorkspacePreferences();}
             if(value=='fit'){viewZoom=1;viewPan=Offset.zero;}
             if(value=='zoomIn')viewZoom=(viewZoom*1.25).clamp(.1,30).toDouble();
             if(value=='zoomOut')viewZoom=(viewZoom/1.25).clamp(.1,30).toDouble();
@@ -511,7 +526,7 @@ class _EditorScreenState extends State<EditorScreen>{
     row([
       title('Layer stack · ${p.layers.length}'),
       FilterChip(label:const Text('Multi-select'),selected:multi,onSelected:(v)=>setState(()=>multi=v)),
-      button('Select similar',Icons.select_all,active==null?null:selectSimilar),button('Invert selection',Icons.flip_to_back,invertSelection),
+      button('Select similar',Icons.select_all,active==null?null:selectSimilar),button('Invert selection',Icons.flip_to_back,invertSelection),button('Isolate selection',Icons.visibility_outlined,selected.isEmpty?null:isolateSelection),button('Show all layers',Icons.visibility,showAllLayers),
     ]),
     const SizedBox(height:6),
     TextField(onChanged:(v)=>setState(()=>layerQuery=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search layers')),
@@ -588,6 +603,7 @@ class _EditorScreenState extends State<EditorScreen>{
       row([button('Left',Icons.keyboard_arrow_left,()=>updateAll((e)=>e.x-=nudgeStep)),button('Right',Icons.keyboard_arrow_right,()=>updateAll((e)=>e.x+=nudgeStep)),button('Up',Icons.keyboard_arrow_up,()=>updateAll((e)=>e.y-=nudgeStep)),button('Down',Icons.keyboard_arrow_down,()=>updateAll((e)=>e.y+=nudgeStep)),button('Center X',Icons.align_horizontal_center,()=>update((e)=>e.x=p.width/2)),button('Center Y',Icons.align_vertical_center,()=>update((e)=>e.y=p.height/2)),button('Left edge',Icons.align_horizontal_left,()=>alignEdge('left')),button('Right edge',Icons.align_horizontal_right,()=>alignEdge('right')),button('Top edge',Icons.align_vertical_top,()=>alignEdge('top')),button('Bottom edge',Icons.align_vertical_bottom,()=>alignEdge('bottom'))])]),
     if(selected.length>1)card('Group selection',()=>[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
     if(l.type!='qr')card('Perspective warp',()=>[button('Edit four corners',Icons.transform,l.locked?null:()=>editPerspective(l)),button('Reset perspective',Icons.restart_alt,()=>update((e)=>e.extra.remove('perspectiveQuad'))),const Text('Drag four corners independently. The original layer stays editable. Perspective replaces 3D tilt while active.')]),
+    card('Selection alignment',()=>[const Text('Align unlocked selected layers relative to their combined bounds.'),row([button('Left',Icons.align_horizontal_left,()=>alignSelection('left')),button('Center X',Icons.align_horizontal_center,()=>alignSelection('centerX')),button('Right',Icons.align_horizontal_right,()=>alignSelection('right')),button('Top',Icons.align_vertical_top,()=>alignSelection('top')),button('Center Y',Icons.align_vertical_center,()=>alignSelection('centerY')),button('Bottom',Icons.align_vertical_bottom,()=>alignSelection('bottom'))])]),
     card('Quick transform',()=>[row([button('Fit layer to canvas',Icons.fit_screen_outlined,l.locked?null:()=>fitActive(false)),button('Fill canvas',Icons.crop_free,l.locked?null:()=>fitActive(true)),button('Rotate 90°',Icons.rotate_right,()=>update((e)=>e.rotation=(e.rotation+90)%360)),button('Rotate −90°',Icons.rotate_left,()=>update((e)=>e.rotation=(e.rotation-90)%360))]),row([button('Mirror X',Icons.flip,()=>mirrorSelection(true)),button('Mirror Y',Icons.flip,()=>mirrorSelection(false)),button('Repeat grid',Icons.grid_on,l.locked?null:repeatGridDialog),button('Reset transform',Icons.restart_alt,()=>update(resetLayerTransform))])]),
     card('Skew & proportions',()=>[extraRange(l,'Horizontal skew','skewX',0,-45,45),extraRange(l,'Vertical stretch','stretchY',1,.25,3),extraRange(l,'Horizontal stretch','stretchX',1,.25,3),button('Reset distortion',Icons.restart_alt,()=>update((e){for(final k in ['skewX','stretchX','stretchY'])e.extra.remove(k);})),const Text('Affine distortion works on text, photos, shapes and vector paths.')]),
     card('Transform',()=>[range('Scale',l.scale,.05,5,(e,v)=>e.scale=v,reset:1),range('Rotation',l.rotation,-360,360,(e,v)=>e.rotation=v,reset:0),
@@ -636,7 +652,7 @@ class _EditorScreenState extends State<EditorScreen>{
   Widget canvasPanel()=>Column(children:[
     card('Canvas size',()=>[button('${p.width} × ${p.height} · Custom',Icons.aspect_ratio,customSize),const SizedBox(height:8),
       row([for(final s in [('Instagram',1080,1350),('Story',1080,1920),('Square',1080,1080),('Thumbnail',1920,1080),('Facebook',1200,630),('Poster',1800,2400),('A4',2480,3508),('4K',3840,2160),('X header',1500,500),('LinkedIn',1584,396),('YouTube banner',2560,1440)])button('${s.$1} · ${s.$2}×${s.$3}',Icons.crop_free,()=>resize(s.$2,s.$3))])]),
-    card('Background',()=>[toggle('Smart resize',p.flag('smartResize'),(v)=>change(()=>p.extra['smartResize']=v)),toggle('Gradient background',p.flag('bgGradient'),(v)=>change(()=>p.extra['bgGradient']=v)),if(p.flag('bgGradient'))...[colorButton('Second color',p.color('bg2',0xff536735),(v)=>change(()=>p.extra['bg2']=v)),projectRange('Angle','bgAngle',90,0,360)],button('Image backdrop',Icons.image_outlined,backgroundImage),colorButton('Background color',p.bg,(v)=>change(()=>p.bg=v)),toggle('Transparent canvas',p.transparent,(v)=>change(()=>p.transparent=v)),toggle('Grid overlay',grid,(v)=>setState(()=>grid=v)),toggle('Center and edge snapping',snap,(v)=>setState(()=>snap=v)),toggle('Show snap guides',showGuides,(v)=>setState(()=>showGuides=v))]),
+    card('Background',()=>[toggle('Smart resize',p.flag('smartResize'),(v)=>change(()=>p.extra['smartResize']=v)),toggle('Gradient background',p.flag('bgGradient'),(v)=>change(()=>p.extra['bgGradient']=v)),if(p.flag('bgGradient'))...[colorButton('Second color',p.color('bg2',0xff536735),(v)=>change(()=>p.extra['bg2']=v)),projectRange('Angle','bgAngle',90,0,360)],button('Image backdrop',Icons.image_outlined,backgroundImage),colorButton('Background color',p.bg,(v)=>change(()=>p.bg=v)),toggle('Transparent canvas',p.transparent,(v)=>change(()=>p.transparent=v)),toggle('Grid overlay',grid,(v)=>workspaceChange(()=>grid=v)),toggle('Center and edge snapping',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Show snap guides',showGuides,(v)=>workspaceChange(()=>showGuides=v))]),
     card('Background pattern',()=>[pick('Pattern',p.extra['bgPattern'] is String?p.extra['bgPattern'] as String:'None',['None','Dots','Grid','Diagonal'],(v)=>change(()=>p.extra['bgPattern']=v)),projectRange('Spacing','patternSpacing',48,8,200),projectRange('Thickness','patternWidth',2,1,20),projectRange('Opacity','patternOpacity',.2,0,1),colorButton('Pattern color',p.color('patternColor',0xffffffff),(v)=>change(()=>p.extra['patternColor']=v))]),
     card('Freeform background',()=>[toggle('Enable color points',p.flag('bgFreeform'),(v)=>change(()=>p.extra['bgFreeform']=v)),button('Edit background points',Icons.gradient,()=>freeformDialog(null)),projectRange('Blend falloff','bgFreeformPower',2,1,5)]),
     card('Mesh background',()=>[toggle('Four-corner gradient',p.flag('bgMesh'),(v)=>change(()=>p.extra['bgMesh']=v)),for(final item in [('Top left','bgMeshTL',p.bg),('Top right','bgMeshTR',0xff5876a7),('Bottom left','bgMeshBL',0xffca6299),('Bottom right','bgMeshBR',0xff222b53)])colorButton(item.$1,p.color(item.$2,item.$3),(v)=>change(()=>p.extra[item.$2]=v))]),
@@ -677,9 +693,9 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Recovery',()=>[button('Recover last autosave',Icons.history,recoverAutosave)]),
     card('Performance',()=>[pick('Preview quality',p.extra['previewQuality'] is String?p.extra['previewQuality'] as String:'Balanced',['Fast','Balanced','High'],(v)=>change(()=>p.extra['previewQuality']=v)),const Text('Fast reduces expensive preview effects. Export always uses full quality.',style:TextStyle(color:Colors.white70,fontSize:12))]),
     card('Quick guide',()=>[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:accent),title:Text(tip.$2),subtitle:Text(tip.$3))]),
-    card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>setState(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>setState(()=>layerThumbnails=v)),button('Command search',Icons.search,commandSearch)]),
-    card('Preferences',()=>[toggle('Auto-save',autoSave,(v){setState(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>setState(()=>snap=v)),toggle('Grid',grid,(v)=>setState(()=>grid=v))]),
-    const Text('TYPOLAB / STUDIO 3.0',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    card('Workspace layout',()=>[pick('Workspace balance',workspaceDensity,['Canvas first','Balanced','Controls first'],(v)=>workspaceChange(()=>workspaceDensity=v)),toggle('Layer thumbnails',layerThumbnails,(v)=>workspaceChange(()=>layerThumbnails=v)),toggle('Contextual quick actions',quickActions,(v)=>workspaceChange(()=>quickActions=v)),button('Reset workspace',Icons.restart_alt,(){workspaceChange((){workspaceDensity='Balanced';layerThumbnails=true;quickActions=true;snap=true;grid=false;showGuides=true;});}),button('Command search',Icons.search,commandSearch)]),
+    card('Preferences',()=>[toggle('Auto-save',autoSave,(v){workspaceChange(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>workspaceChange(()=>snap=v)),toggle('Grid',grid,(v)=>workspaceChange(()=>grid=v))]),
+    const Text('TYPOLAB / STUDIO 3.1',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -1201,6 +1217,7 @@ class _EditorScreenState extends State<EditorScreen>{
             foregroundColor:panel==name?accent:Colors.white70),
         )],
       )),
+      if(quickActions&&l!=null&&limits.maxHeight>=330)Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:contextualActions(l)),
       Expanded(child:ClipRect(child:SingleChildScrollView(
         key:PageStorageKey('inspector-$panel'),
         padding:const EdgeInsets.fromLTRB(8,6,8,14),
@@ -1243,6 +1260,42 @@ class _EditorScreenState extends State<EditorScreen>{
     );
     if(next!=null&&mounted)showPanel(next);
   }
+  void copyAppearance(){
+    final l=active;if(l==null)return;copiedAppearance=captureAppearance(l);appearanceProject=p;notice('Appearance copied');setState((){});
+  }
+  void pasteAppearance(){
+    final style=copiedAppearance;if(style==null||!identical(p,appearanceProject)){notice('Copy an appearance in this project first');return;}
+    final targets=p.layers.where((l)=>selected.contains(l.id)&&!l.locked&&l.type==style['type']).toList();
+    if(targets.isEmpty){notice('Select an unlocked layer of the same type');return;}
+    change((){for(final l in targets){final index=p.layers.indexOf(l);p.layers[index]=applyAppearance(l,style);}});notice('Appearance pasted to ${targets.length} layer(s)');
+  }
+  void isolateSelection(){
+    if(selected.isEmpty)return;
+    change((){for(final l in p.layers){if(!l.locked)l.visible=selected.contains(l.id);}});
+    notice('Selection isolated · Undo restores visibility');
+  }
+  void showAllLayers()=>change((){for(final l in p.layers){if(!l.locked)l.visible=true;}});
+  void alignSelection(String edge){
+    final targets=p.layers.where((l)=>selected.contains(l.id)&&l.visible&&!l.locked).toList();
+    if(targets.length<2){notice('Select at least two visible unlocked layers');return;}
+    final engine=renderer,rects=<String,Rect>{};
+    for(final l in targets){final b=MatrixUtils.transformRect(engine.matrix(l),engine.bounds(l));if(!b.isEmpty&&b.left.isFinite&&b.top.isFinite&&b.right.isFinite&&b.bottom.isFinite)rects[l.id]=b;}
+    if(rects.length<2)return;
+    final union=rects.values.reduce((a,b)=>a.expandToInclude(b));
+    change((){for(final l in targets){final b=rects[l.id];if(b==null)continue;switch(edge){case 'left':l.x+=union.left-b.left;break;case 'right':l.x+=union.right-b.right;break;case 'centerX':l.x+=union.center.dx-b.center.dx;break;case 'top':l.y+=union.top-b.top;break;case 'bottom':l.y+=union.bottom-b.bottom;break;case 'centerY':l.y+=union.center.dy-b.center.dy;break;}}});
+  }
+  Widget contextualActions(Layer l)=>PropertyStrip(children:[
+    if(l.type=='text')button('Quick edit',Icons.edit_outlined,l.locked?null:()=>editText(l)),
+    if(l.type=='image')button('Crop',Icons.crop,()=>showPanel('Objects',section:'Non-destructive crop')),
+    button('Transform',Icons.open_with,()=>showPanel('Move')),
+    button('Appearance',Icons.palette_outlined,()=>showPanel('Style')),
+    button('Effects',Icons.tune,()=>showPanel('FX')),
+    button('Copy appearance',Icons.copy,copyAppearance),
+    button('Paste appearance',Icons.content_paste,l.locked||copiedAppearance==null||!identical(p,appearanceProject)?null:pasteAppearance),
+    button('Duplicate',Icons.control_point_duplicate,l.locked?null:duplicate),
+    button('Isolate',Icons.visibility_outlined,isolateSelection),
+    button('Delete',Icons.delete_outline,l.locked?null:deleteSelected),
+  ]);
   void selectSimilar(){final layer=active;if(layer==null)return;setState(()=>selected..clear()..addAll(p.layers.where((l)=>l.type==layer.type&&l.visible&&!l.locked).map((l)=>l.id)));}
   void invertSelection(){final next=p.layers.where((l)=>l.visible&&!l.locked&&!selected.contains(l.id)).map((l)=>l.id).toList();setState(()=>selected..clear()..addAll(next));}
   void fitActive(bool cover){
@@ -1277,7 +1330,11 @@ class _EditorScreenState extends State<EditorScreen>{
       StudioCommand('Export artwork','PNG JPG WebP PDF SVG',Icons.ios_share,exportDialog),
       StudioCommand('Fit workspace','Reset zoom and pan',Icons.fit_screen_outlined,()=>setState((){viewZoom=1;viewPan=Offset.zero;})),
       StudioCommand('Focus mode','Toggle inspector',Icons.fullscreen,()=>setState(()=>inspectorVisible=!inspectorVisible)),
+      StudioCommand('Show all layers','Restore unlocked layer visibility',Icons.visibility,showAllLayers),
       if(layer!=null&&!layer.locked)...[
+        StudioCommand('Copy appearance','Copy fill stroke and effects',Icons.copy,copyAppearance),
+        if(copiedAppearance!=null&&identical(p,appearanceProject))StudioCommand('Paste appearance','Apply to similar selected layers',Icons.content_paste,pasteAppearance),
+        StudioCommand('Isolate selection','Hide other unlocked layers',Icons.visibility_outlined,isolateSelection),
         StudioCommand('Repeat grid','Duplicate selected layer',Icons.grid_on,repeatGridDialog),
         StudioCommand('Fit layer to canvas','Transform',Icons.fit_screen_outlined,()=>fitActive(false)),
         if(layer.type!='qr')StudioCommand('Perspective warp','Four corners',Icons.transform,()=>editPerspective(layer)),

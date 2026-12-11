@@ -99,3 +99,6 @@ Two clearly distinguished document export modes: SVG Vector produces editable sh
 
 ## 3.0 Studio workspace
 Redesigned graphite tool surfaces, contextual inspector header, layer previews and visibility shortcuts, searchable commands, workspace balance modes, focus mode, quick zoom/pan, selection filters, fit/fill, mirror and repeat grid. Workspace preferences are session-local. Existing editor and export engines retained.
+
+## 3.1 Workflow refinements
+Persistent local workspace preferences, optional contextual actions, selection alignment, isolate/show unlocked layers, and same-project same-type appearance copy/paste. Copy/paste uses a restricted style whitelist, preserving content, geometry, masks and asset IDs. Alignment uses transformed bounding boxes; visibility isolation respects locked layers and is undoable.
