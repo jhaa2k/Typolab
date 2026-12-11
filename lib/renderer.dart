@@ -22,6 +22,7 @@ class StudioRenderer {
   TextPainter textPainter(Layer l,String text,{Paint? foreground,Color? color,bool inlineColors=false}){
     final base=TextStyle(
       fontFamily:l.font,fontSize:l.size,fontWeight:FontWeight.values[l.weight],
+      fontVariations:l.flag('fontAxes')?[ui.FontVariation('wght',l.number('axisWeight',400,100,900)),ui.FontVariation('wdth',l.number('axisWidth',100,50,200)),ui.FontVariation('opsz',l.number('axisOptical',14,8,144)),ui.FontVariation('slnt',l.number('axisSlant',0,-20,0))]:null,
       fontStyle:l.italic?FontStyle.italic:FontStyle.normal,
       decoration:TextDecoration.combine([if(l.underline)TextDecoration.underline,if(l.flag('strike'))TextDecoration.lineThrough]),wordSpacing:l.number('wordSpacing',0,-20,100),
       height:l.leading,letterSpacing:l.spacing,
@@ -52,7 +53,8 @@ class StudioRenderer {
     ..rotateZ(rad(l.rotation))
     ..rotateX(rad(l.tiltX))
     ..rotateY(rad(l.tiltY))
-    ..scale(l.scale*(l.flipX?-1:1),l.scale*(l.flipY?-1:1));
+    ..scale(l.scale*l.number('stretchX',1,.25,3)*(l.flipX?-1:1),l.scale*l.number('stretchY',1,.25,3)*(l.flipY?-1:1))
+    ..multiply(Matrix4.identity()..setEntry(0,1,math.tan(rad(l.number('skewX',0,-45,45)))));
   Layer? hit(Offset point){
     for(final l in project.layers.reversed){
       if(!l.visible||l.locked)continue;
@@ -245,10 +247,10 @@ class StudioRenderer {
   }
   Path patternPath(Path path,Layer l)=>l.flag('dashed')?dashPath(path,l.number('dashLength',24,2,200),l.number('dashGap',12,2,200),l.number('dashOffset',0,0,400)):path;
   void background(Canvas c,Rect r){
-    if(project.flag('bgMesh')){drawMesh(c,r,[Color(project.color('bgMeshTL',project.bg)),Color(project.color('bgMeshTR',0xff5876a7)),Color(project.color('bgMeshBL',0xffca6299)),Color(project.color('bgMeshBR',0xff222b53))],preview:preview);return;}
+    if(project.flag('bgMesh')){drawMesh(c,r,[Color(project.color('bgMeshTL',project.bg)),Color(project.color('bgMeshTR',0xff5876a7)),Color(project.color('bgMeshBL',0xffca6299)),Color(project.color('bgMeshBR',0xff222b53))],preview:preview);backgroundPattern(c,r,project,preview:preview);return;}
     final p=Paint()..color=Color(project.bg);
     if(project.flag('bgGradient')){final a=rad(project.number('bgAngle',90,0,360)),v=Offset(math.cos(a)*r.width/2,math.sin(a)*r.height/2);p.shader=ui.Gradient.linear(r.center-v,r.center+v,[Color(project.bg),Color(project.color('bg2',0xff536735))]);}
-    c.drawRect(r,p);
+    c.drawRect(r,p);backgroundPattern(c,r,project,preview:preview);
   }
   void paint(Canvas c,{bool? transparent,Set<String> selected=const {},bool grid=false,bool checker=false}){
     _bounds.clear();

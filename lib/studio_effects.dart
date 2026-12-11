@@ -64,6 +64,40 @@ Uint8List processPhoto(PhotoRequest request){
       if(p.a<16||[a,b,c,d].any((v)=>v.a<16))continue;
       out.setPixelRgba(x,y,channel(p.r,a.r,b.r,c.r,d.r),channel(p.g,a.g,b.g,c.g,d.g),channel(p.b,a.b,b.b,c.b,d.b),p.a);
     }}
+  }else if(request.operation=='posterize'){
+    final levels=request.amount.round().clamp(2,16).toInt();
+    int quant(num v)=>((v/255*(levels-1)).round()*255/(levels-1)).round().clamp(0,255).toInt();
+    for(final p in out){p.setRgba(quant(p.r),quant(p.g),quant(p.b),p.a);}
+  }else if(request.operation=='pixelate'){
+    final block=request.amount.round().clamp(2,80).toInt();
+    for(var y=0;y<h;y+=block){for(var x=0;x<w;x+=block){
+      final bottom=math.min(h,y+block),right=math.min(w,x+block);
+      double red=0,green=0,blue=0,weight=0;
+      for(var yy=y;yy<bottom;yy++){for(var xx=x;xx<right;xx++){final p=image.getPixel(xx,yy),a=p.a.toDouble()/255;red+=p.r*a;green+=p.g*a;blue+=p.b*a;weight+=a;}}
+      if(weight<=0)continue;
+      final rr=(red/weight).round(),gg=(green/weight).round(),bb=(blue/weight).round();
+      for(var yy=y;yy<bottom;yy++){for(var xx=x;xx<right;xx++){final p=image.getPixel(xx,yy);out.setPixelRgba(xx,yy,rr,gg,bb,p.a);}}
+    }}
   }else{throw const FormatException('Unknown photo operation');}
   return img.encodePng(out);
+}
+
+void backgroundPattern(Canvas canvas,Rect r,Project p,{bool preview=false}){
+  final type=p.extra['bgPattern'];
+  if(type==null||type=='None'||r.isEmpty)return;
+  final opacity=p.number('patternOpacity',.2,0,1);
+  if(opacity<=0)return;
+  final spacing=math.max(p.number('patternSpacing',48,8,200),math.sqrt(r.width*r.height/(preview?2500:16000)));
+  final width=p.number('patternWidth',2,1,20);
+  final pen=Paint()..color=Color(p.color('patternColor',0xffffffff)).withOpacity(opacity)..strokeWidth=width;
+  canvas.save();canvas.clipRect(r);
+  if(type=='Dots'){
+    for(double y=r.top+spacing/2;y<r.bottom;y+=spacing){for(double x=r.left+spacing/2;x<r.right;x+=spacing){canvas.drawCircle(Offset(x,y),width/2,pen);}}
+  }else if(type=='Grid'){
+    for(double x=r.left+spacing/2;x<r.right;x+=spacing){canvas.drawLine(Offset(x,r.top),Offset(x,r.bottom),pen);}
+    for(double y=r.top+spacing/2;y<r.bottom;y+=spacing){canvas.drawLine(Offset(r.left,y),Offset(r.right,y),pen);}
+  }else if(type=='Diagonal'){
+    for(double x=r.left-r.height;x<r.right;x+=spacing){canvas.drawLine(Offset(x,r.top),Offset(x+r.height,r.bottom),pen);}
+  }
+  canvas.restore();
 }

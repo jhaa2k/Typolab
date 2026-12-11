@@ -75,3 +75,6 @@ Import supported SVG path, rectangle, ellipse, circle, line, polygon and polylin
 
 ## 1.8 Effects and photo studio
 Fixes the v1.7 SVG menu static-analysis error. Four-corner bilinear gradient fills for shapes, straight text and backgrounds; gradient center, spread and repeat; interior edge highlights/shading for supported silhouettes; offline histogram auto levels and unsharp detail enhancement using a worker isolate and retaining original assets. The four-corner gradient is not a freeform multi-node mesh; inner lighting is a 2D bevel-like effect, not true 3D material rendering. Curved-text inner lighting is not supported. Photo enhancement is conventional processing, not AI. 
+
+## 1.9 Advanced transform and photo tools
+Responsive Add menu constrained to available height, with scrolling regression coverage. Compatible variable fonts can use weight, width, optical size and slant axes. Affine skew and independent horizontal/vertical stretch are included in canvas transforms, hit testing and selected SVG export. Added local pixelation and posterization with original alpha retention, plus bounded dot/grid/diagonal background pattern overlays. Variable axes require suitable font files; affine distortion is not a four-corner perspective mesh. Pixelation and posterization use derived images, not AI.

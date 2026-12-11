@@ -551,6 +551,7 @@ class _EditorScreenState extends State<EditorScreen>{
       row([for(var i=0;i<4;i++)ChoiceChip(label:Icon([Icons.format_align_left,Icons.format_align_center,Icons.format_align_right,Icons.format_align_justify][i],size:18),selected:l.align==i,onSelected:(_)=>update((e)=>e.align=i))]),
       toggle('Italic',l.italic,(v)=>update((e)=>e.italic=v)),toggle('Underline',l.underline,(v)=>update((e)=>e.underline=v)),toggle('Strikethrough',l.flag('strike'),(v)=>update((e)=>e.extra['strike']=v))
     ]),
+    card('Variable font axes',()=>[toggle('Enable font variations',l.flag('fontAxes'),(v)=>update((e)=>e.extra['fontAxes']=v)),if(l.flag('fontAxes'))...[extraRange(l,'Weight axis','axisWeight',400,100,900),extraRange(l,'Width axis','axisWidth',100,50,200),extraRange(l,'Optical size','axisOptical',14,8,144),extraRange(l,'Slant axis','axisSlant',0,-20,0)],const Text('These axes affect compatible variable fonts only. Import a variable TTF or OTF if your current font does not respond.')]),
     card('Inline typography',()=>[button('Format selected text',Icons.format_bold,l.locked?null:()=>richEditor(l)),button('Clear inline formatting',Icons.format_clear,()=>update((e){e.extra.remove('richRuns');e.extra.remove('richSource');})),const Text('Style selected words with independent weight, italic, underline, size and color. Inline styles use straight text; gradient and texture fills override inline colors.')]),
     card('Text badge',()=>[toggle('Background',l.flag('badge'),(v)=>update((e)=>e.extra['badge']=v)),colorButton('Badge color',l.color('badgeColor',0x99000000),(v)=>update((e)=>e.extra['badgeColor']=v)),extraRange(l,'Corner radius','badgeRadius',16,0,500),for(final k in [('Left padding','padL'),('Right padding','padR'),('Top padding','padT'),('Bottom padding','padB')])extraRange(l,k.$1,k.$2,20,0,400),extraRange(l,'Border','badgeStroke',0,0,40),colorButton('Border color',l.color('badgeStrokeColor',0xffffffff),(v)=>update((e)=>e.extra['badgeStrokeColor']=v))]),
     card('Saved text styles',()=>[button('Save current style',Icons.bookmark_add_outlined,saveStyle),...savedStyles.map((s)=>button(s['name']?.toString()??'Style',Icons.style,()=>applyStyle(s)))]),
@@ -562,6 +563,7 @@ class _EditorScreenState extends State<EditorScreen>{
       row([for(final n in [1.0,5.0,10.0])ChoiceChip(label:Text('${n.round()} px'),selected:n==nudgeStep,onSelected:(_)=>setState(()=>nudgeStep=n))]),
       row([button('Left',Icons.keyboard_arrow_left,()=>updateAll((e)=>e.x-=nudgeStep)),button('Right',Icons.keyboard_arrow_right,()=>updateAll((e)=>e.x+=nudgeStep)),button('Up',Icons.keyboard_arrow_up,()=>updateAll((e)=>e.y-=nudgeStep)),button('Down',Icons.keyboard_arrow_down,()=>updateAll((e)=>e.y+=nudgeStep)),button('Center X',Icons.align_horizontal_center,()=>update((e)=>e.x=p.width/2)),button('Center Y',Icons.align_vertical_center,()=>update((e)=>e.y=p.height/2)),button('Left edge',Icons.align_horizontal_left,()=>alignEdge('left')),button('Right edge',Icons.align_horizontal_right,()=>alignEdge('right')),button('Top edge',Icons.align_vertical_top,()=>alignEdge('top')),button('Bottom edge',Icons.align_vertical_bottom,()=>alignEdge('bottom'))])]),
     if(selected.length>1)card('Group selection',()=>[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
+    card('Skew & proportions',()=>[extraRange(l,'Horizontal skew','skewX',0,-45,45),extraRange(l,'Vertical stretch','stretchY',1,.25,3),extraRange(l,'Horizontal stretch','stretchX',1,.25,3),button('Reset distortion',Icons.restart_alt,()=>update((e){for(final k in ['skewX','stretchX','stretchY'])e.extra.remove(k);})),const Text('Affine distortion works on text, photos, shapes and vector paths.')]),
     card('Transform',()=>[range('Scale',l.scale,.05,5,(e,v)=>e.scale=v,reset:1),range('Rotation',l.rotation,-360,360,(e,v)=>e.rotation=v,reset:0),
       if(l.type!='text'&&l.type!='sticker')... [toggle('Lock aspect ratio',l.flag('ratioLock'),(v)=>update((e)=>e.extra['ratioLock']=v)),range('Width',l.w,10,8192,(e,v){if(e.flag('ratioLock'))e.h=(e.h*v/e.w).clamp(1,8192).toDouble();e.w=v;}),range('Height',l.h,10,8192,(e,v){if(e.flag('ratioLock'))e.w=(e.w*v/e.h).clamp(1,8192).toDouble();e.h=v;})],
       row([button('Flip H',Icons.flip,()=>updateAll((e)=>e.flipX=!e.flipX)),button('Flip V',Icons.flip,()=>updateAll((e)=>e.flipY=!e.flipY))]),
@@ -595,7 +597,7 @@ class _EditorScreenState extends State<EditorScreen>{
     if(l.type=='image')card('Image filters',()=>[for(final preset in photoPresets)button(preset,Icons.filter_outlined,()=>update((e)=>e.extra['photoPreset']=preset)),extraRange(l,'Filter intensity','photoIntensity',1,0,1),button('Reset filter',Icons.restart_alt,()=>update((e)=>e.extra.remove('photoPreset')))]),
     if(l.type=='image')card('Image processing',()=>[button('Remove background color',Icons.auto_fix_high,()=>cutoutDialog(l)),const Text('Offline color-based removal. For complex backgrounds, use the original image or a transparent PNG.',style:TextStyle(color:Colors.white54,fontSize:12)),button('Restore original image',Icons.restore,()=>update((e){final original=e.option('originalAsset','');if(original.isNotEmpty&&p.assets.containsKey(original)){e.asset=original;e.extra.remove('originalAsset');}}))]),
     if(l.type=='shape'||l.type=='image')card('Depth & lighting',()=>[extraRange(l,'Depth','objectDepth',0,0,50),extraRange(l,'Light direction','objectLight',135,0,360),colorButton('Side color',l.color('objectSide',0xff353b40),(v)=>update((e)=>e.extra['objectSide']=v)),extraRange(l,'Edge highlight','edgeLight',0,0,1)]),
-    if(l.type=='image')card('Photo enhancement',()=>[button('Auto levels',Icons.auto_fix_high,()=>enhancePhoto(l,'levels')),button('Sharpen details',Icons.details,()=>enhancePhoto(l,'sharpen')),extraRange(l,'Sharpen amount','sharpenAmount',.45,0,1),const Text('Creates an editable derived photo, with original retained. Auto levels and sharpening are local image-processing algorithms, not AI.')]),
+    if(l.type=='image')card('Photo enhancement',()=>[button('Auto levels',Icons.auto_fix_high,()=>enhancePhoto(l,'levels')),button('Sharpen details',Icons.details,()=>enhancePhoto(l,'sharpen')),extraRange(l,'Sharpen amount','sharpenAmount',.45,0,1),button('Pixelate photo',Icons.grid_on,()=>enhancePhoto(l,'pixelate')),extraRange(l,'Pixel block size','pixelAmount',12,2,80),button('Posterize photo',Icons.tonality,()=>enhancePhoto(l,'posterize')),extraRange(l,'Tonal levels','posterizeLevels',5,2,16),const Text('Creates an editable derived photo, with original retained. Auto levels and sharpening are local image-processing algorithms, not AI.')]),
     if(l.type=='image')card('Image tint & fade',()=>[extraRange(l,'Tint strength','overlayTint',0,0,1),colorButton('Tint color',l.color('overlayColor',0xffb9f56a),(v)=>update((e)=>e.extra['overlayColor']=v)),extraRange(l,'Edge fade','edgeFade',0,0,1)]),
     card('Color adjustment',()=>[extraRange(l,'Exposure','exposure',0,-2,2),extraRange(l,'Warmth','warmth',0,-100,100),extraRange(l,'Tint','tint',0,-100,100),extraRange(l,'Vibrance','vibrance',0,-100,100),range('Brightness',l.brightness,0,200,(e,v)=>e.brightness=v,reset:100),range('Contrast',l.contrast,0,200,(e,v)=>e.contrast=v,reset:100),range('Saturation',l.saturation,0,200,(e,v)=>e.saturation=v,reset:100),range('Hue',l.hue,0,360,(e,v)=>e.hue=v,reset:0)])
   ]);
@@ -609,6 +611,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Canvas size',()=>[button('${p.width} × ${p.height} · Custom',Icons.aspect_ratio,customSize),const SizedBox(height:8),
       row([for(final s in [('Instagram',1080,1350),('Story',1080,1920),('Square',1080,1080),('Thumbnail',1920,1080),('Facebook',1200,630),('Poster',1800,2400),('A4',2480,3508),('4K',3840,2160),('X header',1500,500),('LinkedIn',1584,396),('YouTube banner',2560,1440)])button('${s.$1} · ${s.$2}×${s.$3}',Icons.crop_free,()=>resize(s.$2,s.$3))])]),
     card('Background',()=>[toggle('Smart resize',p.flag('smartResize'),(v)=>change(()=>p.extra['smartResize']=v)),toggle('Gradient background',p.flag('bgGradient'),(v)=>change(()=>p.extra['bgGradient']=v)),if(p.flag('bgGradient'))...[colorButton('Second color',p.color('bg2',0xff536735),(v)=>change(()=>p.extra['bg2']=v)),projectRange('Angle','bgAngle',90,0,360)],button('Image backdrop',Icons.image_outlined,backgroundImage),colorButton('Background color',p.bg,(v)=>change(()=>p.bg=v)),toggle('Transparent canvas',p.transparent,(v)=>change(()=>p.transparent=v)),toggle('Grid overlay',grid,(v)=>setState(()=>grid=v)),toggle('Center and edge snapping',snap,(v)=>setState(()=>snap=v)),toggle('Show snap guides',showGuides,(v)=>setState(()=>showGuides=v))]),
+    card('Background pattern',()=>[pick('Pattern',p.extra['bgPattern'] is String?p.extra['bgPattern'] as String:'None',['None','Dots','Grid','Diagonal'],(v)=>change(()=>p.extra['bgPattern']=v)),projectRange('Spacing','patternSpacing',48,8,200),projectRange('Thickness','patternWidth',2,1,20),projectRange('Opacity','patternOpacity',.2,0,1),colorButton('Pattern color',p.color('patternColor',0xffffffff),(v)=>change(()=>p.extra['patternColor']=v))]),
     card('Mesh background',()=>[toggle('Four-corner gradient',p.flag('bgMesh'),(v)=>change(()=>p.extra['bgMesh']=v)),for(final item in [('Top left','bgMeshTL',p.bg),('Top right','bgMeshTR',0xff5876a7),('Bottom left','bgMeshBL',0xffca6299),('Bottom right','bgMeshBR',0xff222b53)])colorButton(item.$1,p.color(item.$2,item.$3),(v)=>change(()=>p.extra[item.$2]=v))]),
     card('Grid & safe zones',()=>[projectRange('Rows','gridRows',8,1,50,integer:true),projectRange('Columns','gridCols',8,1,50,integer:true),projectRange('Safe margin','safeMargin',0,0,.45),row([button('Reels safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.15;grid=true;})),button('Thumbnail safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.05;grid=true;}))])])
   ]);
@@ -691,14 +694,14 @@ class _EditorScreenState extends State<EditorScreen>{
   );
 
   Future<void> addMenu()async{
-    final action=await settledSheet<VoidCallback>(context:context,showDragHandle:true,useSafeArea:true,isScrollControlled:true,builder:(ctx)=>SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(16),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    final action=await settledSheet<VoidCallback>(context:context,showDragHandle:true,useSafeArea:true,isScrollControlled:true,builder:(ctx)=>SafeArea(child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(ctx).height*.76),child:SingleChildScrollView(key:const ValueKey('add-menu-scroll'),padding:const EdgeInsets.all(12),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Text('Add to canvas',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
       for(final item in <(String,IconData,VoidCallback)>[
         ('Text',Icons.text_fields,()=>add('text')),('Curved text',Icons.title,(){add('text');update((l)=>l.curve=65);}),
         ('Photo',Icons.image_outlined,importImage),('Import SVG',Icons.insert_drive_file_outlined,importSvg),('Vector shape',Icons.category_outlined,()=>showPanel('Objects',section:'Shapes')),('Sticker',Icons.auto_awesome_outlined,()=>showPanel('Objects',section:'Stickers')),
         ('Freehand draw',Icons.draw,drawDialog),('Bezier pen',Icons.gesture,()=>pathEditor()),('QR code',Icons.qr_code,qrDialog),('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first)),('Quotes',Icons.format_quote,quotes)
-      ])ListTile(leading:Icon(item.$2),title:Text(item.$1),onTap:()=>Navigator.pop(ctx,item.$3))
-    ]))));
+      ])ListTile(dense:true,minTileHeight:44,leading:Icon(item.$2,size:20),title:Text(item.$1,maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>Navigator.pop(ctx,item.$3))
+    ])))));
     if(mounted)action?.call();
   }
   Future<void> quotes()async{
@@ -795,8 +798,8 @@ class _EditorScreenState extends State<EditorScreen>{
         if(data.isEmpty)continue;
         final open=(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.flag('svgNoFill');
         final dash=l.flag('dashed')?' stroke-dasharray="${l.number('dashLength',24,2,200)} ${l.number('dashGap',12,2,200)}" stroke-dashoffset="${-l.number('dashOffset',0,0,400)}"':'';
-        final sx=l.scale*(l.flipX?-1:1),sy=l.scale*(l.flipY?-1:1);
-        svg.write('<path d="$data" transform="translate(${l.x} ${l.y}) rotate(${l.rotation}) scale($sx $sy)" fill="${open?'none':hex(l.fill)}" fill-opacity="${alpha(l.fill)}" fill-rule="${path.fillType==PathFillType.evenOdd?'evenodd':'nonzero'}" stroke="${l.stroke>0?hex(l.strokeColor):'none'}" stroke-opacity="${alpha(l.strokeColor)}" stroke-width="${l.stroke}" stroke-linecap="${l.option('lineCap','Round').toLowerCase()=='square'?'square':l.option('lineCap','Round')=='Butt'?'butt':'round'}" stroke-linejoin="round" opacity="${l.opacity}"$dash/>');
+        final sx=l.scale*l.number('stretchX',1,.25,3)*(l.flipX?-1:1),sy=l.scale*l.number('stretchY',1,.25,3)*(l.flipY?-1:1);
+        svg.write('<path d="$data" transform="translate(${l.x} ${l.y}) rotate(${l.rotation}) scale($sx $sy) skewX(${l.number('skewX',0,-45,45)})" fill="${open?'none':hex(l.fill)}" fill-opacity="${alpha(l.fill)}" fill-rule="${path.fillType==PathFillType.evenOdd?'evenodd':'nonzero'}" stroke="${l.stroke>0?hex(l.strokeColor):'none'}" stroke-opacity="${alpha(l.strokeColor)}" stroke-width="${l.stroke}" stroke-linecap="${l.option('lineCap','Round').toLowerCase()=='square'?'square':l.option('lineCap','Round')=='Butt'?'butt':'round'}" stroke-linejoin="round" opacity="${l.opacity}"$dash/>');
       }
       svg.write('</svg>');
       await shareFile(Uint8List.fromList(utf8.encode(svg.toString())),'svg');
@@ -933,14 +936,14 @@ class _EditorScreenState extends State<EditorScreen>{
     if(source==null){notice('Image unavailable');return;}
     setState(()=>busy=true);ui.Image? processed;
     try{
-      final result=await compute(processPhoto,PhotoRequest(source,operation,layer.number('sharpenAmount',.45,0,1)));
+      final result=await compute(processPhoto,PhotoRequest(source,operation,operation=='pixelate'?layer.number('pixelAmount',12,2,80):operation=='posterize'?layer.number('posterizeLevels',5,2,16):layer.number('sharpenAmount',.45,0,1)));
       final codec=await ui.instantiateImageCodec(result);
       try{processed=(await codec.getNextFrame()).image;}finally{codec.dispose();}
       final encoded=await compute(base64Encode,result);
       if(!mounted||!identical(project,p)||!p.layers.contains(layer)||layer.locked)return;
       final id=uid();images[id]=processed!;processed=null;p.assets[id]=encoded;
       change((){layer.extra.putIfAbsent('originalAsset',()=>layer.asset);layer.asset=id;});
-      notice(operation=='levels'?'Auto levels applied':'Sharpening applied');
+      notice(switch(operation){'levels'=>'Auto levels applied','pixelate'=>'Pixelation applied','posterize'=>'Posterization applied',_=>'Sharpening applied'});
     }catch(e){notice('Photo enhancement failed: $e');}finally{processed?.dispose();if(mounted)setState(()=>busy=false);}
   }
   Future<void> chooseTexture(Layer layer)async{

@@ -65,6 +65,9 @@ void main() {
     final initial = tester.getSize(artboard);
     await tester.tap(find.byTooltip('Add object'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Sticker'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sticker').hitTestable(),findsOneWidget);
     await tester.tap(find.text('Sticker'));
     await tester.pumpAndSettle();
     final label = studioStickers.first.label;
@@ -124,6 +127,7 @@ void main() {
       await tester.tap(find.byTooltip('Add object'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('QR code'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('QR code'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog),findsOneWidget);
