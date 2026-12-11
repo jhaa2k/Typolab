@@ -207,12 +207,21 @@ class StudioRenderer {
     }
     else{
       final path=shape(l,b);
+      final depth=l.number('objectDepth',0,0,50).round(),angle=rad(l.number('objectLight',135,0,360));
+      final step=preview?math.max(1,(1/(previewZoom*l.scale).clamp(.05,1)).floor()):1;
+      for(var i=depth;i>0;i-=step){c.drawPath(path.shift(Offset(math.cos(angle)*i,math.sin(angle)*i)),Paint()..color=Color.lerp(Color(l.color('objectSide',0xff353b40)),Colors.black,i/math.max(1,depth)*.3)!);}
       if(l.shadow>0)c.drawPath(path.shift(Offset(l.shadowX,l.shadowY)),Paint()..color=Color(l.shadowColor)..maskFilter=MaskFilter.blur(BlurStyle.normal,l.shadow/2));
       if(l.type=='image'&&images[l.asset]!=null){
         c.save();c.clipPath(path);
-        c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);c.restore();
+        final tint=l.number('overlayTint',0,0,1),fade=l.number('edgeFade',0,0,1);
+        if(tint>0||fade>0)c.saveLayer(b,Paint());
+        c.save();c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);c.restore();
+        if(tint>0)c.drawRect(b,Paint()..blendMode=BlendMode.srcATop..color=Color(l.color('overlayColor',0xffb9f56a)).withOpacity(tint));
+        if(fade>0)c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.radial(b.center,math.max(b.width,b.height)*.72,[Colors.white,Colors.white,Colors.white.withOpacity(1-fade)],[0,.45,1]));
+        if(tint>0||fade>0)c.restore();c.restore();
       }else if(images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else{c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
       for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}
+      final edge=l.number('edgeLight',0,0,1);if(edge>0)c.drawPath(path,Paint()..style=PaintingStyle.stroke..strokeWidth=math.max(1.0,math.min(b.width,b.height)*.012)..shader=ui.Gradient.linear(b.topLeft,b.bottomRight,[Colors.white.withOpacity(edge),Colors.transparent,Colors.black.withOpacity(edge*.4)]));
       if(l.stroke>0)c.drawPath(path,Paint()..color=Color(l.strokeColor)..strokeWidth=l.stroke..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.round);
     }
     if(composite)c.restore();c.restore();
@@ -235,7 +244,7 @@ class StudioRenderer {
     grading.extra['warmth']=project.number('warmth',0,-100,100);
     final globalFilter=filter(grading);
     // Isolate artwork from the checkerboard, and apply post effects before the guides.
-    final isolate=globalFilter!=null||((transparent??project.transparent)&&(checker||project.number('vignette',0)>0||project.number('grain',0)>0||project.number('scanlines',0)>0||project.number('halftone',0)>0||project.number('lightLeak',0)>0));
+    final isolate=globalFilter!=null||((transparent??project.transparent)&&(checker||project.number('vignette',0)>0||project.number('grain',0)>0||project.number('scanlines',0)>0||project.number('halftone',0)>0||project.number('lightLeak',0)>0||project.number('colorWash',0)>0));
     if(isolate)c.saveLayer(r,Paint()..colorFilter=globalFilter);
     if(!(transparent??project.transparent))background(c,r);
     for(var i=0;i<project.layers.length;i++){
@@ -278,6 +287,7 @@ class StudioRenderer {
     }
     final leak=project.number('lightLeak',0,0,1);
     if(leak>0){c.drawRect(r,Paint()..blendMode=BlendMode.srcATop..shader=ui.Gradient.radial(Offset(r.width*project.number('leakX',.8,0,1),r.height*project.number('leakY',.2,0,1)),math.max(r.width,r.height)*project.number('leakRadius',.7,.1,2),[Color(project.color('leakColor',0xffff8b45)).withOpacity(leak),Colors.transparent]));}
+    final wash=project.number('colorWash',0,0,1);if(wash>0)c.drawRect(r,Paint()..blendMode=BlendMode.srcATop..color=Color(project.color('washColor',0xff7a5cff)).withOpacity(wash));
     if(isolate)c.restore();
     if(grid){final p=Paint()..color=accent.withOpacity(.25)..strokeWidth=1.5;
       for(double x=0;x<size.width;x+=size.width/project.number('gridCols',8,1,50)){c.drawLine(Offset(x,0),Offset(x,size.height),p);}

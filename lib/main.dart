@@ -66,8 +66,13 @@ class _EditorScreenState extends State<EditorScreen>{
   String panel='Layers';
   bool inspectorVisible = true;
   final openSections = <String,String?>{};
+  String propertyQuery='',propertyQueryPanel='';
+  String get currentPropertyQuery=>propertyQueryPanel==panel?propertyQuery:'';
+  final guidePosition=ValueNotifier<Offset?>(null);
+  bool showGuides=true;
   Future<List<File>>? savedVersions;
   void showPanel(String next, {String? section}) => setState(() {
+    if(panel!=next)propertyQuery='';
     panel = next;
     inspectorVisible = true;
     if (section != null) openSections[next] = section;
@@ -87,7 +92,7 @@ class _EditorScreenState extends State<EditorScreen>{
   StudioRenderer get renderer=>StudioRenderer(p,images);
   String uid()=> 'l'+DateTime.now().microsecondsSinceEpoch.toString()+'_'+(sequence++).toString();
   @override void initState(){super.initState(); load();}
-  @override void dispose(){saveTimer?.cancel();canvasRevision.dispose();for(final im in images.values){im.dispose();}super.dispose();}
+  @override void dispose(){saveTimer?.cancel();canvasRevision.dispose();guidePosition.dispose();for(final im in images.values){im.dispose();}super.dispose();}
   Future<File> storage()async=>File('${(await getApplicationDocumentsDirectory()).path}/typolab.json');
   Future<T?> settledDialog<T>({required BuildContext context,required WidgetBuilder builder})async{
     if(!mounted||!context.mounted)return null;
@@ -307,7 +312,7 @@ class _EditorScreenState extends State<EditorScreen>{
     final hit=panMode?null:renderer.hit(local);
     if(hit!=null&&!selected.contains(hit.id))select(hit);
     if(hit==null&&!multi&&!panMode)setState(()=>selected.clear());
-    starts.clear();if(hit!=null){for(final l in p.layers.where((l)=>selected.contains(l.id)&&!l.locked)){starts[l.id]=Layer.fromJson(l.toJson());}}
+    guidePosition.value=null;starts.clear();if(hit!=null){for(final l in p.layers.where((l)=>selected.contains(l.id)&&!l.locked)){starts[l.id]=Layer.fromJson(l.toJson());}}
     gestureBefore=starts.isEmpty?null:p.snapshot();startPoint=d.localFocalPoint;startZoom=viewZoom;panStart=viewPan;
     snapX..clear()..addAll([0.0,p.width/2,p.width.toDouble()]);
     snapY..clear()..addAll([0.0,p.height/2,p.height.toDouble()]);
@@ -331,15 +336,16 @@ class _EditorScreenState extends State<EditorScreen>{
           final bb=MatrixUtils.transformRect(renderer.matrix(l),dragLocalBounds??renderer.bounds(l));
           final dx=[l.x-bb.left,0.0,l.x-bb.right],dy=[l.y-bb.top,0.0,l.y-bb.bottom];
           final xs=snapX,ys=snapY;
-          double closest(double value,List<double> targets,List<double> offsets){double best=value,dist=8/zoom;for(final t in targets){for(final o in offsets){final v=t+o;if((v-value).abs()<dist){dist=(v-value).abs();best=v;}}}return best;}
-          l.x=closest(l.x,xs,dx);l.y=closest(l.y,ys,dy);
+          (double,double?) closest(double value,List<double> targets,List<double> offsets){double best=value,dist=8/zoom;double? guide;for(final t in targets){for(final o in offsets){final v=t+o;if((v-value).abs()<dist){dist=(v-value).abs();best=v;guide=t;}}}return (best,guide);}
+          final x=closest(l.x,xs,dx),y=closest(l.y,ys,dy);l.x=x.$1;l.y=y.$1;
+          guidePosition.value=showGuides&&(x.$2!=null||y.$2!=null)?Offset(x.$2??-1,y.$2??-1):null;
         }
         if(d.pointerCount>1){l.scale=(start.scale*d.scale).clamp(.05,10).toDouble();l.rotation=(start.rotation+d.rotation*180/math.pi).clamp(-360,360).toDouble();}
       }
     }
     redraw();
   }
-  void gestureEnd(ScaleEndDetails d){if(gestureBefore!=null){history.record(gestureBefore!,p.snapshot());gestureBefore=null;scheduleSave();setState((){});}starts.clear();}
+  void gestureEnd(ScaleEndDetails d){guidePosition.value=null;if(gestureBefore!=null){history.record(gestureBefore!,p.snapshot());gestureBefore=null;scheduleSave();setState((){});}starts.clear();}
   Widget viewport()=>LayoutBuilder(builder:(context,b){
     const dockHeight = 56.0;
     final workspaceHeight = (b.maxHeight-dockHeight).clamp(0.0,b.maxHeight);
@@ -351,6 +357,7 @@ class _EditorScreenState extends State<EditorScreen>{
     return ColoredBox(color:const Color(0xff090b0d),child:Stack(clipBehavior:Clip.hardEdge,children:[
       Positioned(left:0,top:0,right:0,height:workspaceHeight.toDouble(),child:Stack(clipBehavior:Clip.hardEdge,children:[
         Positioned(left:canvasOrigin.dx,top:canvasOrigin.dy,width:size.width,height:size.height,child:CustomPaint(painter:ArtPainter(renderer,Set.of(selected),grid,zoom,revision:canvasRevision))),
+        Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:SnapGuidePainter(guidePosition,canvasOrigin,zoom,Size(p.width.toDouble(),p.height.toDouble()))))),
         Positioned.fill(child:GestureDetector(behavior:HitTestBehavior.opaque,onScaleStart:(d)=>gestureStart(d,zoom),onScaleUpdate:(d)=>gestureMove(d,zoom),onScaleEnd:gestureEnd)),
       ])),
       Positioned(left:8,right:8,bottom:6,child:Row(children:[
@@ -398,9 +405,10 @@ class _EditorScreenState extends State<EditorScreen>{
     ),
   );
   Widget title(String s)=>Padding(padding:const EdgeInsets.only(top:12,bottom:8),child:Text(s.toUpperCase(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.4,color:Colors.white70)));
-  Widget card(String name,List<Widget> children){
+  Widget card(String name,List<Widget> Function() buildChildren){
+    if(currentPropertyQuery.isNotEmpty&&!name.toLowerCase().contains(currentPropertyQuery.toLowerCase()))return const SizedBox.shrink();
     const defaults = {'Text':'Typography','Projects':'My projects','Objects':'Shapes','Canvas':'Canvas size','Finish':'Master color grading','Move':'Position & alignment','Style':'Fill & gradient','FX':'Compositing','Setup':'Project'};
-    final expanded = (openSections.containsKey(panel) ? openSections[panel] : defaults[panel]) == name;
+    final expanded = currentPropertyQuery.isNotEmpty||(openSections.containsKey(panel) ? openSections[panel] : defaults[panel]) == name;
     final section = panel;
     final colors=Theme.of(context).colorScheme;
     return Card(
@@ -416,22 +424,27 @@ class _EditorScreenState extends State<EditorScreen>{
         if(expanded)...[
           Divider(height:1,color:colors.outlineVariant),
           Padding(padding:const EdgeInsets.fromLTRB(8,6,8,8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,
-            children:[for(final child in children)Padding(padding:const EdgeInsets.only(bottom:3),child:child)])),
+            children:[for(final child in buildChildren())Padding(padding:const EdgeInsets.only(bottom:3),child:child)])),
         ],
       ]),
     );
   }
   Widget row(List<Widget> children)=>PropertyStrip(children:children);
   Widget toggle(String name,bool value,ValueChanged<bool> cb)=>SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13)),value:value,onChanged:cb);
+  void finishSlider(){
+    if(sliderBefore!=null){history.record(sliderBefore!,p.snapshot());sliderBefore=null;}
+    scheduleSave();if(mounted)setState((){});
+  }
   Widget range(String name,double value,double min,double max,void Function(Layer,double) setter,{double? reset}){
     final l=active!;
-    return Column(children:[
-      Row(children:[Expanded(child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12))),InkWell(onTap:l.locked?null:()async{final v=await preciseValue(name,value,min,max);if(v!=null&&mounted&&p.layers.contains(l)&&!l.locked)change(()=>setter(l,v));},borderRadius:BorderRadius.circular(6),child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:BoxDecoration(color:const Color(0xff272e32),borderRadius:BorderRadius.circular(6)),child:Text(value.toStringAsFixed(max<=5?2:0),style:const TextStyle(color:accent,fontSize:12)))),if(reset!=null)IconButton(visualDensity:VisualDensity.compact,tooltip:'Reset $name',onPressed:l.locked?null:()=>update((e)=>setter(e,reset)),icon:const Icon(Icons.restart_alt,size:16))]),
-      Slider(value:value.clamp(min,max).toDouble(),min:min,max:max,
-        onChangeStart:l.locked?null:(_)=>sliderBefore=p.snapshot(),
-        onChanged:l.locked?null:(v){setState(()=>setter(l,v));redraw();},
-        onChangeEnd:l.locked?null:(_){if(sliderBefore!=null){history.record(sliderBefore!,p.snapshot());sliderBefore=null;}scheduleSave();setState((){});})
-    ]);
+    return LivePropertySlider(
+      key:ValueKey('${l.id}-$name'),label:name,value:value,min:min,max:max,enabled:!l.locked,
+      onStart:()=>sliderBefore=p.snapshot(),
+      onLive:(v){if(p.layers.contains(l)&&!l.locked){setter(l,v);redraw();}},
+      onEnd:finishSlider,
+      onExact:()async{final v=await preciseValue(name,value,min,max);if(v!=null&&mounted&&p.layers.contains(l)&&!l.locked)change(()=>setter(l,v));},
+      onReset:reset==null?null:()=>update((e)=>setter(e,reset)),
+    );
   }
   Future<double?> preciseValue(String name,double value,double min,double max)async{
     final c=TextEditingController(text:value.toStringAsFixed(2));
@@ -514,7 +527,7 @@ class _EditorScreenState extends State<EditorScreen>{
     title('Selection'),row([button('Delete selected',Icons.delete_outline,deleteSelected),button('Rasterize selection',Icons.layers_clear,mergeSelected),button('All',Icons.select_all,()=>setState(()=>selected.addAll(p.layers.map((l)=>l.id)))),button('Clear',Icons.close,()=>setState(()=>selected.clear())),button('Duplicate',Icons.copy,duplicate),button('Front',Icons.vertical_align_top,()=>arrange(true)),button('Back',Icons.vertical_align_bottom,()=>arrange(false)),button('Group',Icons.group_work,group),button('Ungroup',Icons.link_off,()=>updateAll((l)=>l.group='')),button('Distribute H',Icons.swap_horiz,()=>distribute(true)),button('Distribute V',Icons.swap_vert,()=>distribute(false))])
   ]);
   Widget textPanel(Layer l)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    card('Typography',[
+    card('Typography',()=>[
       button('Edit text',Icons.edit_outlined,l.locked?null:()=>editText(l)),
       const SizedBox(height:8),
       selectValue<String>('Font family',l.font,['sans-serif','serif','monospace',...p.fonts.keys],
@@ -534,47 +547,49 @@ class _EditorScreenState extends State<EditorScreen>{
       row([for(var i=0;i<4;i++)ChoiceChip(label:Icon([Icons.format_align_left,Icons.format_align_center,Icons.format_align_right,Icons.format_align_justify][i],size:18),selected:l.align==i,onSelected:(_)=>update((e)=>e.align=i))]),
       toggle('Italic',l.italic,(v)=>update((e)=>e.italic=v)),toggle('Underline',l.underline,(v)=>update((e)=>e.underline=v)),toggle('Strikethrough',l.flag('strike'),(v)=>update((e)=>e.extra['strike']=v))
     ]),
-    card('Text badge',[toggle('Background',l.flag('badge'),(v)=>update((e)=>e.extra['badge']=v)),colorButton('Badge color',l.color('badgeColor',0x99000000),(v)=>update((e)=>e.extra['badgeColor']=v)),extraRange(l,'Corner radius','badgeRadius',16,0,500),for(final k in [('Left padding','padL'),('Right padding','padR'),('Top padding','padT'),('Bottom padding','padB')])extraRange(l,k.$1,k.$2,20,0,400),extraRange(l,'Border','badgeStroke',0,0,40),colorButton('Border color',l.color('badgeStrokeColor',0xffffffff),(v)=>update((e)=>e.extra['badgeStrokeColor']=v))]),
-    card('Saved text styles',[button('Save current style',Icons.bookmark_add_outlined,saveStyle),...savedStyles.map((s)=>button(s['name']?.toString()??'Style',Icons.style,()=>applyStyle(s)))]),
-    card('Creative styles',[for(final style in creativeStyles)Padding(padding:const EdgeInsets.only(bottom:6),child:ListTile(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),tileColor:const Color(0xff23282d),leading:Container(width:50,height:44,alignment:Alignment.center,decoration:BoxDecoration(color:Color(style.background),borderRadius:BorderRadius.circular(8)),child:Text('Aa',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(style.foreground),fontStyle:style.italic?FontStyle.italic:FontStyle.normal))),title:Text(style.name),subtitle:Text(style.description,maxLines:2,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:l.locked?null:()=>update(style.apply)))]),
-    card('Text presets',[row([button('Bold',Icons.title,()=>update((e){e.weight=8;e.font='sans-serif';e.depth=0;e.stroke=0;})),button('Outline',Icons.format_color_text,()=>update((e){e.stroke=7;e.strokeColor=0xff111111;e.fill=0xffffffff;})),button('Neon',Icons.bolt,()=>update((e){e.fill=0xffb9f56a;e.shadowColor=0xffb9f56a;e.shadow=30;e.shadowX=0;e.shadowY=0;})),button('3D',Icons.view_in_ar,()=>update((e){e.depth=20;e.tiltY=15;e.depthColor=0xff53732a;e.gradient=true;}))])])
+    card('Text badge',()=>[toggle('Background',l.flag('badge'),(v)=>update((e)=>e.extra['badge']=v)),colorButton('Badge color',l.color('badgeColor',0x99000000),(v)=>update((e)=>e.extra['badgeColor']=v)),extraRange(l,'Corner radius','badgeRadius',16,0,500),for(final k in [('Left padding','padL'),('Right padding','padR'),('Top padding','padT'),('Bottom padding','padB')])extraRange(l,k.$1,k.$2,20,0,400),extraRange(l,'Border','badgeStroke',0,0,40),colorButton('Border color',l.color('badgeStrokeColor',0xffffffff),(v)=>update((e)=>e.extra['badgeStrokeColor']=v))]),
+    card('Saved text styles',()=>[button('Save current style',Icons.bookmark_add_outlined,saveStyle),...savedStyles.map((s)=>button(s['name']?.toString()??'Style',Icons.style,()=>applyStyle(s)))]),
+    card('Creative styles',()=>[for(final style in creativeStyles)Padding(padding:const EdgeInsets.only(bottom:6),child:ListTile(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),tileColor:const Color(0xff23282d),leading:Container(width:50,height:44,alignment:Alignment.center,decoration:BoxDecoration(color:Color(style.background),borderRadius:BorderRadius.circular(8)),child:Text('Aa',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(style.foreground),fontStyle:style.italic?FontStyle.italic:FontStyle.normal))),title:Text(style.name),subtitle:Text(style.description,maxLines:2,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:l.locked?null:()=>update(style.apply)))]),
+    card('Text presets',()=>[row([button('Bold',Icons.title,()=>update((e){e.weight=8;e.font='sans-serif';e.depth=0;e.stroke=0;})),button('Outline',Icons.format_color_text,()=>update((e){e.stroke=7;e.strokeColor=0xff111111;e.fill=0xffffffff;})),button('Neon',Icons.bolt,()=>update((e){e.fill=0xffb9f56a;e.shadowColor=0xffb9f56a;e.shadow=30;e.shadowX=0;e.shadowY=0;})),button('3D',Icons.view_in_ar,()=>update((e){e.depth=20;e.tiltY=15;e.depthColor=0xff53732a;e.gradient=true;}))])])
   ]);
   Widget movePanel(Layer l)=>Column(children:[
-    card('Position & alignment',[range('X',l.x,-p.width.toDouble(),p.width*2.0,(e,v)=>e.x=v),range('Y',l.y,-p.height.toDouble(),p.height*2.0,(e,v)=>e.y=v),
+    card('Position & alignment',()=>[range('X',l.x,-p.width.toDouble(),p.width*2.0,(e,v)=>e.x=v),range('Y',l.y,-p.height.toDouble(),p.height*2.0,(e,v)=>e.y=v),
       row([for(final n in [1.0,5.0,10.0])ChoiceChip(label:Text('${n.round()} px'),selected:n==nudgeStep,onSelected:(_)=>setState(()=>nudgeStep=n))]),
       row([button('Left',Icons.keyboard_arrow_left,()=>updateAll((e)=>e.x-=nudgeStep)),button('Right',Icons.keyboard_arrow_right,()=>updateAll((e)=>e.x+=nudgeStep)),button('Up',Icons.keyboard_arrow_up,()=>updateAll((e)=>e.y-=nudgeStep)),button('Down',Icons.keyboard_arrow_down,()=>updateAll((e)=>e.y+=nudgeStep)),button('Center X',Icons.align_horizontal_center,()=>update((e)=>e.x=p.width/2)),button('Center Y',Icons.align_vertical_center,()=>update((e)=>e.y=p.height/2)),button('Left edge',Icons.align_horizontal_left,()=>alignEdge('left')),button('Right edge',Icons.align_horizontal_right,()=>alignEdge('right')),button('Top edge',Icons.align_vertical_top,()=>alignEdge('top')),button('Bottom edge',Icons.align_vertical_bottom,()=>alignEdge('bottom'))])]),
-    if(selected.length>1)card('Group selection',[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
-    card('Transform',[range('Scale',l.scale,.05,5,(e,v)=>e.scale=v,reset:1),range('Rotation',l.rotation,-360,360,(e,v)=>e.rotation=v,reset:0),
+    if(selected.length>1)card('Group selection',()=>[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
+    card('Transform',()=>[range('Scale',l.scale,.05,5,(e,v)=>e.scale=v,reset:1),range('Rotation',l.rotation,-360,360,(e,v)=>e.rotation=v,reset:0),
       if(l.type!='text'&&l.type!='sticker')... [toggle('Lock aspect ratio',l.flag('ratioLock'),(v)=>update((e)=>e.extra['ratioLock']=v)),range('Width',l.w,10,8192,(e,v){if(e.flag('ratioLock'))e.h=(e.h*v/e.w).clamp(1,8192).toDouble();e.w=v;}),range('Height',l.h,10,8192,(e,v){if(e.flag('ratioLock'))e.w=(e.w*v/e.h).clamp(1,8192).toDouble();e.h=v;})],
       row([button('Flip H',Icons.flip,()=>updateAll((e)=>e.flipX=!e.flipX)),button('Flip V',Icons.flip,()=>updateAll((e)=>e.flipY=!e.flipY))]),
       if(l.type=='image')toggle('Fit image (contain)',l.contain,(v)=>update((e)=>e.contain=v))])
   ]);
   Widget stylePanel(Layer l)=>Column(children:[
-    if(l.type=='sticker'&&stickerById(l.shape)!=null)card('Sticker size',[
+    if(l.type=='sticker'&&stickerById(l.shape)!=null)card('Sticker size',()=>[
       range('Size',l.size,20,600,(e,v)=>e.size=v,reset:150),
     ]),
-    card('Fill & gradient',[colorButton('Primary color',l.fill,(v)=>update((e){e.fill=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),if(l.type=='qr')colorButton('QR background',l.fill2,(v)=>update((e)=>e.fill2=v)),
+    card('Fill & gradient',()=>[colorButton('Primary color',l.fill,(v)=>update((e){e.fill=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),if(l.type=='qr')colorButton('QR background',l.fill2,(v)=>update((e)=>e.fill2=v)),
       if(l.type!='qr'&&l.type!='brush')toggle('Gradient',l.gradient,(v)=>update((e)=>e.gradient=v)),
       if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e){e.fill2=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep'],(v)=>update((e)=>e.extra['gradientType']=v)),button('Edit color stops',Icons.gradient,()=>gradientDialog(l))],
       range('Stroke',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),colorButton('Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
       if(l.type!='text'&&l.type!='sticker')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
-    if(l.type=='text'||l.type=='shape'||l.type=='sticker')card('Image texture',[button(l.option('texture','').isEmpty?'Import texture':'Replace texture',Icons.texture,()=>chooseTexture(l)),if(l.option('texture','').isNotEmpty)...[extraRange(l,'Scale','textureScale',1,.1,5),extraRange(l,'Offset X','textureX',0,-1,1),extraRange(l,'Offset Y','textureY',0,-1,1),extraRange(l,'Rotation','textureRotate',0,-180,180),button('Remove texture',Icons.close,()=>update((e)=>e.extra.remove('texture')))] ]),
-    if(l.type!='brush'&&l.type!='qr')card('Multi-stroke',[pick('Join',['Miter','Round','Bevel'][l.number('join',0,0,2).round()],['Miter','Round','Bevel'],(v)=>update((e)=>e.extra['join']=['Miter','Round','Bevel'].indexOf(v))),...effectRows(l,'outlines'),button('Add outline',Icons.add,()=>addEffect('outlines'))]),
-    card('Shadow',[range('Softness',l.shadow,0,100,(e,v)=>e.shadow=v,reset:0),range('Offset X',l.shadowX,-150,150,(e,v)=>e.shadowX=v,reset:0),range('Offset Y',l.shadowY,-150,150,(e,v)=>e.shadowY=v,reset:0),colorButton('Shadow color',l.shadowColor,(v)=>update((e)=>e.shadowColor=v))]),
-    if(l.type=='text'||l.type=='sticker')card('Multiple shadows & glow',[...effectRows(l,'shadows'),button('Add shadow',Icons.add,()=>addEffect('shadows')),extraRange(l,'Glow radius','glow',0,0,100),extraRange(l,'Glow opacity','glowOpacity',.8,0,1),colorButton('Glow color',l.color('glowColor',0xffb9f56a),(v)=>update((e)=>e.extra['glowColor']=v))]),
-    if(l.type=='text'||l.type=='sticker')card('Reflection',[toggle('Enable reflection',l.flag('reflection'),(v)=>update((e)=>e.extra['reflection']=v)),extraRange(l,'Opacity','reflectionOpacity',.35,0,1),extraRange(l,'Offset','reflectionOffset',12,-200,500),extraRange(l,'Fade','reflectionFade',100,1,600)]),
-    if(l.type=='text'||l.type=='sticker')card('3D typography',[range('Extrusion depth',l.depth,0,60,(e,v)=>e.depth=v,reset:0),range('Tilt X',l.tiltX,-60,60,(e,v)=>e.tiltX=v,reset:0),range('Tilt Y',l.tiltY,-60,60,(e,v)=>e.tiltY=v,reset:0),range('Light direction',l.light,0,360,(e,v)=>e.light=v,reset:135),colorButton('Depth color',l.depthColor,(v)=>update((e)=>e.depthColor=v))])
+    if(l.type=='text'||l.type=='shape'||l.type=='sticker')card('Image texture',()=>[button(l.option('texture','').isEmpty?'Import texture':'Replace texture',Icons.texture,()=>chooseTexture(l)),if(l.option('texture','').isNotEmpty)...[extraRange(l,'Scale','textureScale',1,.1,5),extraRange(l,'Offset X','textureX',0,-1,1),extraRange(l,'Offset Y','textureY',0,-1,1),extraRange(l,'Rotation','textureRotate',0,-180,180),button('Remove texture',Icons.close,()=>update((e)=>e.extra.remove('texture')))] ]),
+    if(l.type!='brush'&&l.type!='qr')card('Multi-stroke',()=>[pick('Join',['Miter','Round','Bevel'][l.number('join',0,0,2).round()],['Miter','Round','Bevel'],(v)=>update((e)=>e.extra['join']=['Miter','Round','Bevel'].indexOf(v))),...effectRows(l,'outlines'),button('Add outline',Icons.add,()=>addEffect('outlines'))]),
+    card('Shadow',()=>[range('Softness',l.shadow,0,100,(e,v)=>e.shadow=v,reset:0),range('Offset X',l.shadowX,-150,150,(e,v)=>e.shadowX=v,reset:0),range('Offset Y',l.shadowY,-150,150,(e,v)=>e.shadowY=v,reset:0),colorButton('Shadow color',l.shadowColor,(v)=>update((e)=>e.shadowColor=v))]),
+    if(l.type=='text'||l.type=='sticker')card('Multiple shadows & glow',()=>[...effectRows(l,'shadows'),button('Add shadow',Icons.add,()=>addEffect('shadows')),extraRange(l,'Glow radius','glow',0,0,100),extraRange(l,'Glow opacity','glowOpacity',.8,0,1),colorButton('Glow color',l.color('glowColor',0xffb9f56a),(v)=>update((e)=>e.extra['glowColor']=v))]),
+    if(l.type=='text'||l.type=='sticker')card('Reflection',()=>[toggle('Enable reflection',l.flag('reflection'),(v)=>update((e)=>e.extra['reflection']=v)),extraRange(l,'Opacity','reflectionOpacity',.35,0,1),extraRange(l,'Offset','reflectionOffset',12,-200,500),extraRange(l,'Fade','reflectionFade',100,1,600)]),
+    if(l.type=='text'||l.type=='sticker')card('3D typography',()=>[range('Extrusion depth',l.depth,0,60,(e,v)=>e.depth=v,reset:0),range('Tilt X',l.tiltX,-60,60,(e,v)=>e.tiltX=v,reset:0),range('Tilt Y',l.tiltY,-60,60,(e,v)=>e.tiltY=v,reset:0),range('Light direction',l.light,0,360,(e,v)=>e.light=v,reset:135),colorButton('Depth color',l.depthColor,(v)=>update((e)=>e.depthColor=v))])
   ]);
   Widget fxPanel(Layer l)=>Column(children:[
-    card('Compositing',[range('Opacity',l.opacity,0,1,(e,v)=>e.opacity=v,reset:1),
+    card('Compositing',()=>[range('Opacity',l.opacity,0,1,(e,v)=>e.opacity=v,reset:1),
       selectValue<int>('Blend mode',l.blend,List.generate(blends.length,(i)=>i),
         (i)=>i==0?'Normal':blends[i].name,l.locked?null:(i)=>update((e)=>e.blend=i)),
       toggle('Clip to layer below',l.flag('clipBelow'),(v)=>update((e)=>e.extra['clipBelow']=v)),
       range('Gaussian blur',l.blur,0,60,(e,v)=>e.blur=v,reset:0),
       if(l.type=='shape')range('Frosted glass',l.glass,0,60,(e,v)=>e.glass=v,reset:0)]),
-    if(l.type=='image')card('Image filters',[for(final preset in photoPresets)button(preset,Icons.filter_outlined,()=>update((e)=>e.extra['photoPreset']=preset)),extraRange(l,'Filter intensity','photoIntensity',1,0,1),button('Reset filter',Icons.restart_alt,()=>update((e)=>e.extra.remove('photoPreset')))]),
-    if(l.type=='image')card('Image processing',[button('Remove background color',Icons.auto_fix_high,()=>cutoutDialog(l)),const Text('Offline color-based removal. For complex backgrounds, use the original image or a transparent PNG.',style:TextStyle(color:Colors.white54,fontSize:12)),button('Restore original image',Icons.restore,()=>update((e){final original=e.option('originalAsset','');if(original.isNotEmpty&&p.assets.containsKey(original)){e.asset=original;e.extra.remove('originalAsset');}}))]),
-    card('Color adjustment',[extraRange(l,'Exposure','exposure',0,-2,2),extraRange(l,'Warmth','warmth',0,-100,100),extraRange(l,'Tint','tint',0,-100,100),extraRange(l,'Vibrance','vibrance',0,-100,100),range('Brightness',l.brightness,0,200,(e,v)=>e.brightness=v,reset:100),range('Contrast',l.contrast,0,200,(e,v)=>e.contrast=v,reset:100),range('Saturation',l.saturation,0,200,(e,v)=>e.saturation=v,reset:100),range('Hue',l.hue,0,360,(e,v)=>e.hue=v,reset:0)])
+    if(l.type=='image')card('Image filters',()=>[for(final preset in photoPresets)button(preset,Icons.filter_outlined,()=>update((e)=>e.extra['photoPreset']=preset)),extraRange(l,'Filter intensity','photoIntensity',1,0,1),button('Reset filter',Icons.restart_alt,()=>update((e)=>e.extra.remove('photoPreset')))]),
+    if(l.type=='image')card('Image processing',()=>[button('Remove background color',Icons.auto_fix_high,()=>cutoutDialog(l)),const Text('Offline color-based removal. For complex backgrounds, use the original image or a transparent PNG.',style:TextStyle(color:Colors.white54,fontSize:12)),button('Restore original image',Icons.restore,()=>update((e){final original=e.option('originalAsset','');if(original.isNotEmpty&&p.assets.containsKey(original)){e.asset=original;e.extra.remove('originalAsset');}}))]),
+    if(l.type=='shape'||l.type=='image')card('Depth & lighting',()=>[extraRange(l,'Depth','objectDepth',0,0,50),extraRange(l,'Light direction','objectLight',135,0,360),colorButton('Side color',l.color('objectSide',0xff353b40),(v)=>update((e)=>e.extra['objectSide']=v)),extraRange(l,'Edge highlight','edgeLight',0,0,1)]),
+    if(l.type=='image')card('Image tint & fade',()=>[extraRange(l,'Tint strength','overlayTint',0,0,1),colorButton('Tint color',l.color('overlayColor',0xffb9f56a),(v)=>update((e)=>e.extra['overlayColor']=v)),extraRange(l,'Edge fade','edgeFade',0,0,1)]),
+    card('Color adjustment',()=>[extraRange(l,'Exposure','exposure',0,-2,2),extraRange(l,'Warmth','warmth',0,-100,100),extraRange(l,'Tint','tint',0,-100,100),extraRange(l,'Vibrance','vibrance',0,-100,100),range('Brightness',l.brightness,0,200,(e,v)=>e.brightness=v,reset:100),range('Contrast',l.contrast,0,200,(e,v)=>e.contrast=v,reset:100),range('Saturation',l.saturation,0,200,(e,v)=>e.saturation=v,reset:100),range('Hue',l.hue,0,360,(e,v)=>e.hue=v,reset:0)])
   ]);
   void resize(int w,int h){if(w<16||h<16||w>8192||h>8192){notice('Use 16–8192 pixels');return;}change((){if(p.flag('smartResize')){final sx=w/p.width,sy=h/p.height;for(final l in p.layers){l.x*=sx;l.y*=sy;l.scale=(l.scale*math.min(sx,sy)).clamp(.05,10).toDouble();}}p.width=w;p.height=h;viewZoom=1;viewPan=Offset.zero;});}
   Future<void> customSize()async{
@@ -583,14 +598,14 @@ class _EditorScreenState extends State<EditorScreen>{
     if(ok==true&&mounted)resize(int.tryParse(w.text)??0,int.tryParse(h.text)??0);w.dispose();h.dispose();
   }
   Widget canvasPanel()=>Column(children:[
-    card('Canvas size',[button('${p.width} × ${p.height} · Custom',Icons.aspect_ratio,customSize),const SizedBox(height:8),
+    card('Canvas size',()=>[button('${p.width} × ${p.height} · Custom',Icons.aspect_ratio,customSize),const SizedBox(height:8),
       row([for(final s in [('Instagram',1080,1350),('Story',1080,1920),('Square',1080,1080),('Thumbnail',1920,1080),('Facebook',1200,630),('Poster',1800,2400),('A4',2480,3508),('4K',3840,2160),('X header',1500,500),('LinkedIn',1584,396),('YouTube banner',2560,1440)])button('${s.$1} · ${s.$2}×${s.$3}',Icons.crop_free,()=>resize(s.$2,s.$3))])]),
-    card('Background',[toggle('Smart resize',p.flag('smartResize'),(v)=>change(()=>p.extra['smartResize']=v)),toggle('Gradient background',p.flag('bgGradient'),(v)=>change(()=>p.extra['bgGradient']=v)),if(p.flag('bgGradient'))...[colorButton('Second color',p.color('bg2',0xff536735),(v)=>change(()=>p.extra['bg2']=v)),projectRange('Angle','bgAngle',90,0,360)],button('Image backdrop',Icons.image_outlined,backgroundImage),colorButton('Background color',p.bg,(v)=>change(()=>p.bg=v)),toggle('Transparent canvas',p.transparent,(v)=>change(()=>p.transparent=v)),toggle('Grid overlay',grid,(v)=>setState(()=>grid=v)),toggle('Center and edge snapping',snap,(v)=>setState(()=>snap=v))]),
-    card('Grid & safe zones',[projectRange('Rows','gridRows',8,1,50,integer:true),projectRange('Columns','gridCols',8,1,50,integer:true),projectRange('Safe margin','safeMargin',0,0,.45),row([button('Reels safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.15;grid=true;})),button('Thumbnail safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.05;grid=true;}))])])
+    card('Background',()=>[toggle('Smart resize',p.flag('smartResize'),(v)=>change(()=>p.extra['smartResize']=v)),toggle('Gradient background',p.flag('bgGradient'),(v)=>change(()=>p.extra['bgGradient']=v)),if(p.flag('bgGradient'))...[colorButton('Second color',p.color('bg2',0xff536735),(v)=>change(()=>p.extra['bg2']=v)),projectRange('Angle','bgAngle',90,0,360)],button('Image backdrop',Icons.image_outlined,backgroundImage),colorButton('Background color',p.bg,(v)=>change(()=>p.bg=v)),toggle('Transparent canvas',p.transparent,(v)=>change(()=>p.transparent=v)),toggle('Grid overlay',grid,(v)=>setState(()=>grid=v)),toggle('Center and edge snapping',snap,(v)=>setState(()=>snap=v)),toggle('Show snap guides',showGuides,(v)=>setState(()=>showGuides=v))]),
+    card('Grid & safe zones',()=>[projectRange('Rows','gridRows',8,1,50,integer:true),projectRange('Columns','gridCols',8,1,50,integer:true),projectRange('Safe margin','safeMargin',0,0,.45),row([button('Reels safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.15;grid=true;})),button('Thumbnail safe area',Icons.crop_free,()=>change((){p.extra['safeMargin']=.05;grid=true;}))])])
   ]);
   Widget shapesPanel()=>Column(children:[
-    card('Shapes',[row([for(final s in [('Rectangle',Icons.crop_square),('Circle',Icons.circle_outlined),('Triangle',Icons.change_history),('Star',Icons.star_border),('Hexagon',Icons.category_outlined),('Diamond',Icons.category_outlined),('Heart',Icons.favorite_border),('Line',Icons.horizontal_rule),('Bubble',Icons.chat_bubble_outline),('Pill',Icons.crop_square),('Arrow',Icons.arrow_forward),('Blob',Icons.water_drop_outlined),('Ring',Icons.radio_button_unchecked),('Cross',Icons.add),('Crescent',Icons.nightlight_round),('Shield',Icons.shield_outlined),('Chevron',Icons.chevron_right),('Burst',Icons.auto_awesome),('Trapezoid',Icons.category_outlined)])button(s.$1,s.$2,()=>add('shape',shape:s.$1))])]),
-    card('Stickers',[
+    card('Shapes',()=>[row([for(final s in [('Rectangle',Icons.crop_square),('Circle',Icons.circle_outlined),('Triangle',Icons.change_history),('Star',Icons.star_border),('Hexagon',Icons.category_outlined),('Diamond',Icons.category_outlined),('Heart',Icons.favorite_border),('Line',Icons.horizontal_rule),('Bubble',Icons.chat_bubble_outline),('Pill',Icons.crop_square),('Arrow',Icons.arrow_forward),('Blob',Icons.water_drop_outlined),('Ring',Icons.radio_button_unchecked),('Cross',Icons.add),('Crescent',Icons.nightlight_round),('Shield',Icons.shield_outlined),('Chevron',Icons.chevron_right),('Burst',Icons.auto_awesome),('Trapezoid',Icons.category_outlined)])button(s.$1,s.$2,()=>add('shape',shape:s.$1))])]),
+    card('Stickers',()=>[
       const Text('Original vector artwork · stays sharp at export'),
       for(final category in studioStickers.map((s)=>s.category).toSet())...[
         title(category),
@@ -608,19 +623,19 @@ class _EditorScreenState extends State<EditorScreen>{
         )]),
       ],
     ]),
-    card('Creation tools',[row([button('Photo',Icons.image_outlined,importImage),button('Freehand',Icons.draw,drawDialog),button('QR code',Icons.qr_code,qrDialog),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
-    if(active?.type=='image')card('Non-destructive crop',[pick('Frame',active!.shape,['Rectangle','Circle','Star','Hexagon','Heart','Pill'],(v)=>update((e)=>e.shape=v)),extraRange(active!,'Crop zoom','cropScale',1,1,5),extraRange(active!,'Crop X','cropX',0,-1,1),extraRange(active!,'Crop Y','cropY',0,-1,1),button('Reset crop',Icons.restart_alt,()=>update((e){e.extra.remove('cropScale');e.extra.remove('cropX');e.extra.remove('cropY');e.shape='Rectangle';}))]),
-    if(active?.type=='shape'&&['Star','Burst'].contains(active!.shape))card('Star geometry',[extraRange(active!,'Points','points',5,3,24),extraRange(active!,'Inner radius','innerRadius',.45,.05,.95)]),
-    if(active?.type=='shape'&&active!.shape=='Ring')card('Ring geometry',[extraRange(active!,'Inner diameter','ringInner',.65,.05,.95)]),
-    if(active?.type=='shape')card('Shape size',[range('Width',active!.w,10,8192,(e,v)=>e.w=v),range('Height',active!.h,10,8192,(e,v)=>e.h=v)])
+    card('Creation tools',()=>[row([button('Photo',Icons.image_outlined,importImage),button('Freehand',Icons.draw,drawDialog),button('QR code',Icons.qr_code,qrDialog),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
+    if(active?.type=='image')card('Non-destructive crop',()=>[pick('Frame',active!.shape,['Rectangle','Circle','Star','Hexagon','Heart','Pill'],(v)=>update((e)=>e.shape=v)),extraRange(active!,'Crop zoom','cropScale',1,1,5),extraRange(active!,'Crop X','cropX',0,-1,1),extraRange(active!,'Crop Y','cropY',0,-1,1),button('Reset crop',Icons.restart_alt,()=>update((e){e.extra.remove('cropScale');e.extra.remove('cropX');e.extra.remove('cropY');e.shape='Rectangle';}))]),
+    if(active?.type=='shape'&&['Star','Burst'].contains(active!.shape))card('Star geometry',()=>[extraRange(active!,'Points','points',5,3,24),extraRange(active!,'Inner radius','innerRadius',.45,.05,.95)]),
+    if(active?.type=='shape'&&active!.shape=='Ring')card('Ring geometry',()=>[extraRange(active!,'Inner diameter','ringInner',.65,.05,.95)]),
+    if(active?.type=='shape')card('Shape size',()=>[range('Width',active!.w,10,8192,(e,v)=>e.w=v),range('Height',active!.h,10,8192,(e,v)=>e.h=v)])
   ]);
   Widget setupPanel()=>Column(children:[
-    card('Project',[button(p.name,Icons.edit_outlined,()=>nameDialog(p.name,(v)=>change(()=>p.name=v))),const SizedBox(height:6),row([button('New',Icons.note_add_outlined,newProject),button('Open',Icons.folder_open,importProject),button('Save locally',Icons.save_outlined,()async{await persist();notice('Local save requested');}),button('Share project',Icons.ios_share,saveProject)])]),
-    card('Recovery',[button('Recover last autosave',Icons.history,recoverAutosave)]),
-    card('Performance',[pick('Preview quality',p.extra['previewQuality'] is String?p.extra['previewQuality'] as String:'Balanced',['Fast','Balanced','High'],(v)=>change(()=>p.extra['previewQuality']=v)),const Text('Fast reduces expensive preview effects. Export always uses full quality.',style:TextStyle(color:Colors.white70,fontSize:12))]),
-    card('Quick guide',[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:accent),title:Text(tip.$2),subtitle:Text(tip.$3))]),
-    card('Preferences',[toggle('Auto-save',autoSave,(v){setState(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>setState(()=>snap=v)),toggle('Grid',grid,(v)=>setState(()=>grid=v))]),
-    const Text('TYPOLAB / NATIVE STUDIO 1.3',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
+    card('Project',()=>[button(p.name,Icons.edit_outlined,()=>nameDialog(p.name,(v)=>change(()=>p.name=v))),const SizedBox(height:6),row([button('New',Icons.note_add_outlined,newProject),button('Open',Icons.folder_open,importProject),button('Save locally',Icons.save_outlined,()async{await persist();notice('Local save requested');}),button('Share project',Icons.ios_share,saveProject)])]),
+    card('Recovery',()=>[button('Recover last autosave',Icons.history,recoverAutosave)]),
+    card('Performance',()=>[pick('Preview quality',p.extra['previewQuality'] is String?p.extra['previewQuality'] as String:'Balanced',['Fast','Balanced','High'],(v)=>change(()=>p.extra['previewQuality']=v)),const Text('Fast reduces expensive preview effects. Export always uses full quality.',style:TextStyle(color:Colors.white70,fontSize:12))]),
+    card('Quick guide',()=>[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:accent),title:Text(tip.$2),subtitle:Text(tip.$3))]),
+    card('Preferences',()=>[toggle('Auto-save',autoSave,(v){setState(()=>autoSave=v);if(v){scheduleSave();}else{saveTimer?.cancel();}}),toggle('Snap to center',snap,(v)=>setState(()=>snap=v)),toggle('Grid',grid,(v)=>setState(()=>grid=v))]),
+    const Text('TYPOLAB / NATIVE STUDIO 1.4',style:TextStyle(color:Colors.white38,fontSize:11,letterSpacing:2))
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -655,10 +670,13 @@ class _EditorScreenState extends State<EditorScreen>{
     ));
   }
   Widget extraRange(Layer l,String label,String key,double fallback,double min,double max)=>range(label,l.number(key,fallback,min,max),min,max,(e,v)=>e.extra[key]=v,reset:fallback);
-  Widget projectRange(String label,String key,double fallback,double min,double max,{bool integer=false})=>Column(children:[
-    Row(children:[Expanded(child:Text(label,maxLines:2,overflow:TextOverflow.ellipsis)),Text(p.number(key,fallback,min,max).toStringAsFixed(integer||max>5?0:2),style:const TextStyle(color:accent)),IconButton(tooltip:'Reset',onPressed:()=>change(()=>p.extra.remove(key)),icon:const Icon(Icons.restart_alt,size:16))]),
-    Slider(value:p.number(key,fallback,min,max),min:min,max:max,divisions:integer?(max-min).round():null,onChangeStart:(_)=>sliderBefore=p.snapshot(),onChanged:(v){setState(()=>p.extra[key]=integer?v.round():v);redraw();},onChangeEnd:(_){if(sliderBefore!=null){history.record(sliderBefore!,p.snapshot());sliderBefore=null;}scheduleSave();setState((){});})
-  ]);
+  Widget projectRange(String label,String key,double fallback,double min,double max,{bool integer=false})=>LivePropertySlider(
+    key:ValueKey('project-$key'),label:label,value:p.number(key,fallback,min,max),min:min,max:max,integer:integer,
+    onStart:()=>sliderBefore=p.snapshot(),onLive:(v){p.extra[key]=integer?v.round():v;redraw();},onEnd:finishSlider,
+    onExact:()async{final v=await preciseValue(label,p.number(key,fallback,min,max),min,max);if(v!=null&&mounted)change(()=>p.extra[key]=integer?v.round():v);},
+    onReset:()=>change(()=>p.extra.remove(key)),
+  );
+
   Future<void> addMenu()async{
     final action=await settledSheet<VoidCallback>(context:context,showDragHandle:true,useSafeArea:true,isScrollControlled:true,builder:(ctx)=>SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(16),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Text('Add to canvas',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
@@ -764,13 +782,14 @@ class _EditorScreenState extends State<EditorScreen>{
     if(ok==true&&mounted){final order=List.generate(colors.length,(i)=>i)..sort((a,b)=>stops[a].compareTo(stops[b]));update((e){e.gradient=true;e.extra['gradientColors']=order.map((i)=>colors[i]).toList();e.extra['gradientStops']=order.map((i)=>stops[i]).toList();});}
   }
   Widget finishPanel()=>Column(children:[
-    card('Master color grading',[for(final k in [('Brightness','brightness',100.0,0.0,200.0),('Contrast','contrast',100.0,0.0,200.0),('Saturation','saturation',100.0,0.0,200.0),('Hue','hue',0.0,-180.0,180.0),('Warmth','warmth',0.0,-100.0,100.0)])projectRange(k.$1,k.$2,k.$3,k.$4,k.$5),
+    card('Master color grading',()=>[for(final k in [('Brightness','brightness',100.0,0.0,200.0),('Contrast','contrast',100.0,0.0,200.0),('Saturation','saturation',100.0,0.0,200.0),('Hue','hue',0.0,-180.0,180.0),('Warmth','warmth',0.0,-100.0,100.0)])projectRange(k.$1,k.$2,k.$3,k.$4,k.$5),
       row([button('B&W',Icons.filter_b_and_w,()=>change(()=>p.extra['saturation']=0)),button('Vintage',Icons.filter_vintage,()=>change((){p.extra['warmth']=35;p.extra['saturation']=75;p.extra['contrast']=90;})),button('Reset grading',Icons.restart_alt,()=>change(()=>['brightness','contrast','saturation','hue','warmth'].forEach(p.extra.remove)))])]),
-    card('Vignette',[projectRange('Intensity','vignette',0,0,1),projectRange('Midpoint','vignetteMid',.55,0,.95),colorButton('Color',p.color('vignetteColor',0xff000000),(v)=>change(()=>p.extra['vignetteColor']=v))]),
-    card('Film grain',[projectRange('Amount','grain',0,0,1),projectRange('Size','grainSize',2,1,20),toggle('Color grain',p.flag('colorGrain'),(v)=>change(()=>p.extra['colorGrain']=v))]),
-    card('Scanlines',[projectRange('Opacity','scanlines',0,0,1),projectRange('Spacing','scanSpacing',10,2,100)]),
-    card('Halftone dots',[projectRange('Opacity','halftone',0,0,1),projectRange('Spacing','dotSpacing',24,6,100),projectRange('Dot size','dotSize',.35,.05,.95),colorButton('Dot color',p.color('dotColor',0xff000000),(v)=>change(()=>p.extra['dotColor']=v))]),
-    card('Light leak',[projectRange('Amount','lightLeak',0,0,1),projectRange('Horizontal center','leakX',.8,0,1),projectRange('Vertical center','leakY',.2,0,1),projectRange('Radius','leakRadius',.7,.1,2),colorButton('Light color',p.color('leakColor',0xffff8b45),(v)=>change(()=>p.extra['leakColor']=v))])
+    card('Vignette',()=>[projectRange('Intensity','vignette',0,0,1),projectRange('Midpoint','vignetteMid',.55,0,.95),colorButton('Color',p.color('vignetteColor',0xff000000),(v)=>change(()=>p.extra['vignetteColor']=v))]),
+    card('Film grain',()=>[projectRange('Amount','grain',0,0,1),projectRange('Size','grainSize',2,1,20),toggle('Color grain',p.flag('colorGrain'),(v)=>change(()=>p.extra['colorGrain']=v))]),
+    card('Color wash',()=>[projectRange('Strength','colorWash',0,0,1),colorButton('Wash color',p.color('washColor',0xff7a5cff),(v)=>change(()=>p.extra['washColor']=v))]),
+    card('Scanlines',()=>[projectRange('Opacity','scanlines',0,0,1),projectRange('Spacing','scanSpacing',10,2,100)]),
+    card('Halftone dots',()=>[projectRange('Opacity','halftone',0,0,1),projectRange('Spacing','dotSpacing',24,6,100),projectRange('Dot size','dotSize',.35,.05,.95),colorButton('Dot color',p.color('dotColor',0xff000000),(v)=>change(()=>p.extra['dotColor']=v))]),
+    card('Light leak',()=>[projectRange('Amount','lightLeak',0,0,1),projectRange('Horizontal center','leakX',.8,0,1),projectRange('Vertical center','leakY',.2,0,1),projectRange('Radius','leakRadius',.7,.1,2),colorButton('Light color',p.color('leakColor',0xffff8b45),(v)=>change(()=>p.extra['leakColor']=v))])
   ]);
   Future<void> chooseTexture(Layer layer)async{
     final project=p;
@@ -840,7 +859,7 @@ class _EditorScreenState extends State<EditorScreen>{
     if(!mounted)return;setState((){selected.add(heading.id);panel='Text';inspectorVisible=true;});scheduleSave();
   }
   Widget projectsPanel()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    card('My projects',[row([button('New',Icons.note_add_outlined,newProject),button('Import',Icons.folder_open,importProject),button('Save version',Icons.save_outlined,checkpoint),button('Share .tlp',Icons.ios_share,saveProject)]),
+    card('My projects',()=>[row([button('New',Icons.note_add_outlined,newProject),button('Import',Icons.folder_open,importProject),button('Save version',Icons.save_outlined,checkpoint),button('Share .tlp',Icons.ios_share,saveProject)]),
       TextField(onChanged:(v)=>setState(()=>projectQuery=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search saved versions')),
       FutureBuilder<List<File>>(future:savedVersions??=versions(),builder:(ctx,snapshot){
         if(snapshot.hasError)return const Text('Could not read saved projects');
@@ -849,9 +868,9 @@ class _EditorScreenState extends State<EditorScreen>{
         if(files.isEmpty)return const Padding(padding:EdgeInsets.all(12),child:Text('No saved versions yet.'));
         return Column(children:[for(final f in files)ListTile(dense:true,leading:const Icon(Icons.description_outlined),title:Text(f.uri.pathSegments.last,overflow:TextOverflow.ellipsis),subtitle:Text(f.lastModifiedSync().toLocal().toString().split('.').first),onTap:()=>openVersion(f))]);
       })]),
-    card('Brand palette',[row([for(final c in brandColors)InkWell(onTap:()=>update((l)=>l.fill=c),onLongPress:()=>change((){final values=brandColors..remove(c);p.extra['palette']=values;}),child:Container(width:36,height:36,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle))),button('Add color',Icons.add,()=>colorDialog('Brand color',0xffffffff,(v)=>change((){final colors=brandColors;if(colors.length<40&&!colors.contains(v))colors.add(v);p.extra['palette']=colors;})))]),const Text('Tap to apply; long press to remove.')]),
-    card('Starter designs',[const Text('Editable compositions, not flattened images.'),for(final template in starterDesigns)ListTile(tileColor:const Color(0xff23282d),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),leading:Container(width:46,height:46,decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(template.bg),Color(template.accent)]),borderRadius:BorderRadius.circular(8)),child:const Icon(Icons.auto_awesome,size:20)),title:Text(template.name),subtitle:Text('${template.width} × ${template.height}'),onTap:()=>applyStarter(template))]),
-    card('Templates',[row([for(final s in [('Thumbnail',1920,1080),('Instagram',1080,1350),('Story',1080,1920),('A4',2480,3508),('X header',1500,500),('LinkedIn',1584,396)])button(s.$1,Icons.crop_free,()=>resize(s.$2,s.$3))])])
+    card('Brand palette',()=>[row([for(final c in brandColors)InkWell(onTap:()=>update((l)=>l.fill=c),onLongPress:()=>change((){final values=brandColors..remove(c);p.extra['palette']=values;}),child:Container(width:36,height:36,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle))),button('Add color',Icons.add,()=>colorDialog('Brand color',0xffffffff,(v)=>change((){final colors=brandColors;if(colors.length<40&&!colors.contains(v))colors.add(v);p.extra['palette']=colors;})))]),const Text('Tap to apply; long press to remove.')]),
+    card('Starter designs',()=>[const Text('Editable compositions, not flattened images.'),for(final template in starterDesigns)ListTile(tileColor:const Color(0xff23282d),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),leading:Container(width:46,height:46,decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(template.bg),Color(template.accent)]),borderRadius:BorderRadius.circular(8)),child:const Icon(Icons.auto_awesome,size:20)),title:Text(template.name),subtitle:Text('${template.width} × ${template.height}'),onTap:()=>applyStarter(template))]),
+    card('Templates',()=>[row([for(final s in [('Thumbnail',1920,1080),('Instagram',1080,1350),('Story',1080,1920),('A4',2480,3508),('X header',1500,500),('LinkedIn',1584,396)])button(s.$1,Icons.crop_free,()=>resize(s.$2,s.$3))])])
   ]);
   Widget properties(){
     final l=active;
@@ -895,6 +914,7 @@ class _EditorScreenState extends State<EditorScreen>{
             const Icon(Icons.keyboard_arrow_down,size:20),
           ]),
         )),
+        if(panel!='Layers')IconButton(tooltip:'Search property sections',onPressed:searchSections,icon:Icon(Icons.search,size:19,color:currentPropertyQuery.isEmpty?null:accent)),
         IconButton(tooltip:'Hide inspector',onPressed:()=>setState(()=>inspectorVisible=false),icon:const Icon(Icons.unfold_less)),
       ])),
       const Divider(height:1),
@@ -913,11 +933,17 @@ class _EditorScreenState extends State<EditorScreen>{
         padding:const EdgeInsets.fromLTRB(8,6,8,14),
         clipBehavior:Clip.hardEdge,
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          if(currentPropertyQuery.isNotEmpty&&panel!='Layers')ListTile(dense:true,title:Text('Sections: $currentPropertyQuery',maxLines:1,overflow:TextOverflow.ellipsis),trailing:IconButton(tooltip:'Clear section search',onPressed:()=>setState(()=>propertyQuery=''),icon:const Icon(Icons.close,size:18))),
           if(l?.locked==true)const Padding(padding:EdgeInsets.only(bottom:10),child:Text('Layer locked · Unlock in Layers',style:TextStyle(color:Colors.orangeAccent))),
           child,
         ]),
       ))),
     ]));}));
+  }
+  Future<void> searchSections()async{
+    final c=TextEditingController(text:currentPropertyQuery);
+    final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Find property section'),content:TextField(controller:c,autofocus:true,decoration:const InputDecoration(hintText:'Example: gradient, shadow, crop')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,''),child:const Text('Clear')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Find'))]));
+    c.dispose();if(result!=null&&mounted)setState((){propertyQuery=result;propertyQueryPanel=panel;});
   }
   Future<void> choosePanel()async{
     final next=await settledSheet<String>(
@@ -999,6 +1025,55 @@ class _EditorScreenState extends State<EditorScreen>{
   }
 }
 /// A clipped, single-line toolbar. Intrinsic control widths are preserved.
+class SnapGuidePainter extends CustomPainter{
+  SnapGuidePainter(this.position,this.origin,this.zoom,this.artSize):super(repaint:position);
+  final ValueNotifier<Offset?> position;
+  final Offset origin;
+  final double zoom;
+  final Size artSize;
+  @override void paint(Canvas canvas,Size size){
+    final point=position.value;if(point==null)return;
+    final pen=Paint()..color=const Color(0xffff62cc)..strokeWidth=1;
+    canvas.save();canvas.clipRect(origin&(artSize*zoom));
+    if(point.dx>=0){final x=origin.dx+point.dx*zoom;canvas.drawLine(Offset(x,origin.dy),Offset(x,origin.dy+artSize.height*zoom),pen);}
+    if(point.dy>=0){final y=origin.dy+point.dy*zoom;canvas.drawLine(Offset(origin.dx,y),Offset(origin.dx+artSize.width*zoom,y),pen);}
+    canvas.restore();
+  }
+  @override bool shouldRepaint(covariant SnapGuidePainter old)=>old.origin!=origin||old.zoom!=zoom||old.artSize!=artSize||old.position!=position;
+}
+
+/// Slider owns transient UI state; the expensive inspector rebuild happens on commit.
+class LivePropertySlider extends StatefulWidget{
+  const LivePropertySlider({super.key,required this.label,required this.value,required this.min,required this.max,required this.onStart,required this.onLive,required this.onEnd,required this.onExact,this.onReset,this.enabled=true,this.integer=false});
+  final String label;
+  final double value,min,max;
+  final bool enabled,integer;
+  final VoidCallback onStart,onEnd,onExact;
+  final ValueChanged<double> onLive;
+  final VoidCallback? onReset;
+  @override State<LivePropertySlider> createState()=>_LivePropertySliderState();
+}
+class _LivePropertySliderState extends State<LivePropertySlider>{
+  late double live=widget.value;
+  bool dragging=false;
+  @override void didUpdateWidget(covariant LivePropertySlider old){super.didUpdateWidget(old);if(!dragging)live=widget.value;}
+  @override Widget build(BuildContext context){
+    final value=live.clamp(widget.min,widget.max).toDouble();
+    final enabled=widget.enabled&&widget.max>widget.min;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[
+        Expanded(child:Text(widget.label,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12))),
+        InkWell(onTap:enabled?widget.onExact:null,borderRadius:BorderRadius.circular(6),child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:6),decoration:BoxDecoration(color:const Color(0xff272e32),borderRadius:BorderRadius.circular(6)),child:Text(value.toStringAsFixed(widget.integer||widget.max>5?0:2),style:const TextStyle(color:accent,fontSize:12)))),
+        if(widget.onReset!=null)IconButton(tooltip:'Reset ${widget.label}',visualDensity:VisualDensity.compact,onPressed:enabled?widget.onReset:null,icon:const Icon(Icons.restart_alt,size:16)),
+      ]),
+      Slider(value:value,min:widget.min,max:widget.max,divisions:widget.integer&&enabled?(widget.max-widget.min).round():null,
+        onChangeStart:enabled?(_){dragging=true;widget.onStart();}:null,
+        onChanged:enabled?(v){setState(()=>live=v);widget.onLive(v);}:null,
+        onChangeEnd:enabled?(_){dragging=false;widget.onEnd();}:null),
+    ]);
+  }
+}
+
 class PropertyStrip extends StatefulWidget{
   const PropertyStrip({super.key,required this.children});
   final List<Widget> children;

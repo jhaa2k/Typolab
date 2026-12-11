@@ -60,3 +60,6 @@ Editable starter compositions, eight text styles, image texture fills, Arch/Circ
 
 ## 1.3.1 responsive inspector
 Action groups use clipped horizontal scrolling rather than wrapping. Each control retains its intrinsic width, with compact padding and ellipsis on long labels. The inspector retains independent vertical scrolling, a horizontally scrolling tab rail, and a compact header for short windows. Export format/scale choices and color swatches use the same overflow behavior. Added narrow-screen and overflow regression tests; real-device accessibility and gesture testing remains recommended.
+
+## 1.4 precision and responsiveness
+Lazy inspector sections, local slider state with canvas-only live updates, section search, visible smart snap guides, shape/image silhouette extrusion with edge lighting, image tint and radial fade, and global color wash. The extrusion is a 2.5D silhouette effect rather than mesh-based 3D. These effects are serialized and rendered in export. New tests cover slider gestures and previous regression tests remain enabled.

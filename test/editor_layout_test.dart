@@ -163,4 +163,11 @@ void main() {
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('live property slider commits without rebuilding its parent', (tester) async {
+    double live=20;int starts=0,ends=0;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:LivePropertySlider(label:'Test',value:20,min:0,max:100,onStart:()=>starts++,onLive:(v)=>live=v,onEnd:()=>ends++,onExact:(){}))));
+    await tester.drag(find.byType(Slider),const Offset(120,0));
+    await tester.pumpAndSettle();
+    expect(starts,1);expect(ends,1);expect(live,isNot(20));expect(tester.takeException(),isNull);
+  });
 }
