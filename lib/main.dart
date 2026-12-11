@@ -36,6 +36,7 @@ import 'pattern_studio.dart';
 import 'text_path.dart';
 import 'material_studio.dart';
 import 'text_warp.dart';
+import 'color_lab.dart';
 import 'tone_studio.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
@@ -815,6 +816,7 @@ class _EditorScreenState extends State<EditorScreen>{
     if(l.type=='image')card('Image filters',()=>[for(final preset in photoPresets)button(preset,Icons.filter_outlined,()=>update((e)=>e.extra['photoPreset']=preset)),extraRange(l,'Filter intensity','photoIntensity',1,0,1),button('Reset filter',Icons.restart_alt,()=>update((e)=>e.extra.remove('photoPreset')))]),
     if(l.type=='image')card('Image processing',()=>[button('Remove background color',Icons.auto_fix_high,()=>cutoutDialog(l)),const Text('Offline color-based removal. For complex backgrounds, use the original image or a transparent PNG.',style:TextStyle(color:Colors.white54,fontSize:12)),button('Restore original image',Icons.restore,()=>update((e){final original=e.option('originalAsset','');if(original.isNotEmpty&&p.assets.containsKey(original)){e.asset=original;e.extra.remove('originalAsset');}}))]),
     if(l.type=='shape'||l.type=='image')card('Depth & lighting',()=>[extraRange(l,'Depth','objectDepth',0,0,50),extraRange(l,'Light direction','objectLight',135,0,360),colorButton('Side color',l.color('objectSide',0xff353b40),(v)=>update((e)=>e.extra['objectSide']=v)),extraRange(l,'Edge highlight','edgeLight',0,0,1)]),
+    if(l.type=='image')card('Photo palette',()=>[button('Extract colors',Icons.palette_outlined,()=>openColorLab(photo:true))]),
     if(l.type=='image')card('Tone studio',()=>[button('Levels, curves & HSL',Icons.tune,l.locked?null:()=>openToneStudio(l)),if(l.asset==l.option('toneOutput','')&&l.option('toneSource','').isNotEmpty)button('Reset tone adjustment',Icons.restart_alt,l.locked?null:()=>resetTone(l)),const Text('Reopen the saved recipe to edit from its unmodified source.',style:TextStyle(fontSize:12))]),
     if(l.type=='image')card('Photo Lab',()=>[button('Open Photo Lab',Icons.photo_filter,l.locked?null:()=>openPixelPhoto(l)),const Text('Offline color-key, crop and alpha tools. Apply keeps your original; Undo restores the previous edit.')]),
     if(l.type=='image')card('Photo enhancement',()=>[button('Auto levels',Icons.auto_fix_high,()=>enhancePhoto(l,'levels')),button('Sharpen details',Icons.details,()=>enhancePhoto(l,'sharpen')),extraRange(l,'Sharpen amount','sharpenAmount',.45,0,1),button('Pixelate photo',Icons.grid_on,()=>enhancePhoto(l,'pixelate')),extraRange(l,'Pixel block size','pixelAmount',12,2,80),button('Posterize photo',Icons.tonality,()=>enhancePhoto(l,'posterize')),extraRange(l,'Tonal levels','posterizeLevels',5,2,16),const Text('Creates an editable derived photo, with original retained. Auto levels and sharpening are local image-processing algorithms, not AI.')]),
@@ -1442,6 +1444,52 @@ class _EditorScreenState extends State<EditorScreen>{
       await replaceProject(next);if(!mounted)return;scheduleSave();notice('Project version opened');
     }catch(e){notice('Open failed: $e');}finally{if(mounted)setState(()=>libraryWorking=false);}
   }
+  Future<void> openColorLab({bool photo=false})async{
+    if(busy||replacingProject||libraryWorking)return;
+    final project=p,layer=active;
+    final source=photo&&layer?.type=='image'?images[layer!.asset]:null;
+    if(photo&&source==null){notice('Select a photo layer first');return;}
+    setState(()=>busy=true);
+    ui.Image? sample;
+    try{
+      final sw=source?.width??p.width,sh=source?.height??p.height,scale=math.min(1.0,384/math.max(sw,sh));
+      final w=math.max(1,(sw*scale).round()),h=math.max(1,(sh*scale).round());
+      if(source!=null){
+        final recorder=ui.PictureRecorder(),canvas=Canvas(recorder);
+        canvas.drawImageRect(source,Rect.fromLTWH(0,0,sw.toDouble(),sh.toDouble()),Rect.fromLTWH(0,0,w.toDouble(),h.toDouble()),Paint()..filterQuality=FilterQuality.medium);
+        final picture=recorder.endRecording();try{sample=await picture.toImage(w,h);}finally{picture.dispose();}
+      }else{
+        final snapshot=Project()..restore(project.snapshot());
+        sample=await StudioRenderer(snapshot,images,preview:true).renderImage(w,h,snapshot.transparent);
+      }
+      final captured=sample!;
+      final data=await captured.toByteData(format:ui.ImageByteFormat.rawStraightRgba);
+      if(data==null)throw StateError('Unable to sample artwork');
+      final pixels=data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);
+      final palette=await compute(extractPalette,pixels);
+      if(!mounted||!identical(p,project)||replacingProject)return;
+      final result=await settledDialog<ColorLabResult>(context:context,builder:(_)=>ColorLabDialog(image:captured,pixels:pixels,palette:palette,canApply:layer!=null&&!layer.locked,title:photo?'Photo color lab':'Artwork color lab'));
+      if(result==null||!mounted||!identical(p,project)||replacingProject)return;
+      if(result.applyToLayer&&layer!=null&&p.layers.contains(layer)&&!layer.locked){
+        change(()=>layer.fill=result.colors.first);notice('Sampled fill applied');
+      }else{
+        change(()=>p.extra['palette']=<int>{...brandColors,...result.colors}.take(40).toList());
+        notice('Colors added to brand palette');
+      }
+    }catch(e){if(mounted)notice('Color lab: $e');}
+    finally{sample?.dispose();if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> openColorReplacement()async{
+    if(busy||replacingProject||libraryWorking)return;
+    final project=p;
+    final colors=editableColorCounts(p);
+    if(colors.isEmpty){notice('No editable design colors');return;}
+    final result=await settledDialog<ColorSwapResult>(context:context,builder:(_)=>ColorSwapDialog(colors:colors));
+    if(result==null||!mounted||!identical(p,project)||replacingProject)return;
+    int count=0;
+    change(()=>count=replaceEditableColors(project,result.from,result.to));
+    notice('Replaced $count stored color values');
+  }
   Future<void> openColorHarmony()async{
     final project=p;
     final result=await settledDialog<List<int>>(context:context,builder:(_)=>HarmonyDialog(initial:Color(active?.fill??p.bg)));
@@ -1482,6 +1530,12 @@ class _EditorScreenState extends State<EditorScreen>{
           for(final entry in files)ListTile(dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:entry.thumbnail==null?Icon(entry.favorite?Icons.star:Icons.description_outlined,color:entry.favorite?accent:null):SizedBox(width:48,height:48,child:Stack(fit:StackFit.expand,children:[ClipRRect(borderRadius:BorderRadius.circular(6),child:Image.file(entry.thumbnail!,fit:BoxFit.contain,cacheWidth:144,errorBuilder:(_,__,___)=>const Icon(Icons.description_outlined))),if(entry.favorite)const Positioned(right:0,bottom:0,child:Icon(Icons.star,color:accent,size:16))])),title:Text(entry.name,maxLines:1,overflow:TextOverflow.ellipsis),subtitle:Text('${entry.category.isEmpty?'Uncategorized':entry.category} · ${(entry.bytes/1024/1024).toStringAsFixed(2)} MB · ${entry.modified.toLocal().toString().split(' ').first}',maxLines:2,overflow:TextOverflow.ellipsis),onTap:libraryWorking?null:()=>openVersion(entry),trailing:PopupMenuButton<String>(enabled:!libraryWorking,tooltip:'Saved design actions',onSelected:(v)=>manageVersion(entry,v),itemBuilder:(_)=>[for(final item in [('Rename','Rename'),('Category','Set category'),('Favorite',entry.favorite?'Remove favorite':'Add favorite'),('Duplicate','Duplicate'),('Share','Share .tlp'),('Delete','Delete')])PopupMenuItem(value:item.$1,child:Text(item.$2))])),
         ]);
       })]),
+    card('Color lab',()=>[
+      button('Sample artwork',Icons.colorize,()=>openColorLab()),
+      button('Extract photo palette',Icons.image_search,active?.type=='image'?()=>openColorLab(photo:true):null),
+      button('Replace design color',Icons.swap_horiz,openColorReplacement),
+      const Text('Sample the artwork or selected photo. Exact color replacement affects editable design properties, not photo pixels or locked layers.',style:TextStyle(fontSize:12)),
+    ]),
     card('Color harmony',()=>[button('Generate palette',Icons.palette_outlined,openColorHarmony),const Text('Create a coordinated local brand palette from a selected color.',style:TextStyle(fontSize:12))]),
     card('Brand palette',()=>[row([for(final c in brandColors)InkWell(onTap:()=>update((l)=>l.fill=c),onLongPress:()=>change((){final values=brandColors..remove(c);p.extra['palette']=values;}),child:Container(width:36,height:36,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Colors.white38),shape:BoxShape.circle))),button('Add color',Icons.add,()=>colorDialog('Brand color',0xffffffff,(v)=>change((){final colors=brandColors;if(colors.length<40&&!colors.contains(v))colors.add(v);p.extra['palette']=colors;})))]),const Text('Tap to apply; long press to remove.')]),
     card('Starter designs',()=>[const Text('Editable compositions, not flattened images.'),for(final template in starterDesigns)ListTile(tileColor:const Color(0xff23282d),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),leading:Container(width:46,height:46,decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(template.bg),Color(template.accent)]),borderRadius:BorderRadius.circular(8)),child:const Icon(Icons.auto_awesome,size:20)),title:Text(template.name),subtitle:Text('${template.width} × ${template.height}'),onTap:()=>applyStarter(template))]),

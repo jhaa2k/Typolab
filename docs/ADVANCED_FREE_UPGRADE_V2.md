@@ -121,3 +121,6 @@ Material Studio adds seven procedural face finishes and editable highlight/contr
 
 ## v4.3 implementation update
 Text Warp Studio implements Bulge, Squeeze, Flag, Fisheye and Arch with signed strength, flag phase/cycles, optional tangent orientation, reset, layer-local gradient masking, cached placement and measured bounds. Stored metadata stays editable. Current implementation transforms individual Latin glyphs, not a continuous mesh or shaped-script outline. Path mode has priority and unsupported text uses straight layout. Inline formatting, ornaments and inner lighting are not transformed. CI and device QA required.
+
+## v4.4 implementation update
+Color Lab implements palette extraction, artwork/photo sampling with magnified loupe and 1/3/7 pixel averaging, copy HEX, fill apply, palette save and exact ARGB color replacement across known editable properties. Samples come from a bounded preview, not original full-resolution pixels. Global replacement skips locked layers, photos, style presets and previous versions; implicit defaults and hardcoded procedural materials are not recolored. Automatic text contrast and color vision simulation remain pending. CI/device QA required.
