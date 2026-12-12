@@ -128,8 +128,8 @@ class StudioBarcode {
 
   String get svg => '<svg xmlns="http://www.w3.org/2000/svg" '
       'width="$width" height="$height" viewBox="0 0 $width $height">'
-      '<rect id="Barcode backing" width="$width" height="$height" fill="#ffffff"/>'
-      '<path id="$title" d="$inkPath" fill="#000000"/></svg>';
+      '<rect id="barcode_backing" width="$width" height="$height" fill="#ffffff"/>'
+      '<path id="${format.name}_$digits" d="$inkPath" fill="#000000"/></svg>';
 }
 
 Future<StudioBarcode?> showStudioBarcodeDialog(BuildContext context) =>
