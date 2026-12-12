@@ -21,6 +21,7 @@ import 'optical_effects.dart';
 import 'perspective.dart';
 import 'freeform_gradient.dart';
 import 'pixel_typography.dart';
+import 'studio_area_selection.dart';
 import 'package:qr/qr.dart';
 
 class StudioRenderer {
@@ -348,9 +349,10 @@ class StudioRenderer {
       if(l.type=='image'&&images[l.asset]!=null){
         c.save();c.clipPath(path);
         final tint=l.number('overlayTint',0,0,1),fade=l.number('edgeFade',0,0,1),mask=readMaskStrokes(l.extra['maskStrokes']);
+        final area=StudioAreaSelection.tryParse(l.extra['areaSelection']);
         final directional=l.flag('directionalFade')&&l.number('fadeStrength',1,0,1)>0;
         final maskInvert=l.flag('maskInvert'),maskStrength=l.number('maskStrength',1,0,1),masked=maskStrength>0&&(mask.isNotEmpty||maskInvert);
-        if(tint>0||fade>0||directional||masked)c.saveLayer(b,Paint());
+        if(tint>0||fade>0||directional||masked||area!=null)c.saveLayer(b,Paint());
         c.save();c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);c.restore();
         if(tint>0)c.drawRect(b,Paint()..blendMode=BlendMode.srcATop..color=Color(l.color('overlayColor',0xffb9f56a)).withOpacity(tint));
         if(fade>0)c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.radial(b.center,math.max(b.width,b.height)*.72,[Colors.white,Colors.white,Colors.white.withOpacity(1-fade)],[0,.45,1]));
@@ -361,7 +363,11 @@ class StudioRenderer {
           c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.linear(b.center-direction*extent,b.center+direction*extent,[Colors.white,Colors.white,Colors.white.withOpacity(1-l.number('fadeStrength',1,0,1))],[0,l.number('fadeStart',.35,0,.95),1]));
         }
         if(masked)applyImageMask(c,b,mask,inverted:maskInvert,strength:maskStrength);
-        if(tint>0||fade>0||directional||masked)c.restore();c.restore();
+        if(area!=null){
+          c.saveLayer(b,Paint()..blendMode=BlendMode.dstIn);
+          paintStudioAreaSelectionMask(c,b,area);c.restore();
+        }
+        if(tint>0||fade>0||directional||masked||area!=null)c.restore();c.restore();
       }else if(!openPath&&l.type=='shape'&&hasMaterial(l)){drawMaterial(c,l,b,b.inflate(28),(paint,shift)=>c.drawPath(path.shift(shift),paint));}
       else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawLayerMesh(c,l,b);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
       if(!openPath&&l.type=='shape'&&hasFillPattern(l)){c.save();c.clipPath(path);drawFillPattern(c,b,l,preview:preview);c.restore();}

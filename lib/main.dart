@@ -47,6 +47,9 @@ import 'studio_production_tools.dart';
 import 'palette_lab.dart';
 import 'type_preset_catalog.dart';
 import 'quick_layout_tools.dart';
+import 'studio_workflow_tools.dart';
+import 'studio_area_selection.dart';
+import 'studio_asset_suite.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -61,9 +64,9 @@ class TypoLab extends StatelessWidget{
     debugShowCheckedModeBanner:false,title:'TypoLab',
     scrollBehavior:const MaterialScrollBehavior().copyWith(scrollbars:false),
     theme:ThemeData(useMaterial3:true,brightness:Brightness.dark,fontFamily:'Poppins',
-      colorScheme:ColorScheme.fromSeed(seedColor:accent,brightness:Brightness.dark,surface:const Color(0xff171a1e)),
-      scaffoldBackgroundColor:const Color(0xff101215),
-      appBarTheme:const AppBarTheme(backgroundColor:Color(0xff14171b),surfaceTintColor:Colors.transparent,elevation:0,centerTitle:false),
+      colorScheme:ColorScheme.fromSeed(seedColor:accent,brightness:Brightness.dark,surface:const Color(0xff121316)).copyWith(surfaceContainer:const Color(0xff1b1d21),surfaceContainerHighest:const Color(0xff22252b),outlineVariant:const Color(0xff2b2e35)),
+      scaffoldBackgroundColor:const Color(0xff0b0c0e),
+      appBarTheme:const AppBarTheme(backgroundColor:Color(0xff121316),surfaceTintColor:Colors.transparent,elevation:0,centerTitle:false),
       bottomSheetTheme:const BottomSheetThemeData(backgroundColor:Color(0xff191d22),surfaceTintColor:Colors.transparent,shape:RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(22)))),
       dividerTheme:const DividerThemeData(color:Color(0xff343941),thickness:1),
       sliderTheme: const SliderThemeData(trackHeight: 3, thumbShape: RoundSliderThumbShape(enabledThumbRadius: 8)),
@@ -346,7 +349,7 @@ class _EditorScreenState extends State<EditorScreen>{
     }catch(e){if(mounted)notice('Texture export: $e');}
     finally{image?.dispose();picture?.dispose();if(mounted)setState(()=>busy=false);}
   }
-  Future<String?> saveArtwork(Uint8List bytes,String ext,{bool share=false})async{
+  Future<String?> saveArtwork(Uint8List bytes,String ext,{bool share=false,bool quiet=false})async{
     if(bytes.isEmpty)throw StateError('Export produced no data');
     final dir=await getTemporaryDirectory(),name=p.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'),'_');
     final filename='${name.isEmpty?'TypoLab':name.substring(0,math.min(60,name.length))}_${DateTime.now().microsecondsSinceEpoch}.$ext';
@@ -354,8 +357,8 @@ class _EditorScreenState extends State<EditorScreen>{
     try{
       await file.writeAsBytes(bytes,flush:true);
       final saved=await const MethodChannel('typolab/export').invokeMethod<String>('saveToDevice',{'path':file.path,'name':filename,'extension':ext});
-      if(saved==null){notice('Save cancelled');return null;}
-      notice('Saved to $saved');
+      if(saved==null){if(!quiet)notice('Save cancelled');return null;}
+      if(!quiet)notice('Saved to $saved');
       if(share&&mounted){try{await Share.shareXFiles([XFile(file.path)]);}catch(e){notice('Saved successfully; sharing failed: $e');}}
       return saved;
     }finally{if(!share){try{if(await file.exists())await file.delete();}catch(_){}}}
@@ -440,11 +443,80 @@ class _EditorScreenState extends State<EditorScreen>{
     return demand;
   }
 
+  Future<void> openEditHistory()async{
+    if(busy||replacingProject||libraryWorking)return;
+    if(history.past.isEmpty&&history.future.isEmpty){notice('No edit history in this session');return;}
+    final project=p;
+    final past=List<String>.of(history.past),future=List<String>.of(history.future);
+    final step=await settledDialog<int>(context:context,builder:(_)=>StudioHistoryDialog(past:past,future:future));
+    if(step==null||!mounted||!identical(project,p)||busy||replacingProject||libraryWorking)return;
+    final result=jumpStudioHistory(history,p.snapshot(),step);
+    if(result==null)return;
+    setState((){p.restore(result);cleanSelection();});redraw();scheduleSave();
+  }
+
+  Future<void> openBatchExport()async{
+    if(busy||replacingProject||libraryWorking)return;
+    final project=p;
+    final recipe=await settledDialog<StudioBatchRecipe>(context:context,builder:(_)=>
+      StudioBatchDialog(width:p.width,height:p.height,transparent:p.transparent));
+    if(recipe==null||!mounted||!identical(project,p)||busy||replacingProject||!validStudioOutput(recipe.width,recipe.height))return;
+    final document=Project()..restore(p.snapshot());document.assets.addAll(p.assets);
+    final saved=<String>[],failed=<String>[];
+    final limited=planExportImageMemory(exportSourceDemand(document,recipe.width,recipe.height)).limited;
+    for(final format in recipe.formats){
+      if(!mounted)return;
+      final ok=await export(format,recipe.width,recipe.height,recipe.quality,recipe.transparent,300,false,snapshot:document,quiet:true);
+      (ok?saved:failed).add(format);
+    }
+    if(!mounted)return;
+    final details=limited&&saved.isNotEmpty?' · Some photo detail limited by memory':'';
+    notice(failed.isEmpty?'Saved ${saved.length} files · ${saved.join(', ')}$details':
+      'Saved ${saved.length}/${recipe.formats.length} files · Not saved: ${failed.join(', ')}$details');
+  }
+
+  Future<void> openAreaSelection(Layer layer)async{
+    if(layer.locked||busy||replacingProject)return;
+    final project=p,asset=layer.asset,image=images[asset];
+    if(image==null){notice('Select a photo first');return;}
+    final factor=math.min(1.0,700/math.max(layer.w,layer.h));
+    final w=math.max(1,(layer.w*factor).round()),h=math.max(1,(layer.h*factor).round());
+    final frame=Rect.fromLTWH(0,0,w.toDouble(),h.toDouble());
+    final recorder=ui.PictureRecorder(),canvas=Canvas(recorder,frame);
+    canvas.clipRect(frame);
+    canvas.translate(frame.center.dx+layer.number('cropX',0,-1,1)*frame.width/2,frame.center.dy+layer.number('cropY',0,-1,1)*frame.height/2);
+    canvas.scale(layer.number('cropScale',1,1,5));
+    canvas.translate(-frame.center.dx,-frame.center.dy);
+    paintImage(canvas:canvas,rect:frame,image:image,fit:layer.contain?BoxFit.contain:BoxFit.cover);
+    final picture=recorder.endRecording();
+    ui.Image? preview;
+    try{
+      preview=await picture.toImage(w,h);
+      if(!mounted||!identical(project,p)||!p.layers.contains(layer)||layer.locked||layer.asset!=asset)return;
+      final frameImage=preview;
+      final result=await settledDialog<StudioAreaSelection>(context:context,builder:(_)=>
+        StudioAreaSelectionDialog(preview:frameImage,initial:StudioAreaSelection.tryParse(layer.extra['areaSelection'])));
+      if(result==null||!mounted||!identical(project,p)||!p.layers.contains(layer)||layer.locked||layer.asset!=asset)return;
+      change(()=>layer.extra['areaSelection']=result.toJson());
+      notice('Area mask applied · original photo kept');
+    }catch(e){notice('Selection preview failed: $e');}
+    finally{preview?.dispose();picture.dispose();}
+  }
+
+  Future<void> openStudioBarcode()async{
+    if(busy||replacingProject)return;
+    final project=p;
+    final barcode=await showStudioBarcodeDialog(context);
+    if(barcode==null||!mounted||!identical(project,p)||busy||replacingProject)return;
+    try{insertEditableSvg(barcode.svg,label:barcode.title);}
+    catch(e){notice('Barcode could not be added: $e');}
+  }
+
   Future<void> exportDialog()async{
     String format='PNG';double scale=1,quality=95,dpi=300;bool transparent=p.transparent,custom=false,shareAfter=false;int customW=p.width,customH=p.height;
     final request=await settledSheet<(String,int,int,int,bool,double,bool)>(context:context,isScrollControlled:true,useSafeArea:true,builder:(ctx)=>StatefulBuilder(builder:(ctx,setLocal){
       final w=custom?customW:(p.width*scale).round(),h=custom?customH:(p.height*scale).round();
-      final safe=w>0&&h>0&&w<=8192&&h<=8192&&w*h<=20000000;
+      final safe=validStudioOutput(w,h);
       final keyboard=MediaQuery.viewInsetsOf(ctx).bottom;
       final available=math.max(0.0,MediaQuery.sizeOf(ctx).height-keyboard-MediaQuery.paddingOf(ctx).top-24);
       return Padding(padding:EdgeInsets.only(bottom:keyboard),child:SafeArea(top:false,
@@ -471,6 +543,7 @@ class _EditorScreenState extends State<EditorScreen>{
         const SizedBox(height:16),
         const Text('Images are saved in Pictures/TypoLab; PDF and SVG in Downloads/TypoLab (Android 10+).',style:TextStyle(fontSize:12)),
         SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Share after saving'),value:shareAfter,onChanged:(v)=>setLocal(()=>shareAfter=v)),
+        TextButton.icon(onPressed:()=>Navigator.pop(ctx,('Batch',w,h,quality.round(),transparent,dpi,false)),icon:const Icon(Icons.collections_outlined),label:const Text('Batch export')),
           ]))),
           const Divider(height:1),
           if(available*.86>=62)Padding(padding:const EdgeInsets.fromLTRB(12,6,12,8),child:FilledButton.icon(
@@ -479,19 +552,22 @@ class _EditorScreenState extends State<EditorScreen>{
           )),
         ]))));
     }));
-    if(request!=null&&mounted)await export(request.$1,request.$2,request.$3,request.$4,request.$5,request.$6,request.$7);
+    if(request!=null&&mounted){
+      if(request.$1=='Batch'){await openBatchExport();return;}
+      await export(request.$1,request.$2,request.$3,request.$4,request.$5,request.$6,request.$7);
+    }
   }
-  Future<void> export(String format,int w,int h,int quality,bool transparent,double dpi,bool shareAfter)async{
-    if(busy)return;setState(()=>busy=true);ui.Image? output;
+  Future<bool> export(String format,int w,int h,int quality,bool transparent,double dpi,bool shareAfter,{Project? snapshot,bool quiet=false})async{
+    if(busy)return false;setState(()=>busy=true);ui.Image? output;
     final exportCache=<String,ui.Image>{};
     try{
-      final document=Project()..restore(p.snapshot());document.assets.addAll(p.assets);
+      final document=snapshot??(Project()..restore(p.snapshot())..assets.addAll(p.assets));
       if(format=='SVG Vector'){
         final svg=buildVectorDocument(document,w,h,transparent:transparent);
-        await saveArtwork(Uint8List.fromList(utf8.encode(svg)),'svg',share:shareAfter);return;
+        return (await saveArtwork(Uint8List.fromList(utf8.encode(svg)),'svg',share:shareAfter,quiet:quiet))!=null;
       }
       final reduced=await prepareExportImages(document,exportCache,w,h,demand:exportSourceDemand(document,w,h));
-      if(!mounted)return;
+      if(!mounted)return false;
       output=await StudioRenderer(document,exportCache).renderImage(w,h,format=='JPG'?false:transparent);
       final data=await output.toByteData(format:ui.ImageByteFormat.png);
       if(data==null)throw StateError('Renderer returned no image');
@@ -503,10 +579,11 @@ class _EditorScreenState extends State<EditorScreen>{
       if(format=='PDF'){final doc=pw.Document();final memory=pw.MemoryImage(bytes);
         doc.addPage(pw.Page(pageFormat:PdfPageFormat(w/dpi*72,h/dpi*72,marginAll:0),build:(_)=>pw.Image(memory,fit:pw.BoxFit.fill)));bytes=await doc.save();}
       String? saved;
-      if(format=='SVG Artwork'){bytes=await compute(svgArtworkBytes,(bytes,w,h));saved=await saveArtwork(bytes,'svg',share:shareAfter);}
-      else{saved=await saveArtwork(bytes,format.toLowerCase(),share:shareAfter);}
-      if(saved!=null&&reduced)notice('Saved at requested dimensions; some photos were limited by the mobile memory budget.');
-    }catch(e){notice('Export failed: $e');}finally{output?.dispose();for(final image in exportCache.values){image.dispose();}if(mounted)setState(()=>busy=false);}
+      if(format=='SVG Artwork'){bytes=await compute(svgArtworkBytes,(bytes,w,h));saved=await saveArtwork(bytes,'svg',share:shareAfter,quiet:quiet);}
+      else{saved=await saveArtwork(bytes,format.toLowerCase(),share:shareAfter,quiet:quiet);}
+      if(saved!=null&&reduced&&!quiet)notice('Saved at requested dimensions; some photos were limited by the mobile memory budget.');
+      return saved!=null;
+    }catch(e){if(!quiet)notice('Export failed: $e');return false;}finally{output?.dispose();for(final image in exportCache.values){image.dispose();}if(mounted)setState(()=>busy=false);}
   }
   void gestureStart(ScaleStartDetails d,double zoom){
     final local=(d.localFocalPoint-canvasOrigin)/zoom;
@@ -1052,12 +1129,14 @@ class _EditorScreenState extends State<EditorScreen>{
         )]),
       ],
     ]),
-    card('Creation tools',()=>[row([button('Photo',Icons.image_outlined,importImage),button('Import SVG',Icons.insert_drive_file_outlined,importSvg),button('Freehand',Icons.draw,drawDialog),button('Bezier pen',Icons.gesture,()=>pathEditor()),button('QR code',Icons.qr_code,qrDialog),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
+    card('Creation tools',()=>[row([button('Photo',Icons.image_outlined,importImage),button('Import SVG',Icons.insert_drive_file_outlined,importSvg),button('Freehand',Icons.draw,drawDialog),button('Bezier pen',Icons.gesture,()=>pathEditor()),button('QR code',Icons.qr_code,qrDialog),button('Barcode',Icons.view_week_outlined,openStudioBarcode),button('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first))])]),
     if(active?.type=='shape'&&active!.shape=='SVG path')card('SVG geometry',()=>[const Text('Imported vector curves remain scalable. Use Style and Move to edit fill, stroke and transforms.'),toggle('Disable fill',active!.flag('svgNoFill'),(v)=>update((e){e.extra['svgNoFill']=v;if(!v&&e.fill==0)e.fill=0xffb9f56a;})),button('Export SVG geometry',Icons.file_download_outlined,exportVectorSelection)]),
     if(active?.type=='shape'&&active!.shape=='Boolean path')card('Boolean geometry',()=>[const Text('Combined contours remain vector geometry. Edit their fill, outline and transform in Style and Move.'),button('Export SVG geometry',Icons.file_download_outlined,exportVectorSelection)]),
     if(active?.type=='shape'&&active!.shape=='Custom path')card('Vector path',()=>[button('Edit anchor points',Icons.gesture,()=>pathEditor(active!)),const Text('Move anchors or edit independent incoming and outgoing handles.')]),
     if(active?.type=='image')card('Erase & restore',()=>[
       button('Paint image mask',Icons.auto_fix_high,()=>maskEditor(active!)),
+      button('Select area',Icons.select_all,()=>openAreaSelection(active!)),
+      if(active!.extra['areaSelection']!=null)button('Clear area mask',Icons.close,()=>update((l)=>l.extra.remove('areaSelection'))),
       toggle('Invert mask',active!.flag('maskInvert'),(v)=>update((e)=>e.extra['maskInvert']=v)),
       extraRange(active!,'Mask strength','maskStrength',1,0,1),
       button('Clear mask',Icons.restart_alt,()=>update((e){for(final k in ['maskStrokes','maskInvert','maskStrength'])e.extra.remove(k);})),
@@ -1124,7 +1203,7 @@ class _EditorScreenState extends State<EditorScreen>{
       for(final item in <(String,IconData,VoidCallback)>[
         ('Text',Icons.text_fields,()=>add('text')),('Curved text',Icons.title,(){add('text');update((l)=>l.curve=65);}),
         ('Photo',Icons.image_outlined,importImage),('Import SVG',Icons.insert_drive_file_outlined,importSvg),('Vector shape',Icons.category_outlined,()=>showPanel('Objects',section:'Shapes')),('Sticker',Icons.auto_awesome_outlined,()=>showPanel('Objects',section:'Stickers')),
-        ('Freehand draw',Icons.draw,drawDialog),('Bezier pen',Icons.gesture,()=>pathEditor()),('QR code',Icons.qr_code,qrDialog),('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first)),('Quotes',Icons.format_quote,quotes)
+        ('Freehand draw',Icons.draw,drawDialog),('Bezier pen',Icons.gesture,()=>pathEditor()),('QR code',Icons.qr_code,qrDialog),('Barcode',Icons.view_week_outlined,openStudioBarcode),('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first)),('Quotes',Icons.format_quote,quotes)
       ])ListTile(dense:true,minTileHeight:44,leading:Icon(item.$2,size:20),title:Text(item.$1,maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>Navigator.pop(ctx,item.$3))
     ])))));
     if(mounted)action?.call();
@@ -1183,7 +1262,11 @@ class _EditorScreenState extends State<EditorScreen>{
       if(picked==null||!mounted||!identical(project,p))return;
       final file=picked.files.single,bytes=file.bytes??await File(file.path!).readAsBytes();
       if(bytes.length>1024*1024)throw const FormatException('SVG limit is 1 MB');
-      final items=parseEditableSvg(utf8.decode(bytes));
+      insertEditableSvg(utf8.decode(bytes));
+    }catch(e){notice('SVG import failed: $e');}
+  }
+  void insertEditableSvg(String raw,{String? label}){
+      final items=parseEditableSvg(raw);
       if(items.isEmpty)throw const FormatException('No supported vector geometry');
       if(p.layers.length+items.length>200){notice('Layer limit reached');return;}
       var bounds=items.first.bounds;
@@ -1194,7 +1277,7 @@ class _EditorScreenState extends State<EditorScreen>{
         selected.clear();
         for(final item in items){
           final b=item.bounds;
-          final layer=Layer(uid(),'shape',item.name,p.width/2+(b.center.dx-bounds.center.dx)*scale,p.height/2+(b.center.dy-bounds.center.dy)*scale)
+          final layer=Layer(uid(),'shape',label??item.name,p.width/2+(b.center.dx-bounds.center.dx)*scale,p.height/2+(b.center.dy-bounds.center.dy)*scale)
             ..shape='SVG path'..w=b.width..h=b.height..scale=scale.clamp(.05,10).toDouble()..fill=item.fill..strokeColor=item.strokeColor..stroke=item.stroke.clamp(0,40).toDouble()..opacity=item.opacity..group=items.length>1?groupId:'';
           layer.extra.addAll(item.extra);
           // Use frame dimensions to preserve placement even for very small or large SVG source units.
@@ -1204,8 +1287,7 @@ class _EditorScreenState extends State<EditorScreen>{
         }
         panel='Objects';openSections['Objects']='SVG geometry';propertyQuery='';inspectorVisible=true;
       });
-      notice('Imported ${items.length} editable SVG shapes');
-    }catch(e){notice('SVG import failed: $e');}
+      notice(label==null?'Imported ${items.length} editable SVG shapes':'$label added as editable vectors');
   }
   Future<void> booleanDialog()async{
     final layers=p.layers.where((l)=>selected.contains(l.id)&&!l.locked&&l.visible).toList();
@@ -1935,6 +2017,9 @@ class _EditorScreenState extends State<EditorScreen>{
     final project=p;
     final items=<(String,IconData,VoidCallback?)>[
       ('Text presets',Icons.auto_awesome_outlined,openTypePresets),
+      ('Edit history',Icons.history,openEditHistory),
+      ('Batch export',Icons.collections_outlined,openBatchExport),
+      ('Barcode',Icons.view_week_outlined,openStudioBarcode),
       ('Precise spacing',Icons.space_bar,selected.length<2?null:openQuickLayout),
       ('Composition guides',Icons.grid_on,()=>showPanel('Canvas',section:'Composition guides')),
       ('Palette Lab',Icons.palette_outlined,openStudioPalette),
@@ -2028,6 +2113,9 @@ class _EditorScreenState extends State<EditorScreen>{
       StudioCommand('Import SVG','Vector',Icons.file_open,importSvg),
       StudioCommand('Save version','Project library',Icons.save_outlined,checkpoint),
       StudioCommand('Export artwork','PNG JPG WebP PDF SVG',Icons.ios_share,exportDialog),
+      StudioCommand('Batch export','Save PNG, JPG and WebP together',Icons.collections_outlined,openBatchExport),
+      StudioCommand('Edit history','Jump to a previous or newer edit',Icons.history,openEditHistory),
+      StudioCommand('Barcode','Offline retail barcode',Icons.view_week_outlined,openStudioBarcode),
       StudioCommand('Fit workspace','Reset zoom and pan',Icons.fit_screen_outlined,()=>setState((){viewZoom=1;viewPan=Offset.zero;})),
       StudioCommand('Focus mode','Toggle inspector',Icons.fullscreen,()=>setState(()=>inspectorVisible=!inspectorVisible)),
       StudioCommand('Show all layers','Restore unlocked layer visibility',Icons.visibility,showAllLayers),
