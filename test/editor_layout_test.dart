@@ -295,4 +295,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('bottom Presets applies an editable style in one undo step', (tester) async {
+    await openEditor(tester,const Size(320,650),scale:1.2);
+    final presets=find.byKey(const ValueKey('nav-Presets'));
+    await tester.ensureVisible(presets);
+    await tester.pumpAndSettle();
+    await tester.tap(presets);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('preset-search')),'Bare Caption');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('preset-Bare Caption')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bare Caption applied · Text stays editable'),findsOneWidget);
+    final undo=find.byKey(const ValueKey('editor-undo')),redo=find.byKey(const ValueKey('editor-redo'));
+    expect(tester.widget<IconButton>(undo).onPressed,isNotNull);
+    await tester.tap(undo);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(undo).onPressed,isNull);
+    expect(tester.widget<IconButton>(redo).onPressed,isNotNull);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
 }
