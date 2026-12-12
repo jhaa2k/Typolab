@@ -29,6 +29,7 @@ import 'perspective.dart';
 import 'freeform_gradient.dart';
 import 'document_svg.dart';
 import 'workspace_tools.dart';
+import 'exact_zoom_dialog.dart';
 import 'studio_color_picker.dart';
 import 'pixel_workbench.dart';
 import 'pixel_photo.dart';
@@ -659,9 +660,9 @@ class _EditorScreenState extends State<EditorScreen>{
         color:Theme.of(context).colorScheme.surfaceContainerHigh,
         onSelected:(value)async{
           if(value=='zoom'){
-            double v=(zoom*100).clamp(10,1000).toDouble();
-            final result=await settledDialog<double>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(title:Text('Zoom ${v.round()}%'),content:Slider(min:10,max:1000,value:v,onChanged:(x)=>local(()=>v=x)),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,v),child:const Text('Apply'))])));
-            if(result!=null&&mounted)setState(()=>viewZoom=result/100/fit);return;
+            final result=await settledDialog<int>(context:context,builder:(_)=>ExactZoomDialog(initialPercent:zoom*100));
+            if(result!=null&&mounted)setState(()=>viewZoom=result/100/fit);
+            return;
           }
           if(!mounted)return;setState((){
             if(value=='pan')panMode=!panMode;

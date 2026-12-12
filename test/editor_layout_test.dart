@@ -52,6 +52,33 @@ void main() {
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('compact Exact Zoom rejects invalid input and applies a 1% increment', (tester) async {
+    await openEditor(tester, const Size(280,620), scale:1.6);
+    final dock = find.byKey(const ValueKey('workspace-zoom'));
+    await tester.tap(dock);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Exact zoom'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('exact-zoom-percent'));
+    final apply = find.widgetWithText(FilledButton, 'Apply');
+    final bounds=tester.getSize(find.byKey(const ValueKey('exact-zoom-popup')));
+    expect(bounds.width,lessThan(280));
+    expect(bounds.height,lessThan(235));
+    await tester.enterText(field,'1001');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(apply).onPressed,isNull);
+    await tester.enterText(field,'99');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Increase zoom by 1%'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller?.text,'100');
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of:dock,matching:find.textContaining(' · 100%')),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('narrow layout keeps canvas and list choices reachable', (tester) async {
     await openEditor(tester, const Size(320,640), scale: 1.35);
     final artboard = find.byKey(const ValueKey('artboard'));
