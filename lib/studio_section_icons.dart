@@ -11,6 +11,7 @@ const studioSectionIcons = <String, IconData>{
   'Text on path': Icons.gesture,
   'Variable font axes': Icons.tune,
   'Inline typography': Icons.format_bold,
+  'Type Composer': Icons.format_list_numbered,
   'Batch text tools': Icons.find_replace,
   'Text badge': Icons.label_outline,
   'Saved text styles': Icons.bookmarks_outlined,

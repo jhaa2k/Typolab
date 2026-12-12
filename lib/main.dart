@@ -31,6 +31,7 @@ import 'document_svg.dart';
 import 'workspace_tools.dart';
 import 'studio_settings.dart';
 import 'studio_section_icons.dart';
+import 'type_composer.dart';
 import 'exact_zoom_dialog.dart';
 import 'studio_color_picker.dart';
 import 'pixel_workbench.dart';
@@ -111,7 +112,7 @@ class EditorScreen extends StatefulWidget{
   final ValueNotifier<(ThemeMode,int)> appearance;
   @override State<EditorScreen> createState()=>_EditorScreenState();
 }
-class _EditorScreenState extends State<EditorScreen>{
+class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver{
   Project p=Project();
   final history=History();
   Map<String,ui.Image> images=<String,ui.Image>{};
@@ -158,8 +159,18 @@ class _EditorScreenState extends State<EditorScreen>{
   Layer? get active=>p.layers.reversed.where((l)=>selected.contains(l.id)).firstOrNull;
   StudioRenderer get renderer=>StudioRenderer(p,images);
   String uid()=> 'l'+DateTime.now().microsecondsSinceEpoch.toString()+'_'+(sequence++).toString();
-  @override void initState(){super.initState(); load();}
-  @override void dispose(){saveTimer?.cancel();librarySearch.dispose();canvasRevision.dispose();guidePosition.dispose();for(final im in images.values){im.dispose();}super.dispose();}
+  @override void initState(){super.initState(); WidgetsBinding.instance.addObserver(this);load();}
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state!=AppLifecycleState.hidden&&state!=AppLifecycleState.paused)return;
+    if(!ready||!autoSave||replacingProject)return;
+    final continuousEdit=gestureBefore??sliderBefore;
+    final current=continuousEdit==null?null:p.snapshot();
+    if(saveTimer?.isActive!=true&&(continuousEdit==null||continuousEdit==current))return;
+    saveTimer?.cancel();
+    saveTimer=null;
+    unawaited(persist());
+  }
+  @override void dispose(){WidgetsBinding.instance.removeObserver(this);saveTimer?.cancel();librarySearch.dispose();canvasRevision.dispose();guidePosition.dispose();for(final im in images.values){im.dispose();}super.dispose();}
   Future<File> storage()async=>File('${(await getApplicationDocumentsDirectory()).path}/typolab.json');
   Future<T?> settledDialog<T>({required BuildContext context,required WidgetBuilder builder})async{
     if(!mounted||!context.mounted)return null;
@@ -1071,6 +1082,10 @@ class _EditorScreenState extends State<EditorScreen>{
     ]),
     card('Variable font axes',()=>[toggle('Enable font variations',l.flag('fontAxes'),(v)=>update((e)=>e.extra['fontAxes']=v)),if(l.flag('fontAxes'))...[extraRange(l,'Weight axis','axisWeight',400,100,900),extraRange(l,'Width axis','axisWidth',100,50,200),extraRange(l,'Optical size','axisOptical',14,8,144),extraRange(l,'Slant axis','axisSlant',0,-20,0)],const Text('These axes affect compatible variable fonts only. Import a variable TTF or OTF if your current font does not respond.')]),
     card('Inline typography',()=>[button('Format selected text',Icons.format_bold,l.locked?null:()=>richEditor(l)),button('Clear inline formatting',Icons.format_clear,()=>update((e){e.extra.remove('richRuns');e.extra.remove('richSource');})),const Text('Style selected words with independent weight, italic, underline, size and color. Inline styles use straight text; gradient and texture fills override inline colors.')]),
+    if(l.type=='text')card('Type Composer',()=>[
+      button('Compose editable lettering',Icons.format_list_numbered,l.locked?null:openTypeComposer),
+      const Text('Turn lines or words into an editable poster layout. The original text layer is kept.',style:TextStyle(fontSize:12)),
+    ]),
     card('Batch text tools',()=>[button('Open batch text',Icons.find_replace,openBatchText),const Text('Edit many unlocked text layers in one undo step. Inline formatting is cleared on changed layers.')]),
     card('Text badge',()=>[toggle('Background',l.flag('badge'),(v)=>update((e)=>e.extra['badge']=v)),colorButton('Badge color',l.color('badgeColor',0x99000000),(v)=>update((e)=>e.extra['badgeColor']=v)),extraRange(l,'Corner radius','badgeRadius',16,0,500),for(final k in [('Left padding','padL'),('Right padding','padR'),('Top padding','padT'),('Bottom padding','padB')])extraRange(l,k.$1,k.$2,20,0,400),extraRange(l,'Border','badgeStroke',0,0,40),colorButton('Border color',l.color('badgeStrokeColor',0xffffffff),(v)=>update((e)=>e.extra['badgeStrokeColor']=v))]),
     card('Saved text styles',()=>[button('Save current style',Icons.bookmark_add_outlined,saveStyle),...savedStyles.map((s)=>button(s['name']?.toString()??'Style',Icons.style,()=>applyStyle(s)))]),
@@ -1654,6 +1669,25 @@ class _EditorScreenState extends State<EditorScreen>{
       panel='Layers'; inspectorVisible=true;
     });
     notice('${result.count} editable motif copies added');
+  }
+
+  Future<void> openTypeComposer() async {
+    final source=active,project=p;
+    if(source==null||source.type!='text'||source.locked||busy||replacingProject)return;
+    if(p.layers.length>198){notice('Free up at least two layer slots');return;}
+    final spec=await settledDialog<TypeComposition>(context:context,builder:(_)=>
+      TypeComposerDialog(document:project,source:source,images:images));
+    if(spec==null||!mounted||!identical(p,project)||!p.layers.contains(source)||source.locked||busy||replacingProject)return;
+    try{
+      final layers=composeType(project,source,spec,uid);
+      change((){
+        p.layers.insertAll(p.layers.indexOf(source)+1,layers);
+        if(spec.hideSource)source.visible=false;
+        selected..clear()..addAll(layers.map((l)=>l.id));
+        panel='Layers';inspectorVisible=true;
+      });
+      notice('${layers.length} editable text layers added · Undo available');
+    } on FormatException catch(e){notice(e.message);}
   }
 
   Future<void> openBatchText() async {
@@ -2304,6 +2338,7 @@ class _EditorScreenState extends State<EditorScreen>{
         StudioCommand('Isolate selection','Hide other unlocked layers',Icons.center_focus_weak,isolateSelection),
         StudioCommand('Repeat grid','Duplicate selected layer',Icons.grid_on,repeatGridDialog),
         StudioCommand('Radial repeat','Circular layer duplication',Icons.blur_circular,radialRepeatDialog),
+        if(layer.type=='text')StudioCommand('Type Composer','Turn lines or words into editable poster typography',Icons.format_list_numbered,openTypeComposer),
         if(layer.visible)StudioCommand('Motif studio','Editable procedural designs and layout',Icons.scatter_plot_outlined,openMotifStudio),
         if(layer.type=='image')StudioCommand('Photo Lab','Crop, color key, alpha and effects',Icons.photo_filter,()=>openPixelPhoto(layer)),
         StudioCommand('Fit layer to canvas','Transform',Icons.fit_screen_outlined,()=>fitActive(false)),
