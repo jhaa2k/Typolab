@@ -792,53 +792,143 @@ class _EditorScreenState extends State<EditorScreen>{
     final image=images[l.asset];
     return Container(width:34,height:34,clipBehavior:Clip.antiAlias,decoration:BoxDecoration(color:const Color(0xff101215),borderRadius:BorderRadius.circular(7),border:Border.all(color:Colors.white12)),child:l.type=='image'&&image!=null?RawImage(image:image,fit:BoxFit.cover,filterQuality:FilterQuality.low):Icon(icon,color:l.type=='image'?Colors.white70:Color(l.fill),size:19));
   }
-  Widget layerPanel()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    row([
-      title('Layer stack · ${p.layers.length}'),
-      FilterChip(label:const Text('Multi-select'),selected:multi,onSelected:(v)=>setState(()=>multi=v)),
-      button('Select similar',Icons.select_all,active==null?null:selectSimilar),button('Invert selection',Icons.flip_to_back,invertSelection),button('Isolate selection',Icons.visibility_outlined,selected.isEmpty?null:isolateSelection),button('Show all layers',Icons.visibility,showAllLayers),
-    ]),
-    const SizedBox(height:6),
-    TextField(onChanged:(v)=>setState(()=>layerQuery=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search layers')),
-    const SizedBox(height:8),
-    pick('Layer filter',layerFilter,['All','Text','Image','Shape','Sticker','Brush','QR','Locked','Hidden','Selected'],(value)=>setState(()=>layerFilter=value)),
-    const SizedBox(height:6),
-    if(p.layers.isEmpty)const Padding(padding:EdgeInsets.all(20),child:Text('Add a text, image or shape layer.')),
-    for(final l in filteredLayers)Card(
+  PopupMenuItem<VoidCallback> actionItem(String label, IconData icon, VoidCallback? action, {bool destructive=false}){
+    final colors=Theme.of(context).colorScheme;
+    final foreground=action==null?colors.onSurface.withOpacity(.38):destructive?colors.error:colors.onSurface;
+    return PopupMenuItem<VoidCallback>(
+      value:action,enabled:action!=null,height:48,
+      padding:const EdgeInsets.symmetric(horizontal:12),
+      child:Row(children:[
+        Icon(icon,size:18,color:foreground),const SizedBox(width:12),
+        Expanded(child:Text(label,style:TextStyle(color:foreground,fontSize:13))),
+      ]),
+    );
+  }
+  Widget selectionTools(){
+    final colors=Theme.of(context).colorScheme;
+    final editable=p.layers.where((l)=>selected.contains(l.id)&&!l.locked).toList();
+    final visibleEditable=editable.where((l)=>l.visible).toList();
+    final canSelect=p.layers.any((l)=>l.visible&&!l.locked&&!selected.contains(l.id));
+    final count=selected.length;
+    return DecoratedBox(
+      key:const ValueKey('layer-selection'),
+      decoration:BoxDecoration(color:colors.surfaceContainer,borderRadius:BorderRadius.circular(12)),
+      child:Padding(padding:const EdgeInsets.fromLTRB(10,8,10,6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Semantics(liveRegion:true,child:Text(count==0?'Selection':'$count selected',
+          style:Theme.of(context).textTheme.labelLarge, maxLines:1,overflow:TextOverflow.ellipsis)),
+        Wrap(spacing:4,children:[
+          IconButton(
+            tooltip:'Multi-select',isSelected:multi,
+            style:IconButton.styleFrom(backgroundColor:multi?colors.primaryContainer:null,foregroundColor:multi?colors.onPrimaryContainer:null),
+            onPressed:()=>setState(()=>multi=!multi),
+            icon:const Icon(Icons.check_box_outline_blank,size:19),
+            selectedIcon:const Icon(Icons.check_box_outlined,size:19),
+          ),
+          IconButton(tooltip:'Select all layers',icon:const Icon(Icons.select_all,size:19),
+            onPressed:p.layers.isEmpty||count==p.layers.length?null:()=>setState(()=>selected.addAll(p.layers.map((l)=>l.id)))),
+          IconButton(tooltip:'Clear selection',icon:const Icon(Icons.deselect,size:19),
+            onPressed:count==0?null:()=>setState(()=>selected.clear())),
+          PopupMenuButton<VoidCallback>(
+            tooltip:'Selection actions',icon:const Icon(Icons.more_horiz,size:21),
+            constraints:const BoxConstraints(minWidth:176,maxWidth:232),
+            onSelected:(action)=>action(),
+            itemBuilder:(_)=>[
+              actionItem('Select similar',Icons.filter_alt_outlined,active==null?null:selectSimilar),
+              actionItem('Invert selection',Icons.flip_to_back,canSelect||count>0?invertSelection:null),
+              actionItem('Isolate selection',Icons.visibility_outlined,count>0?isolateSelection:null),
+              actionItem('Show all layers',Icons.visibility,p.layers.any((l)=>!l.visible&&!l.locked)?showAllLayers:null),
+              actionItem('Duplicate',Icons.control_point_duplicate,editable.isEmpty||p.layers.length+editable.length>200?null:duplicate),
+              actionItem('Bring to front',Icons.vertical_align_top,editable.isEmpty?null:()=>arrange(true)),
+              actionItem('Send to back',Icons.vertical_align_bottom,editable.isEmpty?null:()=>arrange(false)),
+              actionItem('Group',Icons.group_work_outlined,editable.length<2?null:group),
+              actionItem('Ungroup',Icons.link_off,editable.any((l)=>l.group.isNotEmpty)?()=>updateAll((l)=>l.group=''):null),
+              actionItem('Distribute horizontally',Icons.swap_horiz,editable.length<3?null:()=>distribute(true)),
+              actionItem('Distribute vertically',Icons.swap_vert,editable.length<3?null:()=>distribute(false)),
+              actionItem('Contact sheet',Icons.dashboard_outlined,count==0?null:openContactSheet),
+              actionItem('Rasterize selection',Icons.layers_clear,visibleEditable.length<2?null:mergeSelected),
+              actionItem('Boolean shapes',Icons.interests_outlined,visibleEditable.length<2 || visibleEditable.length>12 || !visibleEditable.every(isBooleanLayer)?null:booleanDialog),
+              actionItem('Export SVG geometry',Icons.file_download_outlined,count==0?null:exportVectorSelection),
+              actionItem('Delete selected',Icons.delete_outline,editable.isEmpty?null:deleteSelected,destructive:true),
+            ],
+          ),
+        ]),
+      ])),
+    );
+  }
+  Widget layerRow(Layer l){
+    final colors=Theme.of(context).colorScheme;
+    final isSelected=selected.contains(l.id);
+    final i=p.layers.indexOf(l);
+    void move(int delta){if(p.layers.contains(l)&&!l.locked)change((){
+      final next=p.layers.indexOf(l)+delta;
+      if(next>=0&&next<p.layers.length){p.layers.remove(l);p.layers.insert(next,l);}
+    });}
+    return Card(
       key:ValueKey(l.id),margin:const EdgeInsets.only(bottom:6),elevation:0,clipBehavior:Clip.antiAlias,
-      color:selected.contains(l.id)?accent.withOpacity(.12):const Color(0xff1b1e23),
+      color:isSelected?colors.primary.withOpacity(.12):colors.surfaceContainer,
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10),
-        side:BorderSide(color:selected.contains(l.id)?accent.withOpacity(.6):Colors.transparent)),
-      child:ListTile(dense:true,onTap:()=>select(l),onLongPress:()=>nameDialog(l.name,(v)=>change(()=>l.name=v)),
+        side:BorderSide(color:isSelected?colors.primary.withOpacity(.6):Colors.transparent)),
+      child:ListTile(
+        dense:true,selected:isSelected,contentPadding:const EdgeInsetsDirectional.only(start:10,end:2),
+        horizontalTitleGap:8,minLeadingWidth:24,onTap:()=>select(l),
+        onLongPress:()=>nameDialog(l.name,(v){if(p.layers.contains(l))change(()=>l.name=v);}),
         leading:layerPreview(l),
-        title:Text(l.name,maxLines:1,overflow:TextOverflow.ellipsis),subtitle:(!l.visible || l.locked || l.group.isNotEmpty)?Text([
-          if(!l.visible)'Hidden',if(l.locked)'Locked',if(l.group.isNotEmpty)'Grouped',
-        ].join(' · '),maxLines:2,overflow:TextOverflow.ellipsis):null,
-        trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:l.visible?'Hide layer':'Show layer',constraints:const BoxConstraints(minWidth:36,minHeight:44),padding:EdgeInsets.zero,onPressed:()=>change(()=>l.visible=!l.visible),icon:Icon(l.visible?Icons.visibility_outlined:Icons.visibility_off_outlined,size:18,color:l.visible?Colors.white70:Colors.white30)),PopupMenuButton<String>(
-          tooltip:'Layer actions',onSelected:(v){
-            if(v=='Rename'){nameDialog(l.name,(s)=>change(()=>l.name=s));return;}
-            if(v=='Visibility'){change(()=>l.visible=!l.visible);return;}
-            if(v=='Lock'){change(()=>l.locked=!l.locked);return;}
-            if(!l.locked)change((){
-              final i=p.layers.indexOf(l);
-              if(v=='Delete'){p.layers.remove(l);selected.remove(l.id);}
-              else if(v=='Up'&&i<p.layers.length-1){p.layers.removeAt(i);p.layers.insert(i+1,l);}
-              else if(v=='Down'&&i>0){p.layers.removeAt(i);p.layers.insert(i-1,l);}
-            });
-          },
+        title:Text(l.name,maxLines:1,overflow:TextOverflow.ellipsis),
+        subtitle:!l.visible||l.locked||l.group.isNotEmpty?Wrap(spacing:6,children:[
+          if(!l.visible)const Tooltip(message:'Hidden',child:Icon(Icons.visibility_off_outlined,size:14)),
+          if(l.locked)const Tooltip(message:'Locked',child:Icon(Icons.lock_outline,size:14)),
+          if(l.group.isNotEmpty)const Tooltip(message:'Grouped',child:Icon(Icons.link,size:14)),
+        ]):null,
+        trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+          IconButton(tooltip:l.visible?'Hide layer':'Show layer',
+            padding:EdgeInsets.zero,onPressed:()=>change(()=>l.visible=!l.visible),
+            icon:Icon(l.visible?Icons.visibility_outlined:Icons.visibility_off_outlined,size:18,color:colors.onSurfaceVariant)),
+          PopupMenuButton<VoidCallback>(
+            tooltip:'Layer actions',icon:const Icon(Icons.more_vert,size:20),
+            constraints:const BoxConstraints(minWidth:168,maxWidth:220),
+            enabled:i>=0,onSelected:(action){if(p.layers.contains(l))action();},
+            itemBuilder:(_)=>[
+              actionItem('Rename',Icons.drive_file_rename_outline,()=>nameDialog(l.name,(v){if(p.layers.contains(l))change(()=>l.name=v);})),
+              actionItem(l.locked?'Unlock layer':'Lock layer',l.locked?Icons.lock_open_outlined:Icons.lock_outline,()=>change(()=>l.locked=!l.locked)),
+              actionItem('Move up',Icons.arrow_upward,l.locked||i==p.layers.length-1?null:()=>move(1)),
+              actionItem('Move down',Icons.arrow_downward,l.locked||i==0?null:()=>move(-1)),
+              actionItem('Delete layer',Icons.delete_outline,l.locked?null:()=>change((){if(!l.locked){p.layers.remove(l);selected.remove(l.id);}}),destructive:true),
+            ],
+          ),
+        ]),
+      ),
+    );
+  }
+  Widget layerPanel(){
+    final colors=Theme.of(context).colorScheme;
+    final layers=filteredLayers;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Padding(padding:const EdgeInsets.fromLTRB(2,2,2,8),child:Row(children:[
+        Expanded(child:TextField(
+          onChanged:(v)=>setState(()=>layerQuery=v),
+          decoration:const InputDecoration(prefixIcon:Icon(Icons.search,size:19),hintText:'Search layers',isDense:true),
+        )),
+        const SizedBox(width:4),
+        PopupMenuButton<String>(
+          tooltip:layerFilter=='All'?'Filter layers':'Filter layers: $layerFilter',
+          icon:Icon(Icons.filter_list,size:21,color:layerFilter=='All'?null:colors.primary),
+          initialValue:layerFilter,onSelected:(value)=>setState(()=>layerFilter=value),
           itemBuilder:(_)=>[
-            CheckedPopupMenuItem(value:'Visibility',checked:l.visible,child:const Text('Visible')),
-            CheckedPopupMenuItem(value:'Lock',checked:l.locked,child:const Text('Locked')),
-            const PopupMenuDivider(),
-            const PopupMenuItem(value:'Rename',child:Text('Rename')),
-            PopupMenuItem(value:'Up',enabled:!l.locked,child:const Text('Move up')),
-            PopupMenuItem(value:'Down',enabled:!l.locked,child:const Text('Move down')),
-            PopupMenuItem(value:'Delete',enabled:!l.locked,child:const Text('Delete')),
+            for(final label in ['All','Text','Image','Shape','Sticker','Brush','QR','Locked','Hidden','Selected'])
+              CheckedPopupMenuItem(value:label,checked:label==layerFilter,child:Text(label)),
           ],
-        )]))),
-    if(layerQuery.isEmpty&&layerFilter=='All')button('Drag reorder',Icons.reorder,reorderDialog),
-    title('Selection'),row([button('Contact sheet',Icons.dashboard_outlined,selected.isEmpty?null:openContactSheet),button('Delete selected',Icons.delete_outline,deleteSelected),button('Rasterize selection',Icons.layers_clear,mergeSelected),button('Boolean shapes',Icons.interests_outlined,booleanDialog),button('Export SVG geometry',Icons.file_download_outlined,exportVectorSelection),button('All',Icons.select_all,()=>setState(()=>selected.addAll(p.layers.map((l)=>l.id)))),button('Clear',Icons.close,()=>setState(()=>selected.clear())),button('Duplicate',Icons.copy,duplicate),button('Front',Icons.vertical_align_top,()=>arrange(true)),button('Back',Icons.vertical_align_bottom,()=>arrange(false)),button('Group',Icons.group_work,group),button('Ungroup',Icons.link_off,()=>updateAll((l)=>l.group='')),button('Distribute H',Icons.swap_horiz,()=>distribute(true)),button('Distribute V',Icons.swap_vert,()=>distribute(false))])
-  ]);
+        ),
+        if(layerQuery.isEmpty&&layerFilter=='All')IconButton(
+          tooltip:'Drag reorder',onPressed:p.layers.length<2?null:reorderDialog,icon:const Icon(Icons.reorder,size:21)),
+      ])),
+      selectionTools(),
+      const SizedBox(height:8),
+      if(layers.isEmpty)Padding(padding:const EdgeInsets.all(12),child:Text(
+        p.layers.isEmpty?'Add a text, image or shape layer.':'No layers match this search or filter.',
+        style:TextStyle(color:colors.onSurfaceVariant))),
+      for(final l in layers)layerRow(l),
+    ]);
+  }
   Widget textPanel(Layer l)=>PropertyGrid(children:[
     card('Typography',()=>[
       button('Edit text',Icons.edit_outlined,l.locked?null:()=>editText(l)),
@@ -1289,9 +1379,10 @@ class _EditorScreenState extends State<EditorScreen>{
       });
       notice(label==null?'Imported ${items.length} editable SVG shapes':'$label added as editable vectors');
   }
+  bool isBooleanLayer(Layer l)=>l.type=='shape'&&!l.flag('svgNoFill')&&!(l.shape=='Custom path'&&l.extra['pathClosed']==false)&&l.tiltX==0&&l.tiltY==0&&!hasPerspective(l);
   Future<void> booleanDialog()async{
     final layers=p.layers.where((l)=>selected.contains(l.id)&&!l.locked&&l.visible).toList();
-    if(layers.length<2||layers.length>12||layers.any((l)=>l.type!='shape'||l.flag('svgNoFill')||(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.tiltX!=0||l.tiltY!=0||hasPerspective(l))){notice('Select 2–12 visible unlocked closed 2D shapes');return;}
+    if(layers.length<2||layers.length>12||!layers.every(isBooleanLayer)){notice('Select 2–12 visible unlocked closed 2D shapes');return;}
     final project=p;
     final choice=await settledDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Combine vector shapes'),children:[
       const Padding(padding:EdgeInsets.all(16),child:Text('Creates a new combined layer. Originals are hidden, not deleted. Subtract cuts upper shapes from the bottom shape.')),
@@ -1899,6 +1990,7 @@ class _EditorScreenState extends State<EditorScreen>{
           Text(panel,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w600)),
           if(!compactHeight&&l!=null)Text(l.name,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall?.copyWith(color:colors.onSurfaceVariant)),
         ])),
+        if(panel!='Layers'&&l?.locked==true)IconButton(tooltip:'Layer locked · Open Layers',onPressed:()=>showPanel('Layers'),icon:const Icon(Icons.lock_outline,size:18,color:Colors.orangeAccent)),
         if(panel!='Layers'&&!compactHeight)IconButton(tooltip:'Collapse property section',onPressed:()=>setState(()=>openSections[panel]=null),icon:const Icon(Icons.expand_less,size:18)),
         if(panel!='Layers')IconButton(tooltip:'Search property sections',onPressed:searchSections,icon:Icon(Icons.search,size:19,color:currentPropertyQuery.isEmpty?null:colors.primary)),
         IconButton(tooltip:'Hide inspector',onPressed:()=>setState(()=>inspectorVisible=false),icon:const Icon(Icons.unfold_less,size:20)),
@@ -1910,7 +2002,7 @@ class _EditorScreenState extends State<EditorScreen>{
         clipBehavior:Clip.hardEdge,
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(currentPropertyQuery.isNotEmpty&&panel!='Layers')ListTile(dense:true,title:Text('Sections: $currentPropertyQuery',maxLines:1,overflow:TextOverflow.ellipsis),trailing:IconButton(tooltip:'Clear section search',onPressed:()=>setState(()=>propertyQuery=''),icon:const Icon(Icons.close,size:18))),
-          if(l?.locked==true)const Padding(padding:EdgeInsets.only(bottom:10),child:Text('Layer locked · Unlock in Layers',style:TextStyle(color:Colors.orangeAccent))),
+
           child,
         ]),
       ))),
@@ -1947,20 +2039,37 @@ class _EditorScreenState extends State<EditorScreen>{
   }
   Future<void> layerActions()async{
     final l=active;if(l==null)return;
-    final action=await settledSheet<VoidCallback>(context:context,useSafeArea:true,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(top:false,child:FractionallySizedBox(heightFactor:.64,child:Column(children:[
-      Padding(padding:const EdgeInsets.fromLTRB(16,0,16,8),child:Text('Layer actions · ${l.name}',maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(ctx).textTheme.titleMedium)),
-      Expanded(child:ListView(children:[
-        for(final item in <(String,IconData,VoidCallback?)>[
-          if(l.type=='text')('Quick edit',Icons.edit_outlined,l.locked?null:()=>editText(l)),
-          if(l.type=='image')('Crop',Icons.crop,()=>showPanel('Objects',section:'Non-destructive crop')),
-          ('Copy appearance',Icons.copy,copyAppearance),
-          ('Paste appearance',Icons.content_paste,l.locked||copiedAppearance==null||!identical(p,appearanceProject)?null:pasteAppearance),
-          ('Duplicate',Icons.control_point_duplicate,l.locked?null:duplicate),
-          ('Isolate selection',Icons.visibility_outlined,isolateSelection),
-          ('Delete selected',Icons.delete_outline,l.locked?null:deleteSelected),
-        ])ListTile(leading:Icon(item.$2),title:Text(item.$1),enabled:item.$3!=null,onTap:item.$3==null?null:()=>Navigator.pop(ctx,item.$3)),
-      ])),
-    ]))));
+    final colors=Theme.of(context).colorScheme;
+    final action=await settledSheet<VoidCallback>(
+      context:context,useSafeArea:true,isScrollControlled:true,showDragHandle:true,
+      builder:(ctx)=>SafeArea(top:false,child:ConstrainedBox(
+        constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(ctx).height*.72),
+        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Padding(padding:const EdgeInsets.fromLTRB(16,0,16,8),child:Text(l.name,
+            maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(ctx).textTheme.titleMedium)),
+          Flexible(child:SingleChildScrollView(
+            padding:const EdgeInsets.fromLTRB(8,0,8,8),
+            child:Column(mainAxisSize:MainAxisSize.min,children:[
+              for(final item in <(String,IconData,VoidCallback?)>[
+                if(l.type=='text')('Edit text',Icons.edit_outlined,l.locked?null:()=>editText(l)),
+                if(l.type=='image')('Crop',Icons.crop,()=>showPanel('Objects',section:'Non-destructive crop')),
+                ('Copy appearance',Icons.copy,copyAppearance),
+                ('Paste appearance',Icons.content_paste,l.locked||copiedAppearance==null||!identical(p,appearanceProject)?null:pasteAppearance),
+                ('Duplicate',Icons.control_point_duplicate,l.locked?null:duplicate),
+                ('Isolate selection',Icons.visibility_outlined,isolateSelection),
+                ('Delete selected',Icons.delete_outline,l.locked?null:deleteSelected),
+              ])ListTile(
+                minTileHeight:48,visualDensity:VisualDensity.compact,
+                leading:Icon(item.$2,size:20),title:Text(item.$1),
+                textColor:item.$1=='Delete selected'&&item.$3!=null?colors.error:null,
+                iconColor:item.$1=='Delete selected'&&item.$3!=null?colors.error:null,
+                enabled:item.$3!=null,onTap:item.$3==null?null:()=>Navigator.pop(ctx,item.$3),
+              ),
+            ]),
+          )),
+        ]),
+      )),
+    );
     if(mounted&&p.layers.contains(l))action?.call();
   }
   Future<void> openTypePresets() async {
@@ -2062,10 +2171,9 @@ class _EditorScreenState extends State<EditorScreen>{
       panelEntry('Finish'),panelEntry('Projects'),panelEntry('Setup'),
       if(quickActions)StudioNavEntry('Actions',Icons.more_horiz,active==null?null:layerActions),
     ];
-    return Material(color:colors.surface,child:Column(mainAxisSize:MainAxisSize.min,children:[
-      Divider(height:1,color:colors.outlineVariant),
-      StudioBottomNav(key:const ValueKey('bottom-tool-navigation'),entries:entries,selected:inspectorVisible?panel:null,pinned:2),
-    ]));
+    return Material(color:colors.surface,child:StudioBottomNav(
+      key:const ValueKey('bottom-tool-navigation'),entries:entries,selected:inspectorVisible?panel:null,
+    ));
   }
   void selectSimilar(){final layer=active;if(layer==null)return;setState(()=>selected..clear()..addAll(p.layers.where((l)=>l.type==layer.type&&l.visible&&!l.locked).map((l)=>l.id)));}
   void invertSelection(){final next=p.layers.where((l)=>l.visible&&!l.locked&&!selected.contains(l.id)).map((l)=>l.id).toList();setState(()=>selected..clear()..addAll(next));}
@@ -2139,22 +2247,20 @@ class _EditorScreenState extends State<EditorScreen>{
     final action=await settledSheet<VoidCallback>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,builder:(_)=>CommandSearchSheet(commands:commands));
     if(mounted)action?.call();
   }
-  Widget editorActions(bool roomy)=>Row(mainAxisSize:MainAxisSize.min,children:[
+  Widget editorActions()=>Row(mainAxisSize:MainAxisSize.min,children:[
     const SizedBox(width:4),
     IconButton(key:const ValueKey('editor-undo'),tooltip:'Undo',onPressed:history.past.isEmpty||busy||libraryWorking||replacingProject?null:()=>undo(false),icon:const Icon(Icons.undo_outlined,size:21)),
     IconButton(key:const ValueKey('editor-redo'),tooltip:'Redo',onPressed:history.future.isEmpty||busy||libraryWorking||replacingProject?null:()=>undo(true),icon:const Icon(Icons.redo_outlined,size:21)),
     IconButton(tooltip:'Command search',onPressed:commandSearch,icon:const Icon(Icons.search,size:21)),
     if(MediaQuery.sizeOf(context).width>=430)IconButton(tooltip:'Deselect',onPressed:selected.isEmpty?null:()=>setState(()=>selected.clear()),icon:const Icon(Icons.deselect,size:20)),
-    if(roomy)Padding(padding:const EdgeInsets.only(right:8),child:FilledButton(onPressed:busy?null:exportDialog,child:const Text('Export')))
-    else IconButton(tooltip:'Export',onPressed:busy?null:exportDialog,icon:const Icon(Icons.file_upload_outlined)),
+    IconButton(tooltip:'Export',onPressed:busy?null:exportDialog,icon:const Icon(Icons.ios_share_outlined,size:21)),
   ]);
   @override Widget build(BuildContext context){
     if(!ready)return const Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[StudioMark(),SizedBox(height:18),Text('TYPOLAB',style:TextStyle(fontSize:26,letterSpacing:5,fontWeight:FontWeight.w800)),SizedBox(height:8),Text('DESIGN / TYPE / CREATE',style:TextStyle(fontSize:10,letterSpacing:3,color:Colors.white54))])));
-    final roomy = MediaQuery.sizeOf(context).width >= 560;
     return Scaffold(appBar:AppBar(toolbarHeight:56,titleSpacing:12,title:Row(children:[
       const StudioMark(size:28),
       if(MediaQuery.sizeOf(context).width>=340)...[const SizedBox(width:8),Expanded(child:InkWell(onTap:()=>nameDialog(p.name,(v)=>change(()=>p.name=v)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[const Text('TypoLab',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:FontWeight.w800,fontSize:16,height:1.1)),Text(p.name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,height:1.1,color:Colors.white54))])))],
-    ]),actions:[editorActions(roomy)]),body:SafeArea(top:false,child:Stack(children:[
+    ]),actions:[editorActions()]),body:SafeArea(top:false,child:Stack(children:[
       Column(children:[Expanded(child:LayoutBuilder(builder:(ctx,b){
         final art = RepaintBoundary(key:const ValueKey('artboard'),child:viewport());
         final screen=MediaQuery.sizeOf(ctx);
@@ -2186,68 +2292,73 @@ class StudioNavEntry{
   final String label;final IconData icon;final VoidCallback? action;final String? tooltip;
 }
 class StudioBottomNav extends StatefulWidget{
-  const StudioBottomNav({super.key,required this.entries,required this.selected,this.pinned=0});
-  final List<StudioNavEntry> entries;final String? selected;final int pinned;
+  const StudioBottomNav({super.key,required this.entries,required this.selected});
+  final List<StudioNavEntry> entries;
+  final String? selected;
   @override State<StudioBottomNav> createState()=>_StudioBottomNavState();
 }
 class _StudioBottomNavState extends State<StudioBottomNav>{
-  final controller=ScrollController();
   final keys=<String,GlobalKey>{};
-  @override void dispose(){controller.dispose();super.dispose();}
-  void reveal(){
+
+  @override void didUpdateWidget(covariant StudioBottomNav old){
+    super.didUpdateWidget(old);
+    if(old.selected==widget.selected||widget.selected==null)return;
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(!mounted)return;
       final target=keys[widget.selected]?.currentContext;
       if(target!=null)Scrollable.ensureVisible(target,duration:const Duration(milliseconds:180),alignment:.5);
     });
   }
-  @override void initState(){super.initState();if(widget.selected!='Layers')reveal();}
-  @override void didUpdateWidget(covariant StudioBottomNav old){super.didUpdateWidget(old);if(old.selected!=widget.selected)reveal();}
+
   @override Widget build(BuildContext context){
     final colors=Theme.of(context).colorScheme;
-    final textScaler=MediaQuery.textScalerOf(context);
-    return LayoutBuilder(builder:(ctx,box){
-      final pins=box.maxWidth>=244?widget.pinned.clamp(0,widget.entries.length).toInt():0;
-      Widget entry(StudioNavEntry e,{required bool pin}){
-        final active=e.label==widget.selected;
-        final fg=e.action==null?colors.onSurface.withOpacity(.35):active?colors.primary:colors.onSurfaceVariant;
-        final labels=!pin || (box.maxWidth>=330&&textScaler.scale(10)<=17);
-        return Padding(
-          key:keys.putIfAbsent(e.label,()=>GlobalKey()),
-          padding:const EdgeInsets.symmetric(horizontal:2,vertical:4),
-          child:Tooltip(message:e.tooltip??'${e.label} tools',child:Semantics(
-            button:true,selected:active,enabled:e.action!=null,
-            child:Material(color:active?colors.primary.withOpacity(.13):pin?colors.surfaceContainerHighest:Colors.transparent,
-              borderRadius:BorderRadius.circular(12),
-              child:InkWell(
-                key:ValueKey('nav-${e.label}'),borderRadius:BorderRadius.circular(12),onTap:e.action,
-                child:SizedBox(width:pin?48:66,height:50,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-                  Icon(e.icon,size:21,color:fg),
-                  if(labels)...[
-                    const SizedBox(height:3),
-                    Flexible(child:Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:Text(e.label,
-                      maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:fg,fontWeight:active?FontWeight.w600:FontWeight.w400)))),
-                  ],
-                ])),
+    // Keep familiar tools icon-first; use a short caption for ambiguous categories.
+    const captions={'Layers','Text','Presets','Move','Objects','Style','FX','Canvas','Guides','Finish','Projects'};
+    return SingleChildScrollView(
+      key:const ValueKey('studio-toolbar-scroll'),
+      primary:false,scrollDirection:Axis.horizontal,clipBehavior:Clip.hardEdge,
+      padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[
+        for(var i=0;i<widget.entries.length;i++)...[
+          if(i>0)const SizedBox(width:6),
+          Builder(builder:(context){
+            final e=widget.entries[i];
+            final active=e.label==widget.selected;
+            final label=e.tooltip??'${e.label} tools';
+            final fg=e.action==null?colors.onSurface.withOpacity(.38):active?colors.primary:colors.onSurfaceVariant;
+            final showCaption=captions.contains(e.label);
+            return Tooltip(
+              key:keys.putIfAbsent(e.label,()=>GlobalKey()),message:label,excludeFromSemantics:true,
+              child:Semantics(
+                label:label,button:true,selected:active,enabled:e.action!=null,onTap:e.action,
+                child:ExcludeSemantics(child:Material(
+                  color:active?colors.primary.withOpacity(.13):Colors.transparent,
+                  borderRadius:BorderRadius.circular(12),
+                  child:InkWell(
+                    key:ValueKey('nav-${e.label}'),borderRadius:BorderRadius.circular(12),onTap:e.action,
+                    child:ConstrainedBox(
+                      constraints:const BoxConstraints(minWidth:48,minHeight:48),
+                      child:Padding(
+                        padding:const EdgeInsets.symmetric(horizontal:8,vertical:5),
+                        child:Column(mainAxisSize:MainAxisSize.min,mainAxisAlignment:MainAxisAlignment.center,children:[
+                          Icon(e.icon,size:20,color:fg),
+                          if(showCaption)...[
+                            const SizedBox(height:3),
+                            Text(e.label,maxLines:1,style:TextStyle(fontSize:10,color:fg,fontWeight:active?FontWeight.w600:FontWeight.w400)),
+                          ],
+                        ]),
+                      ),
+                    ),
+                  ),
+                )),
               ),
-            ),
-          )),
-        );
-      }
-      return SizedBox(height:60,child:Row(children:[
-        if(pins>0)...[
-          const SizedBox(width:4),
-          for(final e in widget.entries.take(pins))entry(e,pin:true),
-          Padding(padding:const EdgeInsets.symmetric(horizontal:3,vertical:10),child:VerticalDivider(width:1,thickness:1,color:colors.outlineVariant)),
+            );
+          }),
         ],
-        Expanded(child:ClipRect(child:SingleChildScrollView(controller:controller,scrollDirection:Axis.horizontal,
-          primary:false,padding:const EdgeInsets.symmetric(horizontal:4),
-          child:Row(children:[for(final e in widget.entries.skip(pins))entry(e,pin:false)])))),
-      ]));
-    });
+      ]),
+    );
   }
 }
-
 class PropertyTile extends StatelessWidget{
   const PropertyTile({super.key,required this.name,required this.expanded,required this.child,this.details});
   final String name;final bool expanded;final Widget child;final Widget? details;

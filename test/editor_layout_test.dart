@@ -218,7 +218,7 @@ void main() {
     expect(find.text('Make 12 copies'),findsOneWidget);
     await tester.tap(find.text('Make 12 copies'));
     await tester.pumpAndSettle();
-    expect(find.text('Layer stack · 14'.toUpperCase()),findsOneWidget);
+    expect(find.byTooltip('Layer actions'),findsNWidgets(14));
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -258,10 +258,12 @@ void main() {
     expect(find.byKey(const ValueKey('nav-Undo')),findsNothing);
     expect(find.byKey(const ValueKey('nav-Redo')),findsNothing);
 
-    final move=find.byKey(const ValueKey('nav-Move'));
-    await tester.ensureVisible(move);
+    final projects=find.byKey(const ValueKey('nav-Projects'));
+    await tester.ensureVisible(projects);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('nav-Quick')).hitTestable(),findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-Quick')).hitTestable(),findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('nav-Add')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add object'));
     await tester.pumpAndSettle();
     final added=find.descendant(of:find.byType(BottomSheet),matching:find.text('Text'));
@@ -275,6 +277,45 @@ void main() {
     await tester.tap(redo);
     await tester.pumpAndSettle();
     expect(tester.widget<IconButton>(undo).onPressed,isNotNull);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('one undivided toolbar scrolls and layer menu locks only its row', (tester) async {
+    await openEditor(tester,const Size(280,650),scale:1.5);
+    final toolbar=find.byKey(const ValueKey('bottom-tool-navigation'));
+    final strip=find.byKey(const ValueKey('studio-toolbar-scroll'));
+    expect(find.descendant(of:toolbar,matching:find.byType(VerticalDivider)),findsNothing);
+    expect(find.descendant(of:toolbar,matching:find.byType(Divider)),findsNothing);
+    expect(find.byKey(const ValueKey('nav-Add')).hitTestable(),findsOneWidget);
+    await tester.drag(strip,const Offset(-270,0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nav-Add')).hitTestable(),findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('nav-Add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add object'));
+    await tester.pumpAndSettle();
+    final add=find.descendant(of:find.byType(BottomSheet),matching:find.text('Text'));
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    final layers=find.byKey(const ValueKey('nav-Layers'));
+    // Adding text opens its inspector.
+    await tester.ensureVisible(layers);
+    await tester.tap(layers);
+    await tester.pumpAndSettle();
+    final menu=find.byTooltip('Layer actions').first;
+    expect(find.text('1 selected'),findsOneWidget);
+    await tester.ensureVisible(menu);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lock layer'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Locked'),findsOneWidget);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    final deletion=find.ancestor(of:find.text('Delete layer'),matching:find.byType(PopupMenuItem<VoidCallback>));
+    expect(tester.widget<PopupMenuItem<VoidCallback>>(deletion).enabled,isFalse);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });

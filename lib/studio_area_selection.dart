@@ -210,16 +210,33 @@ class _SelectionState extends State<StudioAreaSelectionDialog> {
     );
   });
 
-  Widget _controls() => ListView(
+  static const _tools = [
+    ('Rectangle', Icons.crop_5_4),
+    ('Ellipse', Icons.circle_outlined),
+    ('Polygon', Icons.change_history),
+    ('Lasso', Icons.gesture),
+  ];
+
+  Widget _controls() => SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-    children: [
-      Wrap(spacing: 8, children: [
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('Shape · ${_tools[_shape.index].$1}',
+          style: Theme.of(context).textTheme.labelLarge),
+      const SizedBox(height: 6),
+      Wrap(spacing: 6, runSpacing: 6, children: [
         for (final shape in StudioSelectionShape.values)
-          ChoiceChip(
-            label: Text(const ['Rect', 'Ellipse', 'Polygon', 'Lasso'][shape.index]),
-            selected: _shape == shape,
-            onSelected: (on) {
-              if (!on || shape == _shape) return;
+          IconButton.filledTonal(
+            tooltip: _tools[shape.index].$1,
+            isSelected: _shape == shape,
+            constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+            icon: Icon(_tools[shape.index].$2),
+            selectedIcon: Icon(_tools[shape.index].$2,
+              color: Theme.of(context).colorScheme.onPrimaryContainer),
+            style: IconButton.styleFrom(backgroundColor: _shape == shape
+                ? Theme.of(context).colorScheme.primaryContainer
+                : Theme.of(context).colorScheme.surfaceContainerHighest),
+            onPressed: () {
+              if (shape == _shape) return;
               setState(() {
                 _shape = shape;
                 _points = [];
@@ -230,23 +247,25 @@ class _SelectionState extends State<StudioAreaSelectionDialog> {
           ),
       ]),
       const SizedBox(height: 4),
-      Text(_polygon ? 'Tap 3 or more corners, then close the polygon.'
+      Text(_polygon ? 'Tap at least 3 corners, then tap the check.'
           : _lasso ? 'Draw around the area and lift to close it.'
           : 'Drag across the photo to select an area.'),
-      Wrap(spacing: 4, children: [
-        TextButton(
+      Wrap(spacing: 4, runSpacing: 4, children: [
+        IconButton(
+          tooltip: 'Center shape',
           onPressed: () => setState(() {
             _points = _recipe.usesBounds
                 ? const [Offset(.15, .15), Offset(.85, .85)]
                 : const [Offset(.5, .12), Offset(.88, .5), Offset(.5, .88), Offset(.12, .5)];
             _closed = true;
           }),
-          child: const Text('Center shape'),
+          icon: const Icon(Icons.center_focus_strong_outlined),
         ),
-        if (_polygon && !_closed)
-          TextButton(
-            onPressed: _recipe.isValid ? () => setState(() => _closed = true) : null,
-            child: const Text('Close polygon'),
+        if (_polygon)
+          IconButton(
+            tooltip: 'Close polygon',
+            onPressed: !_closed && _recipe.isValid ? () => setState(() => _closed = true) : null,
+            icon: const Icon(Icons.check_circle_outline),
           ),
         if (_polygon)
           IconButton(
@@ -263,7 +282,7 @@ class _SelectionState extends State<StudioAreaSelectionDialog> {
             _points = [];
             _closed = false;
           }),
-          icon: const Icon(Icons.refresh_outlined),
+          icon: const Icon(Icons.deselect_outlined),
         ),
       ]),
       SwitchListTile(
@@ -278,7 +297,7 @@ class _SelectionState extends State<StudioAreaSelectionDialog> {
         semanticFormatterCallback: (v) => '${(v * 100).toStringAsFixed(1)} percent feather',
         onChanged: (value) => setState(() => _feather = value),
       ),
-    ],
+    ]),
   );
 
   @override
