@@ -59,13 +59,19 @@ void main() {
     await tester.tap(settings);
     await tester.pumpAndSettle();
     expect(list,findsOneWidget);
-    await tester.tap(find.text('Light'));
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Light'));
+      await Future<void>.delayed(const Duration(milliseconds:60));
+    });
     await tester.pumpAndSettle();
     expect(Theme.of(tester.element(list)).brightness,Brightness.light);
     final beforeAccent=Theme.of(tester.element(list)).colorScheme.primary;
     final sky=find.byTooltip('Sky accent');
     await tester.ensureVisible(sky);
-    await tester.tap(sky);
+    await tester.runAsync(() async {
+      await tester.tap(sky);
+      await Future<void>.delayed(const Duration(milliseconds:60));
+    });
     await tester.pumpAndSettle();
     final changedAccent=Theme.of(tester.element(list)).colorScheme.primary;
     expect(changedAccent,isNot(beforeAccent));
