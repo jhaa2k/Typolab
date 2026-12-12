@@ -374,6 +374,41 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('hidden layer has only one eye and can be shown again', (tester) async {
+    await openEditor(tester,const Size(280,650),scale:1.5);
+    final hide=find.byTooltip('Hide layer').first;
+    await tester.ensureVisible(hide);
+    await tester.tap(hide);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Hidden'),findsNothing);
+    expect(find.byIcon(Icons.visibility_off_outlined),findsOneWidget);
+    final show=find.byTooltip('Show layer');
+    expect(show,findsOneWidget);
+    await tester.tap(show);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.visibility_off_outlined),findsNothing);
+    expect(find.byTooltip('Hide layer'),findsNWidgets(2));
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('neighboring Text property tiles have distinct icons and readable titles', (tester) async {
+    await openEditor(tester,const Size(280,620),scale:1.6);
+    final text=find.byKey(const ValueKey('nav-Text'));
+    await tester.ensureVisible(text);
+    await tester.tap(text);
+    await tester.pumpAndSettle();
+    final sectionIcons=<IconData?>{};
+    for(final label in ['Typography','Text ornaments','Text frames','Text warp','Preset gallery','Quick lettering']){
+      final tile=find.byKey(ValueKey('Text-$label'));
+      expect(find.descendant(of:tile,matching:find.text(label)),findsOneWidget);
+      final icon=tester.widget<Icon>(find.descendant(of:tile,matching:find.byType(Icon)));
+      expect(sectionIcons.add(icon.icon),isTrue);
+    }
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('one undivided toolbar scrolls and layer menu locks only its row', (tester) async {
     await openEditor(tester,const Size(280,650),scale:1.5);
     final toolbar=find.byKey(const ValueKey('bottom-tool-navigation'));
