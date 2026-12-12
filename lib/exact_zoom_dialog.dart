@@ -122,21 +122,19 @@ class _ExactZoomDialogState extends State<ExactZoomDialog> {
                   ),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                child: Semantics(
-                  liveRegion: !_valid,
-                  child: Text(
-                    _valid ? '1–1000%' : 'Enter 1–1000%',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: _valid
-                          ? theme.colorScheme.onSurfaceVariant
-                          : theme.colorScheme.error,
+              const SizedBox(height: 6),
+              if (!_valid)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      'Enter 1–1000%',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.error),
                     ),
                   ),
                 ),
-              ),
               FilledButton(
                 onPressed: _valid ? _apply : null,
                 child: const Text('Apply'),
