@@ -413,11 +413,18 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Quick opens guides without overlap and the section can collapse', (tester) async {
+  testWidgets('bottom bar labels every tool and Guides is in Canvas only', (tester) async {
     await openEditor(tester,const Size(320,660),scale:1.25);
-    await tester.tap(find.byKey(const ValueKey('nav-Quick')));
+    for(final label in ['Add','Quick','Layers','Text','Move','Objects','Style','FX','Canvas','Finish','Projects','Setup','Actions']){
+      expect(find.descendant(of:find.byKey(ValueKey('nav-$label')),matching:find.text(label)),findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('nav-Presets')),findsNothing);
+    expect(find.byKey(const ValueKey('nav-Guides')),findsNothing);
+    final canvas=find.byKey(const ValueKey('nav-Canvas'));
+    await tester.ensureVisible(canvas);
+    await tester.tap(canvas);
     await tester.pumpAndSettle();
-    final option=find.descendant(of:find.byType(BottomSheet),matching:find.text('Composition guides'));
+    final option=find.byKey(const ValueKey('Canvas-Composition guides'));
     await tester.ensureVisible(option);
     await tester.tap(option);
     await tester.pumpAndSettle();
@@ -429,12 +436,55 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('bottom Presets applies an editable style in one undo step', (tester) async {
-    await openEditor(tester,const Size(320,650),scale:1.2);
-    final presets=find.byKey(const ValueKey('nav-Presets'));
-    await tester.ensureVisible(presets);
+  testWidgets('Export carries custom size and transparency into Batch export', (tester) async {
+    await openEditor(tester,const Size(380,780));
+    await tester.tap(find.byTooltip('Export'));
     await tester.pumpAndSettle();
+    final custom=find.widgetWithText(SwitchListTile,'Custom output dimensions');
+    await tester.ensureVisible(custom);
+    await tester.tap(custom);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField,'Width'),'321');
+    await tester.enterText(find.widgetWithText(TextFormField,'Height'),'237');
+    await tester.pumpAndSettle();
+    final transparent=find.widgetWithText(SwitchListTile,'Transparent background');
+    await tester.ensureVisible(transparent);
+    if(!tester.widget<SwitchListTile>(transparent).value)await tester.tap(transparent);
+    await tester.pumpAndSettle();
+    final jpg=find.widgetWithText(ChoiceChip,'JPG');
+    await tester.ensureVisible(jpg);
+    await tester.tap(jpg);
+    await tester.pumpAndSettle();
+    final slider=find.byType(Slider);
+    await tester.ensureVisible(slider);
+    await tester.tap(slider);
+    await tester.pumpAndSettle();
+    final quality=tester.widget<Text>(find.textContaining('Quality: ')).data!.split(': ').last;
+    expect(quality,isNot('95%'));
+    final batch=find.text('Batch export');
+    await tester.ensureVisible(batch);
+    await tester.tap(batch);
+    await tester.pumpAndSettle();
+    expect(find.text('321 × 237 px'),findsOneWidget);
+    expect(find.text('Quality · $quality'),findsOneWidget);
+    expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile,'Keep transparency in PNG/WebP')).value,isTrue);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Text preset gallery applies an editable style in one undo step', (tester) async {
+    await openEditor(tester,const Size(320,650),scale:1.2);
+    final text=find.byKey(const ValueKey('nav-Text'));
+    await tester.ensureVisible(text);
+    await tester.tap(text);
+    await tester.pumpAndSettle();
+    final presets=find.byKey(const ValueKey('Text-Preset gallery'));
+    await tester.ensureVisible(presets);
     await tester.tap(presets);
+    await tester.pumpAndSettle();
+    final browse=find.text('Browse editable text presets');
+    await tester.ensureVisible(browse);
+    await tester.tap(browse);
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('preset-search')),'Bare Caption');
     await tester.pumpAndSettle();

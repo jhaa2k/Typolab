@@ -124,21 +124,27 @@ class StudioBatchDialog extends StatefulWidget {
     required this.width,
     required this.height,
     required this.transparent,
+    this.initialOutput,
+    this.initialQuality = 95,
   });
   final int width, height;
   final bool transparent;
+  final ({int width, int height})? initialOutput;
+  final int initialQuality;
   @override
   State<StudioBatchDialog> createState() => _StudioBatchDialogState();
 }
 
 class _StudioBatchDialogState extends State<StudioBatchDialog> {
   final formats = <String>{'PNG', 'JPG'};
-  double scale = 1, quality = 95;
+  double scale = 1;
+  late double quality = widget.initialQuality.clamp(10, 100).toDouble();
+  late var inheritedOutput = widget.initialOutput;
   late bool transparent = widget.transparent;
   @override
   Widget build(BuildContext context) {
-    final w = (widget.width * scale).round(),
-        h = (widget.height * scale).round();
+    final w = inheritedOutput?.width ?? (widget.width * scale).round(),
+        h = inheritedOutput?.height ?? (widget.height * scale).round();
     final valid = validStudioOutput(w, h);
     Widget strip(List<Widget> children) => SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -183,10 +189,11 @@ class _StudioBatchDialogState extends State<StudioBatchDialog> {
               for (final factor in [.5, 1.0, 2.0, 3.0, 4.0])
                 ChoiceChip(
                   label: Text('${factor.toStringAsFixed(factor < 1 ? 1 : 0)}×'),
-                  selected: scale == factor,
-                  onSelected: (_) => setState(() => scale = factor),
+                  selected: inheritedOutput == null && scale == factor,
+                  onSelected: (_) => setState(() { inheritedOutput = null; scale = factor; }),
                 ),
             ]),
+            if (inheritedOutput != null) const Text('Using size from Export'),
             Text(
               '$w × $h px',
               style: TextStyle(

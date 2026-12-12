@@ -494,11 +494,11 @@ class _EditorScreenState extends State<EditorScreen>{
     setState((){p.restore(result);cleanSelection();});redraw();scheduleSave();
   }
 
-  Future<void> openBatchExport()async{
+  Future<void> openBatchExport({({int width,int height})? initialOutput,int initialQuality=95,bool? initialTransparency})async{
     if(busy||replacingProject||libraryWorking)return;
     final project=p;
     final recipe=await settledDialog<StudioBatchRecipe>(context:context,builder:(_)=>
-      StudioBatchDialog(width:p.width,height:p.height,transparent:p.transparent));
+      StudioBatchDialog(width:p.width,height:p.height,transparent:initialTransparency??p.transparent,initialOutput:initialOutput,initialQuality:initialQuality));
     if(recipe==null||!mounted||!identical(project,p)||busy||replacingProject||!validStudioOutput(recipe.width,recipe.height))return;
     final document=Project()..restore(p.snapshot());document.assets.addAll(p.assets);
     final saved=<String>[],failed=<String>[];
@@ -592,7 +592,7 @@ class _EditorScreenState extends State<EditorScreen>{
         ]))));
     }));
     if(request!=null&&mounted){
-      if(request.$1=='Batch'){await openBatchExport();return;}
+      if(request.$1=='Batch'){await openBatchExport(initialOutput:(width:request.$2,height:request.$3),initialQuality:request.$4,initialTransparency:request.$5);return;}
       await export(request.$1,request.$2,request.$3,request.$4,request.$5,request.$6,request.$7);
     }
   }
@@ -744,6 +744,19 @@ class _EditorScreenState extends State<EditorScreen>{
     ),
   );
   Widget title(String s)=>Padding(padding:const EdgeInsets.only(top:12,bottom:8),child:Text(s.toUpperCase(),style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.4,color:Theme.of(context).colorScheme.onSurfaceVariant)));
+  IconData sectionIcon(String label){
+    final name=label.toLowerCase();
+    if(RegExp(r'guide|grid|layout|spacing|alignment').hasMatch(name))return Icons.grid_view_outlined;
+    if(RegExp(r'preset|effect|studio|material').hasMatch(name))return Icons.auto_awesome_outlined;
+    if(RegExp(r'typography|font|text|letter').hasMatch(name))return Icons.text_fields;
+    if(RegExp(r'blend|opacity|fill|color|gradient|palette|tone').hasMatch(name))return Icons.palette_outlined;
+    if(RegExp(r'outline|stroke|border').hasMatch(name))return Icons.border_style;
+    if(RegExp(r'mask|erase|crop|size').hasMatch(name))return Icons.crop_free;
+    if(RegExp(r'position|rotate|transform|perspective|skew').hasMatch(name))return Icons.open_with;
+    if(RegExp(r'photo|image|asset|sticker').hasMatch(name))return Icons.image_outlined;
+    final index=panels.indexOf(panel);
+    return index<0?Icons.tune:icons[index];
+  }
   Widget card(String name,List<Widget> Function() buildChildren){
     if(currentPropertyQuery.isNotEmpty&&!name.toLowerCase().contains(currentPropertyQuery.toLowerCase()))return const SizedBox.shrink();
     const defaults = {'Text':'Typography','Projects':'My projects','Objects':'Shapes','Canvas':'Canvas size','Finish':'Master color grading','Move':'Position & alignment','Style':'Fill & gradient','FX':'Compositing','Setup':'Project'};
@@ -752,24 +765,30 @@ class _EditorScreenState extends State<EditorScreen>{
     final colors=Theme.of(context).colorScheme;
     final theme=Theme.of(context);
     final titleColor=expanded?colors.primary:colors.onSurface;
+    final tileIcon=sectionIcon(name);
     return PropertyTile(
       key:ValueKey('$section-$name'),
       name:name,expanded:expanded,
-      child:Material(
-        color:expanded?Color.alphaBlend(colors.primary.withOpacity(.12),colors.surfaceContainer):colors.surfaceContainer,
-        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:BorderSide(color:expanded?colors.primary:colors.outlineVariant)),
+      child:Tooltip(message:name,excludeFromSemantics:true,child:Material(
+        color:expanded?Color.alphaBlend(colors.primary.withOpacity(.10),colors.surfaceContainerLow):colors.surfaceContainerLow,
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11),side:BorderSide(color:expanded?colors.primary:colors.outlineVariant)),
         clipBehavior:Clip.antiAlias,
         child:Semantics(
-          button:true,selected:expanded,expanded:expanded,
+          button:true,expanded:expanded,
           child:InkWell(
             onTap:()=>setState(()=>openSections[section]=expanded?null:name),
             child:Padding(
-              padding:const EdgeInsets.symmetric(horizontal:10,vertical:8),
-              child:Center(child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:theme.textTheme.labelLarge?.copyWith(fontSize:13,fontWeight:FontWeight.w600,color:titleColor,height:1.15))),
+              padding:const EdgeInsets.symmetric(horizontal:9,vertical:6),
+              child:Row(children:[
+                Icon(tileIcon,size:17,color:expanded?colors.primary:colors.onSurfaceVariant),
+                const SizedBox(width:8),
+                Expanded(child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,
+                  style:theme.textTheme.labelLarge?.copyWith(fontSize:12,fontWeight:expanded?FontWeight.w700:FontWeight.w500,color:titleColor,height:1.2))),
+              ]),
             ),
           ),
         ),
-      ),
+      )),
       details:expanded?Card(
         key:ValueKey('$section-$name-controls'),
         margin:EdgeInsets.zero,clipBehavior:Clip.hardEdge,elevation:0,
@@ -2020,7 +2039,13 @@ class _EditorScreenState extends State<EditorScreen>{
       case 'Finish':child=finishPanel();break;
       case 'Setup':child=setupPanel();break;
       default:
-        if(l==null){child=const Center(child:Padding(padding:EdgeInsets.all(24),child:Text('Select a layer on the canvas or in Layers.')));}
+        if(l==null&&panel=='Text'){
+          child=PropertyGrid(children:[
+            card('Preset gallery',()=>[button('Browse editable text presets',Icons.auto_awesome_outlined,openTypePresets)]),
+            card('Add text',()=>[button('Create text layer',Icons.text_fields,()=>add('text'))]),
+          ]);
+        }
+        else if(l==null){child=const Center(child:Padding(padding:EdgeInsets.all(24),child:Text('Select a layer on the canvas or in Layers.')));}
         else if(panel=='Text'&&(l.type=='text'||(l.type=='sticker'&&stickerById(l.shape)==null))){child=textPanel(l);}
         else if(panel=='Move'){child=movePanel(l);}
         else if(panel=='Style'){child=stylePanel(l);}
@@ -2217,9 +2242,7 @@ class _EditorScreenState extends State<EditorScreen>{
       StudioNavEntry('Add',Icons.add_circle_outline,addMenu,tooltip:'Add object'),
       StudioNavEntry('Quick',Icons.widgets_outlined,quickTools,tooltip:'Quick tools'),
       panelEntry('Layers'),panelEntry('Text'),
-      StudioNavEntry('Presets',Icons.auto_awesome_outlined,openTypePresets,tooltip:'Text presets'),
       panelEntry('Move'),panelEntry('Objects'),panelEntry('Style'),panelEntry('FX'),panelEntry('Canvas'),
-      StudioNavEntry('Guides',Icons.grid_on,()=>showPanel('Canvas',section:'Composition guides'),tooltip:'Composition guides'),
       panelEntry('Finish'),panelEntry('Projects'),panelEntry('Setup'),
       if(quickActions)StudioNavEntry('Actions',Icons.more_horiz,active==null?null:layerActions),
     ];
@@ -2364,8 +2387,6 @@ class _StudioBottomNavState extends State<StudioBottomNav>{
 
   @override Widget build(BuildContext context){
     final colors=Theme.of(context).colorScheme;
-    // Keep familiar tools icon-first; use a short caption for ambiguous categories.
-    const captions={'Layers','Text','Presets','Move','Objects','Style','FX','Canvas','Guides','Finish','Projects'};
     return SingleChildScrollView(
       key:const ValueKey('studio-toolbar-scroll'),
       primary:false,scrollDirection:Axis.horizontal,clipBehavior:Clip.hardEdge,
@@ -2378,7 +2399,6 @@ class _StudioBottomNavState extends State<StudioBottomNav>{
             final active=e.label==widget.selected;
             final label=e.tooltip??'${e.label} tools';
             final fg=e.action==null?colors.onSurface.withOpacity(.38):active?colors.primary:colors.onSurfaceVariant;
-            final showCaption=captions.contains(e.label);
             return Tooltip(
               key:keys.putIfAbsent(e.label,()=>GlobalKey()),message:label,excludeFromSemantics:true,
               child:Semantics(
@@ -2394,10 +2414,8 @@ class _StudioBottomNavState extends State<StudioBottomNav>{
                         padding:const EdgeInsets.symmetric(horizontal:8,vertical:5),
                         child:Column(mainAxisSize:MainAxisSize.min,mainAxisAlignment:MainAxisAlignment.center,children:[
                           Icon(e.icon,size:20,color:fg),
-                          if(showCaption)...[
-                            const SizedBox(height:3),
-                            Text(e.label,maxLines:1,style:TextStyle(fontSize:10,color:fg,fontWeight:active?FontWeight.w600:FontWeight.w400)),
-                          ],
+                          const SizedBox(height:3),
+                          Text(e.label,maxLines:1,style:TextStyle(fontSize:10,color:fg,fontWeight:active?FontWeight.w700:FontWeight.w500)),
                         ]),
                       ),
                     ),
@@ -2422,10 +2440,13 @@ class PropertyGrid extends StatelessWidget{
   const PropertyGrid({super.key,required this.children});
   final List<Widget> children;
   @override Widget build(BuildContext context)=>LayoutBuilder(builder:(ctx,box){
-    final width=box.maxWidth,columns=width>=620?3:width>=260?2:1;
+    final width=box.maxWidth;
+    final scaler=MediaQuery.textScalerOf(ctx);
     const gap=8.0;
+    final minTile=126+math.max(0.0,scaler.scale(12)-12)*6;
+    final columns=width>=math.max(620,minTile*3+gap*2)?3:width>=minTile*2+gap?2:1;
     final unit=(width-gap*(columns-1))/columns;
-    final tileHeight=math.max(64.0,MediaQuery.textScalerOf(ctx).scale(26)+24);
+    final tileHeight=math.max(columns==1?48.0:54.0,scaler.scale(24)*1.2+12);
     final rows=<Widget>[],pending=<PropertyTile>[];
     void flush(){
       if(pending.isEmpty)return;
@@ -2450,6 +2471,10 @@ class PropertyGrid extends StatelessWidget{
       }
     }
     flush();
+    if(rows.isEmpty&&children.isNotEmpty)return Padding(
+      padding:const EdgeInsets.symmetric(horizontal:8,vertical:16),
+      child:Text('No matching sections',style:TextStyle(color:Theme.of(ctx).colorScheme.onSurfaceVariant)),
+    );
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[for(var i=0;i<rows.length;i++)...[if(i>0)const SizedBox(height:gap),rows[i]]]);
   });
 }
