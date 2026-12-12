@@ -45,6 +45,8 @@ import 'tone_studio.dart';
 import 'studio_guides.dart';
 import 'studio_production_tools.dart';
 import 'palette_lab.dart';
+import 'type_preset_catalog.dart';
+import 'quick_layout_tools.dart';
 
 Uint8List encodeJpeg((Uint8List,int) input){final decoded=img.decodePng(input.$1);if(decoded==null)throw StateError('Image conversion failed');return img.encodeJpg(decoded,quality:input.$2);}
 
@@ -629,7 +631,7 @@ class _EditorScreenState extends State<EditorScreen>{
   Widget card(String name,List<Widget> Function() buildChildren){
     if(currentPropertyQuery.isNotEmpty&&!name.toLowerCase().contains(currentPropertyQuery.toLowerCase()))return const SizedBox.shrink();
     const defaults = {'Text':'Typography','Projects':'My projects','Objects':'Shapes','Canvas':'Canvas size','Finish':'Master color grading','Move':'Position & alignment','Style':'Fill & gradient','FX':'Compositing','Setup':'Project'};
-    final expanded = currentPropertyQuery.isNotEmpty||(openSections.containsKey(panel) ? openSections[panel] : defaults[panel]) == name;
+    final expanded = (openSections.containsKey(panel) ? openSections[panel] : defaults[panel]) == name;
     final section = panel;
     final colors=Theme.of(context).colorScheme;
     final theme=Theme.of(context);
@@ -647,7 +649,7 @@ class _EditorScreenState extends State<EditorScreen>{
             onTap:()=>setState(()=>openSections[section]=expanded?null:name),
             child:Padding(
               padding:const EdgeInsets.symmetric(horizontal:10,vertical:8),
-              child:Center(child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:theme.textTheme.labelLarge?.copyWith(fontSize:13,fontWeight:FontWeight.w600,color:titleColor))),
+              child:Center(child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:theme.textTheme.labelLarge?.copyWith(fontSize:13,fontWeight:FontWeight.w600,color:titleColor,height:1.15))),
             ),
           ),
         ),
@@ -660,7 +662,7 @@ class _EditorScreenState extends State<EditorScreen>{
         child:Padding(
           padding:const EdgeInsets.fromLTRB(10,8,10,10),
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            for(final child in buildChildren())Padding(padding:const EdgeInsets.only(bottom:3),child:child),
+            for(final child in buildChildren())Padding(padding:const EdgeInsets.only(bottom:6),child:child),
           ]),
         ),
       ):null,
@@ -854,6 +856,7 @@ class _EditorScreenState extends State<EditorScreen>{
     card('Batch text tools',()=>[button('Open batch text',Icons.find_replace,openBatchText),const Text('Edit many unlocked text layers in one undo step. Inline formatting is cleared on changed layers.')]),
     card('Text badge',()=>[toggle('Background',l.flag('badge'),(v)=>update((e)=>e.extra['badge']=v)),colorButton('Badge color',l.color('badgeColor',0x99000000),(v)=>update((e)=>e.extra['badgeColor']=v)),extraRange(l,'Corner radius','badgeRadius',16,0,500),for(final k in [('Left padding','padL'),('Right padding','padR'),('Top padding','padT'),('Bottom padding','padB')])extraRange(l,k.$1,k.$2,20,0,400),extraRange(l,'Border','badgeStroke',0,0,40),colorButton('Border color',l.color('badgeStrokeColor',0xffffffff),(v)=>update((e)=>e.extra['badgeStrokeColor']=v))]),
     card('Saved text styles',()=>[button('Save current style',Icons.bookmark_add_outlined,saveStyle),...savedStyles.map((s)=>button(s['name']?.toString()??'Style',Icons.style,()=>applyStyle(s)))]),
+    card('Preset gallery',()=>[button('Browse editable text presets',Icons.auto_awesome_outlined,openTypePresets),const Text('Apply a style to the current text or create a new layer.',style:TextStyle(fontSize:12))]),
     card('Creative styles',()=>[for(final style in creativeStyles)Padding(padding:const EdgeInsets.only(bottom:6),child:ListTile(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),tileColor:const Color(0xff23282d),leading:Container(width:50,height:44,alignment:Alignment.center,decoration:BoxDecoration(color:Color(style.background),borderRadius:BorderRadius.circular(8)),child:Text('Aa',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Color(style.foreground),fontStyle:style.italic?FontStyle.italic:FontStyle.normal))),title:Text(style.name),subtitle:Text(style.description,maxLines:2,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:l.locked?null:()=>update(style.apply)))]),
     card('Text presets',()=>[row([button('Bold',Icons.title,()=>update((e){e.weight=8;e.font='Poppins';e.depth=0;e.stroke=0;})),button('Outline',Icons.format_color_text,()=>update((e){e.stroke=7;e.strokeColor=0xff111111;e.fill=0xffffffff;})),button('Neon',Icons.bolt,()=>update((e){e.fill=0xffb9f56a;e.shadowColor=0xffb9f56a;e.shadow=30;e.shadowX=0;e.shadowY=0;})),button('3D',Icons.view_in_ar,()=>update((e){e.depth=20;e.tiltY=15;e.depthColor=0xff53732a;e.gradient=true;}))])])
   ]);
@@ -863,6 +866,7 @@ class _EditorScreenState extends State<EditorScreen>{
       row([button('Left',Icons.keyboard_arrow_left,()=>updateAll((e)=>e.x-=nudgeStep)),button('Right',Icons.keyboard_arrow_right,()=>updateAll((e)=>e.x+=nudgeStep)),button('Up',Icons.keyboard_arrow_up,()=>updateAll((e)=>e.y-=nudgeStep)),button('Down',Icons.keyboard_arrow_down,()=>updateAll((e)=>e.y+=nudgeStep)),button('Center X',Icons.align_horizontal_center,()=>update((e)=>e.x=p.width/2)),button('Center Y',Icons.align_vertical_center,()=>update((e)=>e.y=p.height/2)),button('Left edge',Icons.align_horizontal_left,()=>alignEdge('left')),button('Right edge',Icons.align_horizontal_right,()=>alignEdge('right')),button('Top edge',Icons.align_vertical_top,()=>alignEdge('top')),button('Bottom edge',Icons.align_vertical_bottom,()=>alignEdge('bottom'))])]),
     if(selected.length>1)card('Group selection',()=>[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.opacity,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
     if(l.type!='qr')card('Perspective warp',()=>[button('Edit four corners',Icons.transform,l.locked?null:()=>editPerspective(l)),button('Reset perspective',Icons.restart_alt,()=>update((e)=>e.extra.remove('perspectiveQuad'))),const Text('Drag four corners independently. The original layer stays editable. Perspective replaces 3D tilt while active.')]),
+    card('Precise spacing',()=>[button('Arrange selected layers',Icons.space_bar,selected.length<2?null:openQuickLayout),const Text('Even or exact gaps between actual layer edges. Multi-select at least two layers.',style:TextStyle(fontSize:12))]),
     card('Selection alignment',()=>[const Text('Align unlocked selected layers relative to their combined bounds.'),row([button('Left',Icons.align_horizontal_left,()=>alignSelection('left')),button('Center X',Icons.align_horizontal_center,()=>alignSelection('centerX')),button('Right',Icons.align_horizontal_right,()=>alignSelection('right')),button('Top',Icons.align_vertical_top,()=>alignSelection('top')),button('Center Y',Icons.align_vertical_center,()=>alignSelection('centerY')),button('Bottom',Icons.align_vertical_bottom,()=>alignSelection('bottom'))])]),
     card('Motif studio',()=>[button('Create editable motif',Icons.scatter_plot_outlined,l.locked||!l.visible?null:openMotifStudio)]),
     card('Radial repeat',()=>[button('Create radial arrangement',Icons.blur_circular,l.locked?null:radialRepeatDialog),const Text('Duplicate the selected object around a circle. Original and copies remain editable.',style:TextStyle(fontSize:12))]),
@@ -1798,6 +1802,7 @@ class _EditorScreenState extends State<EditorScreen>{
         else if(panel=='FX'){child=fxPanel(l);}
         else{child=Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           const Text('Typography applies to text layers.'),const SizedBox(height:10),
+          button('Text presets',Icons.auto_awesome_outlined,openTypePresets),
           if(l.type=='sticker')button('Sticker style',Icons.palette_outlined,()=>showPanel('Style',section:'Sticker size')),
           button('Add text',Icons.add,()=>add('text')),
         ]);}
@@ -1812,6 +1817,7 @@ class _EditorScreenState extends State<EditorScreen>{
           Text(panel,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w600)),
           if(!compactHeight&&l!=null)Text(l.name,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall?.copyWith(color:colors.onSurfaceVariant)),
         ])),
+        if(panel!='Layers'&&!compactHeight)IconButton(tooltip:'Collapse property section',onPressed:()=>setState(()=>openSections[panel]=null),icon:const Icon(Icons.expand_less,size:18)),
         if(panel!='Layers')IconButton(tooltip:'Search property sections',onPressed:searchSections,icon:Icon(Icons.search,size:19,color:currentPropertyQuery.isEmpty?null:colors.primary)),
         IconButton(tooltip:'Hide inspector',onPressed:()=>setState(()=>inspectorVisible=false),icon:const Icon(Icons.unfold_less,size:20)),
       ])),
@@ -1875,20 +1881,105 @@ class _EditorScreenState extends State<EditorScreen>{
     ]))));
     if(mounted&&p.layers.contains(l))action?.call();
   }
+  Future<void> openTypePresets() async {
+    if(busy||replacingProject||libraryWorking)return;
+    final project=p,source=active;
+    final editable=source!=null&&source.type=='text'&&!source.locked;
+    if(!editable&&p.layers.length>=200){notice('Layer limit reached');return;}
+    final preset=await settledDialog<StudioTypePreset>(context:context,builder:(_)=>const StudioTypePresetDialog());
+    if(preset==null||!mounted||!identical(project,p)||busy||replacingProject)return;
+    if(editable){
+      final target=source!;
+      if(!p.layers.contains(target)||target.locked)return;
+      change(()=>preset.apply(target));
+    } else {
+      if(p.layers.length>=200){notice('Layer limit reached');return;}
+      change((){
+        final l=Layer(uid(),'text',preset.name,p.width/2,p.height/2)
+          ..text='Your headline'..w=p.width*.8;
+        preset.apply(l);
+        p.layers.add(l);
+        selected..clear()..add(l.id);
+        panel='Text';inspectorVisible=true;openSections['Text']='Typography';
+      });
+    }
+    notice('${preset.name} applied · Text stays editable');
+  }
+
+  Future<void> openQuickLayout() async {
+    if(busy||replacingProject)return;
+    final project=p,engine=renderer;
+    final layers=p.layers.where((l)=>l.visible&&!l.locked&&selected.contains(l.id)).toList();
+    if(layers.length<2){notice('Multi-select at least two visible unlocked layers');return;}
+    if(layers.any((l)=>l.tiltX.abs()>.001||l.tiltY.abs()>.001)){notice('Reset 3D tilt on selected layers before using exact spacing');return;}
+    final items=<QuickLayoutItem>[];
+    for(final l in layers){
+      final b=MatrixUtils.transformRect(engine.matrix(l),engine.bounds(l));
+      if(!b.isEmpty&&b.isFinite)items.add(QuickLayoutItem(id:l.id,bounds:b));
+    }
+    if(items.length<2){notice('Not enough layers with valid bounds');return;}
+    final moves=await settledDialog<Map<String,Offset>>(context:context,builder:(_)=>
+      QuickLayoutDialog(items:items,canvasSize:Size(p.width.toDouble(),p.height.toDouble())));
+    if(moves==null||moves.isEmpty||!mounted||!identical(p,project)||replacingProject||busy)return;
+    if(layers.any((l)=>!p.layers.contains(l)||l.locked))return;
+    change((){
+      for(final l in layers){
+        final d=moves[l.id];
+        if(d!=null&&d.isFinite){l.x+=d.dx;l.y+=d.dy;}
+      }
+    });
+    notice('Layer layout applied · Undo available');
+  }
+
+  Future<void> quickTools()async{
+    final project=p;
+    final items=<(String,IconData,VoidCallback?)>[
+      ('Text presets',Icons.auto_awesome_outlined,openTypePresets),
+      ('Precise spacing',Icons.space_bar,selected.length<2?null:openQuickLayout),
+      ('Composition guides',Icons.grid_on,()=>showPanel('Canvas',section:'Composition guides')),
+      ('Palette Lab',Icons.palette_outlined,openStudioPalette),
+      ('Editable contact sheet',Icons.dashboard_outlined,selected.isEmpty?null:openContactSheet),
+      ('Fit canvas',Icons.fit_screen_outlined,()=>setState((){viewZoom=1;viewPan=Offset.zero;})),
+      ('Deselect',Icons.deselect,selected.isEmpty?null:()=>setState(()=>selected.clear())),
+      ('Save project version',Icons.save_outlined,checkpoint),
+    ];
+    final picked=await settledSheet<VoidCallback>(context:context,isScrollControlled:true,useSafeArea:true,
+      builder:(ctx)=>SafeArea(top:false,child:FractionallySizedBox(heightFactor:.72,
+        child:Column(children:[
+          Padding(padding:const EdgeInsets.fromLTRB(16,2,6,2),child:Row(children:[
+            Expanded(child:Text('Quick tools',style:Theme.of(ctx).textTheme.titleMedium,maxLines:1,overflow:TextOverflow.ellipsis)),
+            IconButton(tooltip:'Close quick tools',onPressed:()=>Navigator.pop(ctx),icon:const Icon(Icons.close)),
+          ])),
+          const Divider(height:1),
+          Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(8,4,8,12),children:[
+            for(final item in items)ListTile(
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12)),
+              leading:Icon(item.$2),title:Text(item.$1,maxLines:2,overflow:TextOverflow.ellipsis),enabled:item.$3!=null,
+              onTap:item.$3==null?null:()=>Navigator.pop(ctx,item.$3),
+            ),
+          ])),
+        ]))));
+    if(mounted&&identical(project,p)&&!replacingProject)picked?.call();
+  }
+
   Widget bottomTools(){
     final colors=Theme.of(context).colorScheme;
+    StudioNavEntry panelEntry(String name)=>StudioNavEntry(name,icons[panels.indexOf(name)],(){
+      if(panel==name&&inspectorVisible){setState(()=>inspectorVisible=false);}else{showPanel(name);}
+    });
     final entries=<StudioNavEntry>[
       StudioNavEntry('Add',Icons.add_circle_outline,addMenu,tooltip:'Add object'),
-      for(final name in ['Layers','Text','Objects','Move','Style','FX','Canvas','Finish','Projects','Setup'])StudioNavEntry(name,icons[panels.indexOf(name)],(){
-        if(panel==name&&inspectorVisible){setState(()=>inspectorVisible=false);}else{showPanel(name);}
-      }),
+      StudioNavEntry('Quick',Icons.widgets_outlined,quickTools,tooltip:'Quick tools'),
+      panelEntry('Layers'),panelEntry('Text'),
+      StudioNavEntry('Presets',Icons.auto_awesome_outlined,openTypePresets,tooltip:'Text presets'),
+      panelEntry('Move'),panelEntry('Objects'),panelEntry('Style'),panelEntry('FX'),panelEntry('Canvas'),
+      StudioNavEntry('Guides',Icons.grid_on,()=>showPanel('Canvas',section:'Composition guides'),tooltip:'Composition guides'),
+      panelEntry('Finish'),panelEntry('Projects'),panelEntry('Setup'),
       if(quickActions)StudioNavEntry('Actions',Icons.more_horiz,active==null?null:layerActions),
-      StudioNavEntry('Undo',Icons.undo,history.past.isEmpty?null:()=>undo(false)),
-      StudioNavEntry('Redo',Icons.redo,history.future.isEmpty?null:()=>undo(true)),
     ];
     return Material(color:colors.surface,child:Column(mainAxisSize:MainAxisSize.min,children:[
       Divider(height:1,color:colors.outlineVariant),
-      StudioBottomNav(key:const ValueKey('bottom-tool-navigation'),entries:entries,selected:inspectorVisible?panel:null),
+      StudioBottomNav(key:const ValueKey('bottom-tool-navigation'),entries:entries,selected:inspectorVisible?panel:null,pinned:2),
     ]));
   }
   void selectSimilar(){final layer=active;if(layer==null)return;setState(()=>selected..clear()..addAll(p.layers.where((l)=>l.type==layer.type&&l.visible&&!l.locked).map((l)=>l.id)));}
@@ -1928,6 +2019,8 @@ class _EditorScreenState extends State<EditorScreen>{
       for(final name in panels)StudioCommand(name,'Open inspector · properties',icons[panels.indexOf(name)],()=>showPanel(name)),
       StudioCommand('Add text','Typography',Icons.text_fields,()=>add('text')),
       StudioCommand('Batch text','Find, replace and number text layers',Icons.find_replace,openBatchText),
+      StudioCommand('Text presets','Browse editable type styles',Icons.auto_awesome_outlined,openTypePresets),
+      if(selected.length>=2)StudioCommand('Precise spacing','Place layers with equal visual gaps',Icons.space_bar,openQuickLayout),
       StudioCommand('Import photo','Image',Icons.image_outlined,importImage),
       StudioCommand('Bezier pen','Vector path',Icons.gesture,()=>pathEditor()),
       StudioCommand('Freehand draw','Brush',Icons.draw,drawDialog),
@@ -1959,8 +2052,11 @@ class _EditorScreenState extends State<EditorScreen>{
     if(mounted)action?.call();
   }
   Widget editorActions(bool roomy)=>Row(mainAxisSize:MainAxisSize.min,children:[
+    const SizedBox(width:4),
+    IconButton(key:const ValueKey('editor-undo'),tooltip:'Undo',onPressed:history.past.isEmpty||busy||libraryWorking||replacingProject?null:()=>undo(false),icon:const Icon(Icons.undo_outlined,size:21)),
+    IconButton(key:const ValueKey('editor-redo'),tooltip:'Redo',onPressed:history.future.isEmpty||busy||libraryWorking||replacingProject?null:()=>undo(true),icon:const Icon(Icons.redo_outlined,size:21)),
     IconButton(tooltip:'Command search',onPressed:commandSearch,icon:const Icon(Icons.search,size:21)),
-    IconButton(tooltip:'Deselect',onPressed:selected.isEmpty?null:()=>setState(()=>selected.clear()),icon:const Icon(Icons.deselect,size:20)),
+    if(MediaQuery.sizeOf(context).width>=430)IconButton(tooltip:'Deselect',onPressed:selected.isEmpty?null:()=>setState(()=>selected.clear()),icon:const Icon(Icons.deselect,size:20)),
     if(roomy)Padding(padding:const EdgeInsets.only(right:8),child:FilledButton(onPressed:busy?null:exportDialog,child:const Text('Export')))
     else IconButton(tooltip:'Export',onPressed:busy?null:exportDialog,icon:const Icon(Icons.file_upload_outlined)),
   ]);
@@ -2002,8 +2098,8 @@ class StudioNavEntry{
   final String label;final IconData icon;final VoidCallback? action;final String? tooltip;
 }
 class StudioBottomNav extends StatefulWidget{
-  const StudioBottomNav({super.key,required this.entries,required this.selected});
-  final List<StudioNavEntry> entries;final String? selected;
+  const StudioBottomNav({super.key,required this.entries,required this.selected,this.pinned=0});
+  final List<StudioNavEntry> entries;final String? selected;final int pinned;
   @override State<StudioBottomNav> createState()=>_StudioBottomNavState();
 }
 class _StudioBottomNavState extends State<StudioBottomNav>{
@@ -2021,48 +2117,46 @@ class _StudioBottomNavState extends State<StudioBottomNav>{
   @override void didUpdateWidget(covariant StudioBottomNav old){super.didUpdateWidget(old);if(old.selected!=widget.selected)reveal();}
   @override Widget build(BuildContext context){
     final colors=Theme.of(context).colorScheme;
-    return SizedBox(
-      height:62,
-      child:ClipRect(
-        child:SingleChildScrollView(
-          controller:controller,scrollDirection:Axis.horizontal,primary:false,
-          padding:const EdgeInsets.symmetric(horizontal:6,vertical:4),
-          child:Row(children:[
-            for(final e in widget.entries)Padding(
-              key:keys.putIfAbsent(e.label,()=>GlobalKey()),
-              padding:const EdgeInsets.symmetric(horizontal:2),
-              child:Tooltip(
-                message:e.tooltip??'${e.label} tools',
-                child:Semantics(
-                  button:true,selected:widget.selected==e.label,
-                  child:Material(
-                    color:widget.selected==e.label?colors.primary.withOpacity(.13):Colors.transparent,
-                    borderRadius:BorderRadius.circular(12),
-                    child:InkWell(
-                      key:ValueKey('nav-${e.label}'),
-                      borderRadius:BorderRadius.circular(12),
-                      onTap:e.action,
-                      child:SizedBox(width:68,child:Column(
-                        mainAxisAlignment:MainAxisAlignment.center,
-                        children:[
-                          Icon(e.icon,size:21,color:e.action==null?colors.onSurface.withOpacity(.3):widget.selected==e.label?colors.primary:colors.onSurfaceVariant),
-                          const SizedBox(height:3),
-                          Padding(
-                            padding:const EdgeInsets.symmetric(horizontal:2),
-                            child:Text(e.label,maxLines:1,overflow:TextOverflow.ellipsis,
-                              style:TextStyle(fontSize:10,fontWeight:widget.selected==e.label?FontWeight.w600:FontWeight.w400,color:e.action==null?colors.onSurface.withOpacity(.3):widget.selected==e.label?colors.primary:colors.onSurfaceVariant)),
-                          ),
-                        ],
-                      )),
-                    ),
-                  ),
-                ),
+    final textScaler=MediaQuery.textScalerOf(context);
+    return LayoutBuilder(builder:(ctx,box){
+      final pins=box.maxWidth>=244?widget.pinned.clamp(0,widget.entries.length).toInt():0;
+      Widget entry(StudioNavEntry e,{required bool pin}){
+        final active=e.label==widget.selected;
+        final fg=e.action==null?colors.onSurface.withOpacity(.35):active?colors.primary:colors.onSurfaceVariant;
+        final labels=!pin || (box.maxWidth>=330&&textScaler.scale(10)<=17);
+        return Padding(
+          key:keys.putIfAbsent(e.label,()=>GlobalKey()),
+          padding:const EdgeInsets.symmetric(horizontal:2,vertical:4),
+          child:Tooltip(message:e.tooltip??'${e.label} tools',child:Semantics(
+            button:true,selected:active,enabled:e.action!=null,
+            child:Material(color:active?colors.primary.withOpacity(.13):pin?colors.surfaceContainerHighest:Colors.transparent,
+              borderRadius:BorderRadius.circular(12),
+              child:InkWell(
+                key:ValueKey('nav-${e.label}'),borderRadius:BorderRadius.circular(12),onTap:e.action,
+                child:SizedBox(width:pin?48:66,height:50,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                  Icon(e.icon,size:21,color:fg),
+                  if(labels)...[
+                    const SizedBox(height:3),
+                    Flexible(child:Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:Text(e.label,
+                      maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:fg,fontWeight:active?FontWeight.w600:FontWeight.w400)))),
+                  ],
+                ])),
               ),
             ),
-          ]),
-        ),
-      ),
-    );
+          )),
+        );
+      }
+      return SizedBox(height:60,child:Row(children:[
+        if(pins>0)...[
+          const SizedBox(width:4),
+          for(final e in widget.entries.take(pins))entry(e,pin:true),
+          Padding(padding:const EdgeInsets.symmetric(horizontal:3,vertical:10),child:VerticalDivider(width:1,thickness:1,color:colors.outlineVariant)),
+        ],
+        Expanded(child:ClipRect(child:SingleChildScrollView(controller:controller,scrollDirection:Axis.horizontal,
+          primary:false,padding:const EdgeInsets.symmetric(horizontal:4),
+          child:Row(children:[for(final e in widget.entries.skip(pins))entry(e,pin:false)])))),
+      ]));
+    });
   }
 }
 
@@ -2078,7 +2172,7 @@ class PropertyGrid extends StatelessWidget{
   final List<Widget> children;
   @override Widget build(BuildContext context)=>LayoutBuilder(builder:(ctx,box){
     final width=box.maxWidth,columns=width>=620?3:width>=260?2:1;
-    const gap=7.0;
+    const gap=8.0;
     final unit=(width-gap*(columns-1))/columns;
     final tileHeight=math.max(64.0,MediaQuery.textScalerOf(ctx).scale(26)+24);
     final rows=<Widget>[],pending=<PropertyTile>[];

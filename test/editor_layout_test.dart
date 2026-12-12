@@ -248,4 +248,51 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('top history stays reachable at 280 dp after the bottom strip scrolls', (tester) async {
+    await openEditor(tester,const Size(280,620),scale:1.5);
+    final undo=find.byKey(const ValueKey('editor-undo'));
+    final redo=find.byKey(const ValueKey('editor-redo'));
+    final art=find.byKey(const ValueKey('artboard'));
+    expect(tester.getRect(undo).bottom,lessThanOrEqualTo(tester.getRect(art).top));
+    expect(tester.getRect(undo).right,lessThanOrEqualTo(tester.getRect(redo).left));
+    expect(find.byKey(const ValueKey('nav-Undo')),findsNothing);
+    expect(find.byKey(const ValueKey('nav-Redo')),findsNothing);
+
+    final move=find.byKey(const ValueKey('nav-Move'));
+    await tester.ensureVisible(move);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nav-Quick')).hitTestable(),findsOneWidget);
+    await tester.tap(find.byTooltip('Add object'));
+    await tester.pumpAndSettle();
+    final added=find.descendant(of:find.byType(BottomSheet),matching:find.text('Text'));
+    await tester.ensureVisible(added);
+    await tester.tap(added);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(undo).onPressed,isNotNull);
+    await tester.tap(undo);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(redo).onPressed,isNotNull);
+    await tester.tap(redo);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(undo).onPressed,isNotNull);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Quick opens guides without overlap and the section can collapse', (tester) async {
+    await openEditor(tester,const Size(320,660),scale:1.25);
+    await tester.tap(find.byKey(const ValueKey('nav-Quick')));
+    await tester.pumpAndSettle();
+    final option=find.descendant(of:find.byType(BottomSheet),matching:find.text('Composition guides'));
+    await tester.ensureVisible(option);
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('Canvas-Composition guides-controls')),findsOneWidget);
+    await tester.tap(find.byTooltip('Collapse property section'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('Canvas-Composition guides-controls')),findsNothing);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
 }
