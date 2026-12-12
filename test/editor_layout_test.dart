@@ -52,6 +52,66 @@ void main() {
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('Settings changes the live theme and persists appearance at 280 dp', (tester) async {
+    await openEditor(tester,const Size(280,620),scale:1.6);
+    final settings=find.byKey(const ValueKey('open-settings'));
+    final list=find.byKey(const ValueKey('studio-settings-list'));
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+    expect(list,findsOneWidget);
+    await tester.tap(find.text('Light'));
+    await tester.pumpAndSettle();
+    expect(Theme.of(tester.element(list)).brightness,Brightness.light);
+    final beforeAccent=Theme.of(tester.element(list)).colorScheme.primary;
+    final sky=find.byTooltip('Sky accent');
+    await tester.ensureVisible(sky);
+    await tester.tap(sky);
+    await tester.pumpAndSettle();
+    final changedAccent=Theme.of(tester.element(list)).colorScheme.primary;
+    expect(changedAccent,isNot(beforeAccent));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final art=find.byKey(const ValueKey('artboard'));
+    expect(Theme.of(tester.element(art)).colorScheme.primary,changedAccent);
+    await tester.runAsync(() async {
+      final f=File('${temp.path}/workspace_preferences.json');
+      for(var i=0;i<25;i++){
+        if(await f.exists()&&(await f.readAsString()).contains(0xff5abaf8.toString()))break;
+        await Future<void>.delayed(const Duration(milliseconds:20));
+      }
+      final saved=await f.readAsString();
+      expect(saved,contains('"theme":"light"'));
+      expect(saved,contains(0xff5abaf8.toString()));
+    });
+    await tester.pumpWidget(const SizedBox());
+    await openEditor(tester,const Size(280,620),scale:1.6);
+    expect(Theme.of(tester.element(art)).brightness,Brightness.light);
+    expect(Theme.of(tester.element(art)).colorScheme.primary,changedAccent);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('custom canvas dimensions remain reachable above the landscape keyboard', (tester) async {
+    await openEditor(tester,const Size(680,360),scale:1.5);
+    final canvas=find.byKey(const ValueKey('nav-Canvas'));
+    await tester.ensureVisible(canvas);
+    await tester.tap(canvas);
+    await tester.pumpAndSettle();
+    final custom=find.textContaining(' · Custom').first;
+    await tester.ensureVisible(custom);
+    await tester.tap(custom);
+    await tester.pumpAndSettle();
+    tester.view.viewInsets=const FakeViewPadding(bottom:150);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    final height=find.widgetWithText(TextField,'Height (px)');
+    await tester.ensureVisible(height);
+    expect(height.hitTestable(),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    tester.view.resetViewInsets();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('compact Exact Zoom rejects invalid input and applies a 1% increment', (tester) async {
     await openEditor(tester, const Size(280,620), scale:1.6);
     final dock = find.byKey(const ValueKey('workspace-zoom'));
