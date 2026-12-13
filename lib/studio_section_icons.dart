@@ -99,8 +99,8 @@ const studioSectionIcons = <String, IconData>{
   'Templates': Icons.dashboard_outlined,
   'Add text': Icons.text_increase,
   'Tool library': Icons.apps_outlined,
-  'Text tools': Icons.text_fields,
-  'Canvas tools': Icons.crop_free,
+  'Text tools': Icons.text_format,
+  'Canvas tools': Icons.dashboard_customize_outlined,
   'Photo tools': Icons.photo_camera_outlined,
   'Vector tools': Icons.polyline,
 };

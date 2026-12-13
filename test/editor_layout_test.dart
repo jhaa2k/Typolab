@@ -579,14 +579,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('4×'));
     await tester.pumpAndSettle();
-    final output=await tester.runAsync(() async {
-      await tester.tap(find.text('Save to device'));
-      await tester.pumpAndSettle();
-      return saved.future.timeout(const Duration(seconds:20));
-    });
-    expect(output!.getUint32(16),4320);
+    await tester.tap(find.text('Save to device'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:450));
+    // Pump the widget clock while native raster and file futures finish in
+    // real time. The indeterminate progress indicator cannot settle first.
+    final watch=Stopwatch()..start();
+    while((!saved.isCompleted||find.text('Rendering artwork…').evaluate().isNotEmpty)
+          &&watch.elapsed<const Duration(seconds:30)){
+      await tester.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:20)));
+      await tester.pump(const Duration(milliseconds:16));
+    }
+    expect(saved.isCompleted,isTrue,reason:'Save-to-device channel should receive the PNG');
+    final output=await saved.future;
+    expect(output.getUint32(16),4320);
     expect(output.getUint32(20),5400);
-    await tester.pumpAndSettle();
+    expect(find.text('Rendering artwork…'),findsNothing);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
