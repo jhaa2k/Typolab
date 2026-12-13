@@ -1,46 +1,49 @@
 import 'package:flutter/material.dart';
 
-/// Compact alignment actions retain their spoken labels and long-press help.
+import 'studio_alignment_grid.dart';
+
+/// Compact property actions share the same bordered tiles as alignment.
 class StudioIconActions extends StatelessWidget {
   const StudioIconActions({super.key, required this.actions});
   final List<StudioIconAction> actions;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final action in actions)
-          IconButton(
+  Widget build(BuildContext context) => Wrap(
+    spacing: 6,
+    runSpacing: 6,
+    children: [
+      for (final action in actions)
+        SizedBox.square(
+          dimension: 48,
+          child: IconButton(
             tooltip: action.label,
             isSelected: action.selected,
             onPressed: action.run,
-            style: IconButton.styleFrom(
-              minimumSize: const Size.square(48),
-              padding: const EdgeInsets.all(10),
-              backgroundColor: action.selected == true
-                  ? colors.primaryContainer
-                  : colors.surfaceContainerHighest,
-              foregroundColor: action.selected == true
-                  ? colors.onPrimaryContainer
-                  : colors.onSurface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+            style: studioTileIconStyle(
+              context,
+              selected: action.selected == true,
             ),
-            icon: Icon(action.icon, size: 20),
+            icon: RotatedBox(
+              quarterTurns: action.quarterTurns,
+              child: Icon(action.icon, size: 20),
+            ),
           ),
-      ],
-    );
-  }
+        ),
+    ],
+  );
 }
+
 class StudioIconAction {
-  const StudioIconAction(this.label, this.icon, this.run, {this.selected});
+  const StudioIconAction(
+    this.label,
+    this.icon,
+    this.run, {
+    this.selected,
+    this.quarterTurns = 0,
+  });
   final String label;
   final IconData icon;
   final VoidCallback? run;
   final bool? selected;
+  final int quarterTurns;
 }
-

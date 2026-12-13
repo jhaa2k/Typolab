@@ -22,7 +22,6 @@ const studioSectionIcons = <String, IconData>{
   'Group selection': Icons.group_work_outlined,
   'Perspective warp': Icons.transform,
   'Precise spacing': Icons.space_bar,
-  'Selection alignment': Icons.align_horizontal_center,
   'Motif studio': Icons.scatter_plot_outlined,
   'Radial repeat': Icons.blur_circular,
   'Quick transform': Icons.flash_on_outlined,

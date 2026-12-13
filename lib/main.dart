@@ -33,6 +33,7 @@ import 'workspace_tools.dart';
 import 'studio_settings.dart';
 import 'studio_section_icons.dart';
 import 'studio_icon_actions.dart';
+import 'studio_alignment_grid.dart';
 import 'studio_property_search.dart';
 import 'type_composer.dart';
 import 'exact_zoom_dialog.dart';
@@ -751,18 +752,21 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       ))),
     ]));
   });
-  Widget button(String label,IconData icon,VoidCallback? action,{int iconQuarterTurns=0, Key? key})=>Tooltip(
+  Widget button(String label,IconData icon,VoidCallback? action,{Key? key})=>Tooltip(
     key:key,
     message:label,child:OutlinedButton(
       onPressed:action,
       style:OutlinedButton.styleFrom(
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
+        backgroundColor:Theme.of(context).colorScheme.surfaceContainerLow,
+        side:BorderSide(color:Theme.of(context).colorScheme.outlineVariant),
         minimumSize:const Size(44,40),
         padding:const EdgeInsets.symmetric(horizontal:10,vertical:7),
         visualDensity:VisualDensity.compact,
         tapTargetSize:MaterialTapTargetSize.padded,
       ),
       child:Row(mainAxisSize:MainAxisSize.min,children:[
-        RotatedBox(quarterTurns:iconQuarterTurns,child:Icon(icon,size:16)),const SizedBox(width:7),
+        Icon(icon,size:16),const SizedBox(width:7),
         Flexible(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:220),child:Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13)))),
       ]),
     ),
@@ -1118,39 +1122,48 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       layer.y+=dy*nudgeStep;
     }
   });
-  Widget alignmentActions(String target,bool enabled,ValueChanged<String> apply)=>StudioIconActions(actions:[
-    for(final item in [
-      ('left','Left',Icons.align_horizontal_left),('centerX','Center horizontally',Icons.align_horizontal_center),
-      ('right','Right',Icons.align_horizontal_right),('top','Top',Icons.align_vertical_top),
-      ('centerY','Center vertically',Icons.align_vertical_center),('bottom','Bottom',Icons.align_vertical_bottom),
-      if(target!='selection')('center','Center on both axes',Icons.center_focus_strong),
-    ]) StudioIconAction('Align ${item.$2} to $target',item.$3,enabled?()=>apply(item.$1):null),
-  ]);
   Widget movePanel(Layer l)=>PropertyGrid(children:[
-    card('Position & alignment',()=>[range('X',l.x,-p.width.toDouble(),p.width*2.0,(e,v)=>e.x=v),range('Y',l.y,-p.height.toDouble(),p.height*2.0,(e,v)=>e.y=v),
+    card('Position & alignment',()=>[
+      title('Canvas anchors'),
+      StudioAlignmentGrid.anchors(target:'canvas',onAnchor:canAlign(1)?(anchor)=>alignToCanvas(anchor):null),
+      if(canAlign(2))...[
+        title('Align layers to each other'),
+        StudioAlignmentGrid.selection(onAxis:(axis)=>alignSelection(axis.id)),
+      ],
+      title('Position & nudge'),
+      range('X',l.x,-p.width.toDouble(),p.width*2.0,(e,v)=>e.x=v),range('Y',l.y,-p.height.toDouble(),p.height*2.0,(e,v)=>e.y=v),
       row([for(final n in [1.0,5.0,10.0])ChoiceChip(label:Text('${n.round()} px'),selected:n==nudgeStep,onSelected:(_)=>setState(()=>nudgeStep=n))]),
       StudioIconActions(actions:[
         for(final step in [('Nudge left',Icons.keyboard_arrow_left,-1.0,0.0),('Nudge right',Icons.keyboard_arrow_right,1.0,0.0),('Nudge up',Icons.keyboard_arrow_up,0.0,-1.0),('Nudge down',Icons.keyboard_arrow_down,0.0,1.0)])
           StudioIconAction(step.$1,step.$2,canAlign(1)?()=>nudgeLayers(step.$3,step.$4):null),
       ]),
-      alignmentActions('canvas',canAlign(1),(edge)=>alignToCanvas(edge)),
     ]),
     if(p.number('safeMargin',0,0,.45)>0)card('Safe area alignment',()=>[
-      alignmentActions('safe area',canAlign(1),(edge)=>alignToCanvas(edge,safe:true)),
+      StudioAlignmentGrid.anchors(target:'safe area',onAnchor:canAlign(1)?(anchor)=>alignToCanvas(anchor,safe:true):null),
     ]),
     if(selected.length>1)card('Group selection',()=>[const Text('Apply a relative transform to selected unlocked layers around their shared center.'),row([button('Scale +10%',Icons.zoom_in,()=>transformSelection(1.1,0)),button('Scale −10%',Icons.zoom_out,()=>transformSelection(.9,0)),button('Rotate +15°',Icons.rotate_right,()=>transformSelection(1,15)),button('Rotate −15°',Icons.rotate_left,()=>transformSelection(1,-15)),button('Opacity −10%',Icons.remove_circle_outline,()=>updateAll((e)=>e.opacity=(e.opacity-.1).clamp(0,1).toDouble())),button('Opacity +10%',Icons.add_circle_outline,()=>updateAll((e)=>e.opacity=(e.opacity+.1).clamp(0,1).toDouble()))])]),
     if(l.type!='qr')card('Perspective warp',()=>[button('Edit four corners',Icons.transform,l.locked?null:()=>editPerspective(l)),button('Reset perspective',Icons.restart_alt,()=>update((e)=>e.extra.remove('perspectiveQuad'))),const Text('Drag four corners independently. The original layer stays editable. Perspective replaces 3D tilt while active.')]),
     card('Precise spacing',()=>[button('Arrange selected layers',Icons.space_bar,selected.length<2?null:openQuickLayout),const Text('Even or exact gaps between actual layer edges. Multi-select at least two layers.',style:TextStyle(fontSize:12))]),
-    if(canAlign(2))card('Selection alignment',()=>[
-      alignmentActions('selection',true,alignSelection),
-    ]),
     card('Motif studio',()=>[button('Create editable motif',Icons.scatter_plot_outlined,l.locked||!l.visible?null:openMotifStudio)]),
     card('Radial repeat',()=>[button('Create radial arrangement',Icons.blur_circular,l.locked?null:radialRepeatDialog),const Text('Duplicate the selected object around a circle. Original and copies remain editable.',style:TextStyle(fontSize:12))]),
-    card('Quick transform',()=>[row([button('Fit layer to canvas',Icons.fit_screen_outlined,l.locked?null:()=>fitActive(false)),button('Fill canvas',Icons.crop_free,l.locked?null:()=>fitActive(true)),button('Rotate 90°',Icons.rotate_right,()=>update((e)=>e.rotation=(e.rotation+90)%360)),button('Rotate −90°',Icons.rotate_left,()=>update((e)=>e.rotation=(e.rotation-90)%360))]),row([button('Mirror X',Icons.flip,()=>mirrorSelection(true)),button('Mirror Y',Icons.flip,()=>mirrorSelection(false),iconQuarterTurns:1),button('Repeat grid',Icons.grid_on,l.locked?null:repeatGridDialog),button('Reset transform',Icons.restart_alt,()=>update(resetLayerTransform))])]),
+    card('Quick transform',()=>[
+      StudioIconActions(actions:[
+        StudioIconAction('Fit layer to canvas',Icons.fit_screen_outlined,l.locked?null:()=>fitActive(false)),
+        StudioIconAction('Fill canvas',Icons.crop_free,l.locked?null:()=>fitActive(true)),
+        StudioIconAction('Rotate 90°',Icons.rotate_right,l.locked?null:()=>update((e)=>e.rotation=(e.rotation+90)%360)),
+        StudioIconAction('Rotate −90°',Icons.rotate_left,l.locked?null:()=>update((e)=>e.rotation=(e.rotation-90)%360)),
+        StudioIconAction('Mirror placement horizontally',Icons.flip,canAlign(1)?()=>mirrorSelection(true):null),
+        StudioIconAction('Mirror placement vertically',Icons.flip,canAlign(1)?()=>mirrorSelection(false):null,quarterTurns:1),
+      ]),
+      row([button('Repeat grid',Icons.grid_on,l.locked?null:repeatGridDialog),button('Reset transform',Icons.restart_alt,l.locked?null:()=>update(resetLayerTransform))]),
+    ]),
     card('Skew & proportions',()=>[extraRange(l,'Horizontal skew','skewX',0,-45,45),extraRange(l,'Vertical stretch','stretchY',1,.25,3),extraRange(l,'Horizontal stretch','stretchX',1,.25,3),button('Reset distortion',Icons.restart_alt,()=>update((e){for(final k in ['skewX','stretchX','stretchY'])e.extra.remove(k);})),const Text('Affine distortion works on text, photos, shapes and vector paths.')]),
     card('Transform',()=>[range('Scale',l.scale,.05,5,(e,v)=>e.scale=v,reset:1),range('Rotation',l.rotation,-360,360,(e,v)=>e.rotation=v,reset:0),
       if(l.type!='text'&&l.type!='sticker')... [toggle('Lock aspect ratio',l.flag('ratioLock'),(v)=>update((e)=>e.extra['ratioLock']=v)),range('Width',l.w,10,8192,(e,v){if(e.flag('ratioLock'))e.h=(e.h*v/e.w).clamp(1,8192).toDouble();e.w=v;}),range('Height',l.h,10,8192,(e,v){if(e.flag('ratioLock'))e.w=(e.w*v/e.h).clamp(1,8192).toDouble();e.h=v;})],
-      row([button('Flip H',Icons.flip,()=>updateAll((e)=>e.flipX=!e.flipX)),button('Flip V',Icons.flip,()=>updateAll((e)=>e.flipY=!e.flipY),iconQuarterTurns:1)]),
+      StudioIconActions(actions:[
+        StudioIconAction('Flip horizontally in place',Icons.flip,canAlign(1)?()=>updateAll((e)=>e.flipX=!e.flipX):null),
+        StudioIconAction('Flip vertically in place',Icons.flip,canAlign(1)?()=>updateAll((e)=>e.flipY=!e.flipY):null,quarterTurns:1),
+      ]),
       if(l.type=='image')button('Crop & image fit',Icons.crop,()=>showPanel('Objects',section:'Non-destructive crop'))])
   ]);
   Widget stylePanel(Layer l)=>l.type=='qr'?PropertyGrid(children:[
@@ -1392,7 +1405,12 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         );
         if(next!=null&&mounted&&identical(p,openedProject)&&identical(active,openedLayer)&&!replacingProject)changed(next);
       },
-      style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:12,vertical:9)),
+      style:OutlinedButton.styleFrom(
+        padding:const EdgeInsets.symmetric(horizontal:12,vertical:9),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
+        backgroundColor:Theme.of(context).colorScheme.surfaceContainerLow,
+        side:BorderSide(color:Theme.of(context).colorScheme.outlineVariant),
+      ),
       child:Row(children:[
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall),
@@ -1667,7 +1685,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(()=>panel='Style');
   }
   void deleteSelected()=>change((){p.layers.removeWhere((l)=>selected.contains(l.id)&&!l.locked);cleanSelection();});
-  void alignToCanvas(String edge,{bool safe=false}){
+  void alignToCanvas(AlignAnchor anchor,{bool safe=false}){
     final engine=renderer;
     final targets=<Layer,Rect>{};
     for(final l in p.layers.where((l)=>selected.contains(l.id)&&l.visible&&!l.locked)){
@@ -1678,9 +1696,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final union=targets.values.reduce((a,b)=>a.expandToInclude(b));
     final inset=safe?p.number('safeMargin',0,0,.45):0.0;
     final area=Rect.fromLTRB(p.width*inset,p.height*inset,p.width*(1-inset),p.height*(1-inset));
-    final dx=switch(edge){'left'=>area.left-union.left,'right'=>area.right-union.right,'centerX'||'center'=>area.center.dx-union.center.dx,_=>0.0};
-    final dy=switch(edge){'top'=>area.top-union.top,'bottom'=>area.bottom-union.bottom,'centerY'||'center'=>area.center.dy-union.center.dy,_=>0.0};
-    change((){for(final layer in targets.keys){layer.x+=dx;layer.y+=dy;}});
+    final shift=anchor.translation(union,area);
+    if(shift==Offset.zero)return;
+    change((){for(final layer in targets.keys){layer.x+=shift.dx;layer.y+=shift.dy;}});
   }
   void transformSelection(double scale,double degrees){
     final layers=p.layers.where((l)=>selected.contains(l.id)&&!l.locked).toList();
