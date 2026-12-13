@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:characters/characters.dart';
 import 'model.dart';
@@ -19,7 +20,7 @@ List<Map<String,dynamic>> normalizeRuns(String text,dynamic raw){
     if(style.length>2)runs.add(style);end=b;
   }return runs;
 }
-TextSpan richSpan(String text,TextStyle base,List<Map<String,dynamic>> runs,{bool inlineColors=false}){
+TextSpan richSpan(String text,TextStyle base,List<Map<String,dynamic>> runs,{bool inlineColors=false,bool weightAxis=false}){
   final children=<InlineSpan>[];int pos=0;
   for(final r in runs){
     final a=r['start'] as int,b=r['end'] as int;
@@ -27,6 +28,7 @@ TextSpan richSpan(String text,TextStyle base,List<Map<String,dynamic>> runs,{boo
     final color=r['color'];
     final style=TextStyle(
       fontWeight:r['weight'] is int?FontWeight.values[r['weight'] as int]:null,
+      fontVariations:weightAxis&&r['weight'] is int?[ui.FontVariation('wght',(100*((r['weight'] as int)+1)).toDouble())]:null,
       fontStyle:r['italic'] is bool?(r['italic']==true?FontStyle.italic:FontStyle.normal):null,
       decoration:r['underline']==true?TextDecoration.combine([if(base.decoration!=null)base.decoration!,TextDecoration.underline]):null,
       fontSize:r['size'] is num?(base.fontSize??100)*(r['size'] as num).toDouble():null,

@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'model.dart';
+import 'studio_raster_export.dart';
+
+export 'studio_raster_export.dart' show validStudioOutput;
 
 /// Moves through the existing bounded history, restoring only the final step.
 String? jumpStudioHistory(History history, String current, int distance) {
@@ -98,13 +101,6 @@ class StudioHistoryDialog extends StatelessWidget {
   }
 }
 
-bool validStudioOutput(int width, int height) =>
-    width > 0 &&
-    height > 0 &&
-    width <= 8192 &&
-    height <= 8192 &&
-    width * height <= 20000000;
-
 class StudioBatchRecipe {
   const StudioBatchRecipe({
     required this.formats,
@@ -145,7 +141,8 @@ class _StudioBatchDialogState extends State<StudioBatchDialog> {
   Widget build(BuildContext context) {
     final w = inheritedOutput?.width ?? (widget.width * scale).round(),
         h = inheritedOutput?.height ?? (widget.height * scale).round();
-    final valid = validStudioOutput(w, h);
+    final valid = formats.every((format) => validStudioOutput(w, h, format: format));
+    final limit = formats.map(studioOutputPixelLimit).fold(studioExportLargePixels, (a, b) => a < b ? a : b) ~/ 1000000;
     Widget strip(List<Widget> children) => SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       clipBehavior: Clip.hardEdge,
@@ -203,7 +200,7 @@ class _StudioBatchDialogState extends State<StudioBatchDialog> {
               ),
             ),
             if (!valid)
-              const Text('Reduce size: maximum 20 MP and 8192 px per edge.'),
+              Text('Maximum $limit MP and 8,192 px per edge for selected formats. Choose PNG only for a larger export.'),
             if (formats.contains('JPG') || formats.contains('WEBP')) ...[
               Text('Quality · ${quality.round()}%'),
               Slider(

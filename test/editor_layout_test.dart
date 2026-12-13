@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -52,6 +54,38 @@ void main() {
     await tester.tap(align);
     await tester.pumpAndSettle();
     expect(tester.widget<IconButton>(find.byKey(const ValueKey('editor-undo'))).onPressed,isNotNull);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('selection tools use compact Layers controls only when needed', (tester) async {
+    await openEditor(tester,const Size(280,640),scale:1.6);
+    expect(find.byKey(const ValueKey('layer-selection')),findsNothing);
+    await tester.tap(find.byTooltip('Multi-select'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Select all layers'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 selected'),findsOneWidget);
+    await tester.tap(find.byTooltip('Clear selection'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 selected'),findsOneWidget);
+    await tester.tap(find.byTooltip('Multi-select'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('layer-selection')),findsNothing);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Quick tools searches and opens a matching inspector', (tester) async {
+    await openEditor(tester,const Size(280,650),scale:1.6);
+    await tester.tap(find.byKey(const ValueKey('nav-Quick')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField,'Find a tool'),'canvas size');
+    await tester.pumpAndSettle();
+    expect(find.text('Duplicate layer'),findsNothing);
+    await tester.tap(find.text('Canvas size'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('Canvas-Canvas size-controls')),findsOneWidget);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -213,7 +247,9 @@ void main() {
     await tester.ensureVisible(find.text('Font family'));
     await tester.tap(find.text('Font family'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('monospace'));
+    await tester.enterText(find.byKey(const ValueKey('font-library-search')),'monospace');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('font-family-monospace')));
     await tester.pumpAndSettle();
     expect(find.text('monospace'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -485,7 +521,7 @@ void main() {
     await tester.tap(layers);
     await tester.pumpAndSettle();
     final menu=find.byTooltip('Layer actions').first;
-    expect(find.text('1 selected'),findsOneWidget);
+    expect(find.byKey(const ValueKey('layer-selection')),findsNothing);
     await tester.ensureVisible(menu);
     await tester.tap(menu);
     await tester.pumpAndSettle();
@@ -523,6 +559,38 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('4× Export writes the default canvas to a full-size PNG', (tester) async {
+    await openEditor(tester,const Size(380,780));
+    const exportChannel=MethodChannel('typolab/export');
+    final saved=Completer<ByteData>();
+    final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(exportChannel,(call) async {
+      if(call.method!='saveToDevice')return null;
+      final path=call.arguments['path'] as String;
+      try {
+        saved.complete(ByteData.sublistView(await File(path).readAsBytes()));
+      } catch(error,stack) {
+        saved.completeError(error,stack);
+      }
+      return 'Pictures/TypoLab/design.png';
+    });
+    addTearDown(()=>messenger.setMockMethodCallHandler(exportChannel,null));
+    await tester.tap(find.byTooltip('Export'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4×'));
+    await tester.pumpAndSettle();
+    final output=await tester.runAsync(() async {
+      await tester.tap(find.text('Save to device'));
+      await tester.pumpAndSettle();
+      return saved.future.timeout(const Duration(seconds:20));
+    });
+    expect(output!.getUint32(16),4320);
+    expect(output.getUint32(20),5400);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Export carries custom size and transparency into Batch export', (tester) async {
     await openEditor(tester,const Size(380,780));
     await tester.tap(find.byTooltip('Export'));
@@ -538,15 +606,17 @@ void main() {
     await tester.ensureVisible(transparent);
     if(!tester.widget<SwitchListTile>(transparent).value)await tester.tap(transparent);
     await tester.pumpAndSettle();
-    final jpg=find.widgetWithText(ChoiceChip,'JPG');
-    await tester.ensureVisible(jpg);
-    await tester.tap(jpg);
+    final format=find.byType(DropdownButtonFormField<String>);
+    await tester.ensureVisible(format);
+    await tester.tap(format);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('JPG').last);
     await tester.pumpAndSettle();
     final slider=find.byType(Slider);
     await tester.ensureVisible(slider);
     await tester.tap(slider);
     await tester.pumpAndSettle();
-    final quality=tester.widget<Text>(find.textContaining('Quality: ')).data!.split(': ').last;
+    final quality=tester.widget<Text>(find.textContaining('Quality · ')).data!.split(' · ').last;
     expect(quality,isNot('95%'));
     final batch=find.text('Batch export');
     await tester.ensureVisible(batch);

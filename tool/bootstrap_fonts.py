@@ -1,4 +1,4 @@
-"""Fetch the pinned, OFL-licensed Poppins font family before building."""
+"""Fetch checksum-pinned, OFL-licensed font families before building."""
 import hashlib
 from pathlib import Path
 from urllib.request import urlopen
@@ -123,3 +123,46 @@ for entry in FILES:
             if attempt == 2: raise
             time.sleep(2**attempt)
 print("Verified 18 Poppins styles and OFL license.")
+
+# Prepare the rest of the offline catalog at build time, never at app runtime.
+import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
+
+manifest = json.loads((ROOT / "tool/font_catalog.json").read_text(encoding="utf-8"))
+library = ROOT / "assets/fonts/library"
+licenses = library / "licenses"
+licenses.mkdir(parents=True, exist_ok=True)
+source = f"https://raw.githubusercontent.com/google/fonts/{manifest['commit']}/"
+
+def install(entry_and_target):
+    entry, target = entry_and_target
+    dest = target / entry["file"]
+    if dest.exists() and valid(dest.read_bytes(), entry):
+        return
+    temporary = dest.with_name(f".{dest.name}.{os.getpid()}.download")
+    try:
+        for attempt in range(4):
+            try:
+                with urlopen(source + quote(entry["path"]), timeout=45) as response:
+                    data = response.read(entry["size"] + 1)
+                if not valid(data, entry):
+                    raise ValueError("Font checksum mismatch: " + entry["path"])
+                temporary.write_bytes(data)
+                temporary.replace(dest)
+                return
+            except Exception:
+                if attempt == 3:
+                    raise
+                time.sleep(2**attempt)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+assets = []
+for family in manifest["families"]:
+    assets.append((family["license"], licenses))
+    assets.extend((face, library) for face in family["faces"])
+with ThreadPoolExecutor(max_workers=12) as pool:
+    list(pool.map(install, assets))
+print(f"Verified {len(manifest['families'])} additional offline font families and OFL licenses.")

@@ -1,7 +1,7 @@
 name: typolab
 description: Native mobile typography and graphic design studio.
 publish_to: none
-version: 5.8.1+52
+version: 5.9.0+53
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:
@@ -24,6 +24,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/poppins/OFL.txt
+    - assets/fonts/library/licenses/
   fonts:
     - family: Poppins
       fonts:
@@ -72,3 +73,254 @@ flutter:
         - asset: assets/fonts/poppins/Poppins-BlackItalic.ttf
           weight: 900
           style: italic
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/library/inter.ttf
+        - asset: assets/fonts/library/inter-1.ttf
+          style: italic
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/library/manrope.ttf
+    - family: DM Sans
+      fonts:
+        - asset: assets/fonts/library/dmsans.ttf
+        - asset: assets/fonts/library/dmsans-1.ttf
+          style: italic
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/library/nunito.ttf
+        - asset: assets/fonts/library/nunito-1.ttf
+          style: italic
+    - family: Montserrat
+      fonts:
+        - asset: assets/fonts/library/montserrat.ttf
+        - asset: assets/fonts/library/montserrat-1.ttf
+          style: italic
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/library/outfit.ttf
+    - family: Plus Jakarta Sans
+      fonts:
+        - asset: assets/fonts/library/plusjakartasans.ttf
+        - asset: assets/fonts/library/plusjakartasans-1.ttf
+          style: italic
+    - family: Rubik
+      fonts:
+        - asset: assets/fonts/library/rubik.ttf
+        - asset: assets/fonts/library/rubik-1.ttf
+          style: italic
+    - family: Work Sans
+      fonts:
+        - asset: assets/fonts/library/worksans.ttf
+        - asset: assets/fonts/library/worksans-1.ttf
+          style: italic
+    - family: Sora
+      fonts:
+        - asset: assets/fonts/library/sora.ttf
+    - family: Lexend
+      fonts:
+        - asset: assets/fonts/library/lexend.ttf
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/library/figtree.ttf
+        - asset: assets/fonts/library/figtree-1.ttf
+          style: italic
+    - family: Quicksand
+      fonts:
+        - asset: assets/fonts/library/quicksand.ttf
+    - family: Barlow
+      fonts:
+        - asset: assets/fonts/library/barlow.ttf
+        - asset: assets/fonts/library/barlow-1.ttf
+          style: italic
+        - asset: assets/fonts/library/barlow-2.ttf
+          weight: 700
+        - asset: assets/fonts/library/barlow-3.ttf
+          weight: 700
+          style: italic
+    - family: Jost
+      fonts:
+        - asset: assets/fonts/library/jost.ttf
+        - asset: assets/fonts/library/jost-1.ttf
+          style: italic
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/library/fraunces.ttf
+        - asset: assets/fonts/library/fraunces-1.ttf
+          style: italic
+    - family: Playfair Display
+      fonts:
+        - asset: assets/fonts/library/playfairdisplay.ttf
+        - asset: assets/fonts/library/playfairdisplay-1.ttf
+          style: italic
+    - family: DM Serif Display
+      fonts:
+        - asset: assets/fonts/library/dmserifdisplay.ttf
+        - asset: assets/fonts/library/dmserifdisplay-1.ttf
+          style: italic
+    - family: Cormorant Garamond
+      fonts:
+        - asset: assets/fonts/library/cormorantgaramond.ttf
+        - asset: assets/fonts/library/cormorantgaramond-1.ttf
+          style: italic
+    - family: Libre Baskerville
+      fonts:
+        - asset: assets/fonts/library/librebaskerville.ttf
+        - asset: assets/fonts/library/librebaskerville-1.ttf
+          style: italic
+    - family: Bitter
+      fonts:
+        - asset: assets/fonts/library/bitter.ttf
+        - asset: assets/fonts/library/bitter-1.ttf
+          style: italic
+    - family: Lora
+      fonts:
+        - asset: assets/fonts/library/lora.ttf
+        - asset: assets/fonts/library/lora-1.ttf
+          style: italic
+    - family: Crimson Pro
+      fonts:
+        - asset: assets/fonts/library/crimsonpro.ttf
+        - asset: assets/fonts/library/crimsonpro-1.ttf
+          style: italic
+    - family: Prata
+      fonts:
+        - asset: assets/fonts/library/prata.ttf
+    - family: Bebas Neue
+      fonts:
+        - asset: assets/fonts/library/bebasneue.ttf
+    - family: Anton
+      fonts:
+        - asset: assets/fonts/library/anton.ttf
+    - family: Oswald
+      fonts:
+        - asset: assets/fonts/library/oswald.ttf
+    - family: Space Grotesk
+      fonts:
+        - asset: assets/fonts/library/spacegrotesk.ttf
+    - family: Archivo Black
+      fonts:
+        - asset: assets/fonts/library/archivoblack.ttf
+    - family: Bungee
+      fonts:
+        - asset: assets/fonts/library/bungee.ttf
+    - family: Lilita One
+      fonts:
+        - asset: assets/fonts/library/lilitaone.ttf
+    - family: Righteous
+      fonts:
+        - asset: assets/fonts/library/righteous.ttf
+    - family: Black Ops One
+      fonts:
+        - asset: assets/fonts/library/blackopsone.ttf
+    - family: Abril Fatface
+      fonts:
+        - asset: assets/fonts/library/abrilfatface.ttf
+    - family: Cinzel
+      fonts:
+        - asset: assets/fonts/library/cinzel.ttf
+    - family: Unbounded
+      fonts:
+        - asset: assets/fonts/library/unbounded.ttf
+    - family: Caveat
+      fonts:
+        - asset: assets/fonts/library/caveat.ttf
+    - family: Pacifico
+      fonts:
+        - asset: assets/fonts/library/pacifico.ttf
+    - family: Dancing Script
+      fonts:
+        - asset: assets/fonts/library/dancingscript.ttf
+    - family: Great Vibes
+      fonts:
+        - asset: assets/fonts/library/greatvibes.ttf
+    - family: Sacramento
+      fonts:
+        - asset: assets/fonts/library/sacramento.ttf
+    - family: Kaushan Script
+      fonts:
+        - asset: assets/fonts/library/kaushanscript.ttf
+    - family: Kalam
+      fonts:
+        - asset: assets/fonts/library/kalam.ttf
+        - asset: assets/fonts/library/kalam-1.ttf
+          weight: 700
+    - family: Caveat Brush
+      fonts:
+        - asset: assets/fonts/library/caveatbrush.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/library/jetbrainsmono.ttf
+        - asset: assets/fonts/library/jetbrainsmono-1.ttf
+          style: italic
+    - family: Space Mono
+      fonts:
+        - asset: assets/fonts/library/spacemono.ttf
+        - asset: assets/fonts/library/spacemono-1.ttf
+          style: italic
+        - asset: assets/fonts/library/spacemono-2.ttf
+          weight: 700
+        - asset: assets/fonts/library/spacemono-3.ttf
+          weight: 700
+          style: italic
+    - family: IBM Plex Mono
+      fonts:
+        - asset: assets/fonts/library/ibmplexmono.ttf
+        - asset: assets/fonts/library/ibmplexmono-1.ttf
+          style: italic
+        - asset: assets/fonts/library/ibmplexmono-2.ttf
+          weight: 700
+        - asset: assets/fonts/library/ibmplexmono-3.ttf
+          weight: 700
+          style: italic
+    - family: Fira Code
+      fonts:
+        - asset: assets/fonts/library/firacode.ttf
+    - family: Inconsolata
+      fonts:
+        - asset: assets/fonts/library/inconsolata.ttf
+    - family: Roboto Mono
+      fonts:
+        - asset: assets/fonts/library/robotomono.ttf
+        - asset: assets/fonts/library/robotomono-1.ttf
+          style: italic
+    - family: DM Mono
+      fonts:
+        - asset: assets/fonts/library/dmmono.ttf
+        - asset: assets/fonts/library/dmmono-1.ttf
+          style: italic
+    - family: Hind
+      fonts:
+        - asset: assets/fonts/library/hind.ttf
+        - asset: assets/fonts/library/hind-1.ttf
+          weight: 700
+    - family: Mukta
+      fonts:
+        - asset: assets/fonts/library/mukta.ttf
+        - asset: assets/fonts/library/mukta-1.ttf
+          weight: 700
+    - family: Tiro Devanagari Hindi
+      fonts:
+        - asset: assets/fonts/library/tirodevanagarihindi.ttf
+        - asset: assets/fonts/library/tirodevanagarihindi-1.ttf
+          style: italic
+    - family: Noto Sans Oriya
+      fonts:
+        - asset: assets/fonts/library/notosansoriya.ttf
+    - family: Tajawal
+      fonts:
+        - asset: assets/fonts/library/tajawal.ttf
+        - asset: assets/fonts/library/tajawal-1.ttf
+          weight: 700
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/library/cairo.ttf
+    - family: Noto Sans Thai
+      fonts:
+        - asset: assets/fonts/library/notosansthai.ttf
+    - family: Noto Sans Bengali
+      fonts:
+        - asset: assets/fonts/library/notosansbengali.ttf
+    - family: Noto Sans Tamil
+      fonts:
+        - asset: assets/fonts/library/notosanstamil.ttf

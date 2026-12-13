@@ -12,17 +12,20 @@ import 'text_warp.dart';
 import 'smart_assist.dart';
 import 'text_frames.dart';
 import 'stickers.dart';
+import 'studio_shape_library.dart';
 import 'creative_tools.dart';
 import 'vector_tools.dart';
 import 'svg_import.dart';
 import 'rich_type.dart';
 import 'studio_effects.dart';
+import 'studio_layer_fx.dart';
 import 'optical_effects.dart';
 import 'perspective.dart';
 import 'freeform_gradient.dart';
 import 'pixel_typography.dart';
 import 'studio_area_selection.dart';
 import 'studio_qr.dart';
+import 'studio_font_catalog.dart';
 
 class StudioRenderer {
   StudioRenderer(this.project,this.images,{this.preview=false,this.previewZoom=1});
@@ -32,15 +35,16 @@ class StudioRenderer {
   final Project project;
   final Map<String,ui.Image> images;
   TextPainter textPainter(Layer l,String text,{Paint? foreground,Color? color,bool inlineColors=false,bool pathGlyph=false,double? layoutWidth,double? fontSize}){
+    final automaticWeight = !l.flag('fontAxes') && studioVariableWeightFamilies.contains(l.font);
     final base=TextStyle(
       fontFamily:l.font,fontSize:fontSize??l.size,fontWeight:FontWeight.values[l.weight],
-      fontVariations:l.flag('fontAxes')?[ui.FontVariation('wght',l.number('axisWeight',400,100,900)),ui.FontVariation('wdth',l.number('axisWidth',100,50,200)),ui.FontVariation('opsz',l.number('axisOptical',14,8,144)),ui.FontVariation('slnt',l.number('axisSlant',0,-20,0))]:null,
+      fontVariations:l.flag('fontAxes')?[ui.FontVariation('wght',l.number('axisWeight',400,100,900)),ui.FontVariation('wdth',l.number('axisWidth',100,50,200)),ui.FontVariation('opsz',l.number('axisOptical',14,8,144)),ui.FontVariation('slnt',l.number('axisSlant',0,-20,0))]:automaticWeight?[ui.FontVariation('wght',(100*(l.weight+1)).toDouble())]:null,
       fontStyle:l.italic?FontStyle.italic:FontStyle.normal,
       decoration:TextDecoration.combine([if(l.underline)TextDecoration.underline,if(l.flag('strike'))TextDecoration.lineThrough]),wordSpacing:l.number('wordSpacing',0,-20,100),
       height:l.leading,letterSpacing:l.spacing,
       color:foreground==null?(color??Color(l.fill)):null,foreground:foreground);
     final rich=!pathGlyph&&text==l.text&&(wantsTextFrame(l)||wantsTextWarp(l)||l.flag('textPathEnabled')||l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle'||l.text.contains('\n'))?richRuns(l):<Map<String,dynamic>>[];
-    return TextPainter(text:rich.isEmpty?TextSpan(text:text,style:base):richSpan(text,base,rich,inlineColors:inlineColors),
+    return TextPainter(text:rich.isEmpty?TextSpan(text:text,style:base):richSpan(text,base,rich,inlineColors:inlineColors,weightAxis:automaticWeight),
       textDirection:l.option('textDirection','LTR')=='RTL'?TextDirection.rtl:TextDirection.ltr,textAlign:l.align==0?TextAlign.left:l.align==1?TextAlign.center:l.align==2?TextAlign.right:TextAlign.justify)
       ..layout(minWidth:layoutWidth??(!pathGlyph&&l.option('box','Wrap')=='Fixed box'?l.w:0),maxWidth:layoutWidth??(pathGlyph||l.option('box','Wrap')=='Auto width'?double.infinity:math.max(1.0,l.w)));
   }
@@ -87,6 +91,8 @@ class StudioRenderer {
     }return null;
   }
   Path shape(Layer l,Rect r){
+    final libraryShape=studioLibraryShapePath(l.shape,r);
+    if(libraryShape!=null)return libraryShape;
     final p=Path();
     switch(l.shape){
       case 'SVG path':return importedSvgPath(l.extra,r);
@@ -304,7 +310,12 @@ class StudioRenderer {
   }
   ColorFilter? filter(Layer l){
     final preset=photoMatrix(l.option('photoPreset','Original'),l.number('photoIntensity',1,0,1));
-    if(l.brightness==100&&l.contrast==100&&l.saturation==100&&l.hue==0&&l.number('exposure',0)==0&&l.number('warmth',0)==0&&l.number('tint',0)==0&&l.number('vibrance',0)==0)return preset==null?null:ColorFilter.matrix(preset);
+    final tone=layerDuotoneMatrix(l);
+    ColorFilter? result(List<double>? base){
+      if(tone!=null)return ColorFilter.matrix(base==null?tone:multiply(tone,base));
+      return base==null?null:ColorFilter.matrix(base);
+    }
+    if(l.brightness==100&&l.contrast==100&&l.saturation==100&&l.hue==0&&l.number('exposure',0)==0&&l.number('warmth',0)==0&&l.number('tint',0)==0&&l.number('vibrance',0)==0)return result(preset);
     final b=l.brightness/100*math.pow(2,l.number('exposure',0,-2,2)).toDouble(),k=l.contrast/100,s=(l.saturation/100+l.number('vibrance',0,-100,100)/200).clamp(0,3).toDouble(),t=128*(1-k);
     final q=(1-s);final a=rad(l.hue),co=math.cos(a),si=math.sin(a);
     final hue=[.213+.787*co-.213*si,.715-.715*co-.715*si,.072-.072*co+.928*si,0.0,0.0,
@@ -313,7 +324,7 @@ class StudioRenderer {
     final sat=[.213*q+s,.715*q,.072*q,0.0,0.0,.213*q,.715*q+s,.072*q,0.0,0.0,.213*q,.715*q,.072*q+s,0.0,0.0,0.0,0.0,0.0,1.0,0.0];
     final warmth=l.number('warmth',0,-100,100)*.7,tint=l.number('tint',0,-100,100)*.5;
     final bc=[b*k,0.0,0.0,0.0,t+warmth,0.0,b*k,0.0,0.0,t-tint,0.0,0.0,b*k,0.0,t-warmth,0.0,0.0,0.0,1.0,0.0];
-    final adjusted=multiply(bc,multiply(sat,hue));return ColorFilter.matrix(preset==null?adjusted:multiply(adjusted,preset));
+    final adjusted=multiply(bc,multiply(sat,hue));return result(preset==null?adjusted:multiply(adjusted,preset));
   }
   void layer(Canvas c,Layer l,{bool glassPass=false}){
     if(!l.visible||l.opacity<=0)return;
@@ -322,7 +333,7 @@ class StudioRenderer {
     final p=Paint()..color=Colors.white.withOpacity(l.opacity)..blendMode=blends[l.blend];
     if(l.blur>0)p.imageFilter=ui.ImageFilter.blur(sigmaX:l.blur/2,sigmaY:l.blur/2);
     p.colorFilter=filter(l);
-    final composite=l.opacity<1||l.blend!=0||l.blur>0||p.colorFilter!=null;
+    final composite=l.opacity<1||l.blend!=0||l.blur>0||p.colorFilter!=null||hasLayerRelight(l);
     if(composite)c.saveLayer(null,p);
     if(l.type=='text'||l.type=='sticker'){
       if(l.flag('badge')){final rr=RRect.fromRectAndRadius(b,Radius.circular(l.number('badgeRadius',16,0,500)));c.drawRRect(rr,Paint()..color=Color(l.color('badgeColor',0x99000000)));final sw=l.number('badgeStroke',0,0,40);if(sw>0)c.drawRRect(rr,Paint()..color=Color(l.color('badgeStrokeColor',0xffffffff))..style=PaintingStyle.stroke..strokeWidth=sw);}
@@ -380,6 +391,7 @@ class StudioRenderer {
       final edge=l.number('edgeLight',0,0,1);if(edge>0)c.drawPath(path,Paint()..style=PaintingStyle.stroke..strokeWidth=math.max(1.0,math.min(b.width,b.height)*.012)..shader=ui.Gradient.linear(b.topLeft,b.bottomRight,[Colors.white.withOpacity(edge),Colors.transparent,Colors.black.withOpacity(edge*.4)]));
       if(l.stroke>0)c.drawPath(patternPath(path,l),outlinePaint(l,b));
     }
+    paintLayerRelight(c,b,l);
     if(composite)c.restore();c.restore();
   }
   Path patternPath(Path path,Layer l)=>l.flag('dashed')?dashPath(path,l.number('dashLength',24,2,200),l.number('dashGap',12,2,200),l.number('dashOffset',0,0,400)):path;

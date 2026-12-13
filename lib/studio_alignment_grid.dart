@@ -18,9 +18,9 @@ enum AlignAnchor {
   final String label;
 
   Offset translation(Rect bounds, Rect target) => Offset(
-    target.left - bounds.left + (target.width - bounds.width) * column / 2,
-    target.top - bounds.top + (target.height - bounds.height) * row / 2,
-  );
+        target.left - bounds.left + (target.width - bounds.width) * column / 2,
+        target.top - bounds.top + (target.height - bounds.height) * row / 2,
+      );
 }
 
 enum SelectionAxis {
@@ -35,6 +35,24 @@ enum SelectionAxis {
   final String id, label;
   final bool horizontal;
   final int indexOnAxis;
+
+  /// Moves the layer(s) along one axis, leaving the other untouched.
+  Offset translation(Rect bounds, Rect target) {
+    final fraction = indexOnAxis / 2;
+    return horizontal
+        ? Offset(
+            target.left -
+                bounds.left +
+                (target.width - bounds.width) * fraction,
+            0,
+          )
+        : Offset(
+            0,
+            target.top -
+                bounds.top +
+                (target.height - bounds.height) * fraction,
+          );
+  }
 }
 
 /// Fixed reading order: three columns for the nine canvas anchors, then the
@@ -44,22 +62,28 @@ class StudioAlignmentGrid extends StatelessWidget {
     super.key,
     required this.target,
     required this.onAnchor,
-  }) : onAxis = null,
-       selection = false;
+  })  : onAxis = null,
+        axisGrid = false;
   const StudioAlignmentGrid.selection({super.key, required this.onAxis})
-    : target = 'selection',
-      onAnchor = null,
-      selection = true;
+      : target = 'selection',
+        onAnchor = null,
+        axisGrid = true;
+  const StudioAlignmentGrid.axes({
+    super.key,
+    required this.target,
+    required this.onAxis,
+  })  : onAnchor = null,
+        axisGrid = true;
   final String target;
   final ValueChanged<AlignAnchor>? onAnchor;
   final ValueChanged<SelectionAxis>? onAxis;
-  final bool selection;
+  final bool axisGrid;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Align(
-      alignment: AlignmentDirectional.centerStart,
+      alignment: Alignment.center,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: colors.surfaceContainerLow,
@@ -72,15 +96,15 @@ class StudioAlignmentGrid extends StatelessWidget {
             builder: (context, constraints) {
               const gap = 6.0;
               final columns = ((constraints.maxWidth + gap) / 54).floor().clamp(
-                1,
-                3,
-              );
+                    1,
+                    3,
+                  );
               final side = math.min(
                 58.0,
                 (constraints.maxWidth - gap * (columns - 1)) / columns,
               );
               final size = math.max(0.0, side);
-              final enabled = selection ? onAxis != null : onAnchor != null;
+              final enabled = onAxis != null || onAnchor != null;
               Widget tile(String label, Widget glyph, VoidCallback? run) =>
                   SizedBox.square(
                     dimension: size,
@@ -114,11 +138,11 @@ class StudioAlignmentGrid extends StatelessWidget {
                   spacing: gap,
                   runSpacing: gap,
                   textDirection: TextDirection.ltr,
-                  children: selection
+                  children: axisGrid
                       ? [
                           for (final axis in SelectionAxis.values)
                             tile(
-                              'Align ${axis.label} to selection',
+                              'Align ${axis.label} to $target',
                               glyph(axis: axis),
                               onAxis == null ? null : () => onAxis!(axis),
                             ),
@@ -147,9 +171,8 @@ ButtonStyle studioTileIconStyle(BuildContext context, {bool selected = false}) {
     minimumSize: const Size.square(44),
     tapTargetSize: MaterialTapTargetSize.padded,
     padding: const EdgeInsets.all(10),
-    backgroundColor: selected
-        ? colors.primaryContainer
-        : colors.surfaceContainerHighest,
+    backgroundColor:
+        selected ? colors.primaryContainer : colors.surfaceContainerHighest,
     disabledBackgroundColor: colors.surfaceContainer,
     foregroundColor: selected ? colors.onPrimaryContainer : colors.onSurface,
     side: BorderSide(color: selected ? colors.primary : colors.outlineVariant),
@@ -182,12 +205,12 @@ class _AlignmentGlyph extends CustomPainter {
     void v(double x, double start, double end) =>
         canvas.drawLine(Offset(x, start), Offset(x, end), line);
     void box(double x, double y, double w, double h) => canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(x, y, w, h),
-        const Radius.circular(1.35),
-      ),
-      block,
-    );
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, y, w, h),
+            const Radius.circular(1.35),
+          ),
+          block,
+        );
 
     final a = anchor;
     if (a != null) {
@@ -228,4 +251,146 @@ class _AlignmentGlyph extends CustomPainter {
       axis != old.axis ||
       ink != old.ink ||
       guide != old.guide;
+}
+
+/// Centered anchors with a true four-direction nudge pad. Both use 48+
+/// targets; smaller inspectors put the pad underneath instead of squeezing.
+class StudioPositionControls extends StatelessWidget {
+  const StudioPositionControls({
+    super.key,
+    required this.axisOnly,
+    required this.onMode,
+    required this.target,
+    required this.onAnchor,
+    required this.onAxis,
+    this.onNudge,
+    this.step = 1,
+    this.onStep,
+  });
+
+  final bool axisOnly;
+  final ValueChanged<bool> onMode;
+  final String target;
+  final ValueChanged<AlignAnchor>? onAnchor;
+  final ValueChanged<SelectionAxis>? onAxis;
+  final ValueChanged<Offset>? onNudge;
+  final double step;
+  final ValueChanged<double>? onStep;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final grid = axisOnly
+        ? StudioAlignmentGrid.axes(target: target, onAxis: onAxis)
+        : StudioAlignmentGrid.anchors(target: target, onAnchor: onAnchor);
+    final steps = onStep;
+    Widget nudgeButton(String direction, IconData icon, Offset delta) =>
+        SizedBox.square(
+          dimension: 48,
+          child: IconButton(
+            tooltip: 'Nudge $direction',
+            icon: Icon(icon, size: 22),
+            padding: EdgeInsets.zero,
+            style: studioTileIconStyle(context),
+            onPressed: onNudge == null ? null : () => onNudge!(delta),
+          ),
+        );
+    final arrows = [
+      nudgeButton('up', Icons.keyboard_arrow_up, const Offset(0, -1)),
+      nudgeButton('left', Icons.keyboard_arrow_left, const Offset(-1, 0)),
+      nudgeButton('right', Icons.keyboard_arrow_right, const Offset(1, 0)),
+      nudgeButton('down', Icons.keyboard_arrow_down, const Offset(0, 1)),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            children: [
+              for (final (label, value) in [
+                ('Anchors', false),
+                ('One axis', true),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: axisOnly == value,
+                  onSelected: (_) => onMode(value),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (steps == null)
+          grid
+        else
+          LayoutBuilder(
+            builder: (_, constraints) {
+              final sideBySide = constraints.maxWidth >= 312;
+              if (!sideBySide) {
+                return Column(
+                  children: [
+                    grid,
+                    const SizedBox(height: 8),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: arrows,
+                    ),
+                  ],
+                );
+              }
+              return Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(width: 200, child: grid),
+                    const SizedBox(width: 12),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Nudge', style: theme.textTheme.labelMedium),
+                        const SizedBox(height: 6),
+                        arrows[0],
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            arrows[1],
+                            const SizedBox(width: 4),
+                            arrows[2],
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        arrows[3],
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        if (steps != null) ...[
+          const SizedBox(height: 4),
+          Center(
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              children: [
+                for (final n in [1.0, 5.0, 10.0])
+                  ChoiceChip(
+                    label: Text('${n.round()} px'),
+                    tooltip: 'Nudge step: ${n.round()} pixels',
+                    selected: n == step,
+                    onSelected: (_) => steps(n),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 }

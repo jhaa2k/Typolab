@@ -54,6 +54,8 @@ const studioSectionIcons = <String, IconData>{
   'Photo enhancement': Icons.auto_fix_high,
   'Image tint & fade': Icons.format_color_fill,
   'Color adjustment': Icons.contrast,
+  'Layer duotone': Icons.tonality_outlined,
+  'Layer relight': Icons.wb_twilight,
   'Canvas size': Icons.crop_free,
   'Background': Icons.wallpaper_outlined,
   'Composition guides': Icons.straighten,

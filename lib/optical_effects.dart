@@ -3,10 +3,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'model.dart';
 
-List<double>? duotoneMatrix(Project p){
-  final amount=p.number('duotoneAmount',0,0,1);
+List<double>? duotoneMatrix(Project p) => buildDuotoneMatrix(
+  p.number('duotoneAmount',0,0,1),
+  Color(p.color('duotoneDark',0xff17223b)),
+  Color(p.color('duotoneLight',0xffffbf69)),
+);
+List<double>? buildDuotoneMatrix(double amount, Color dark, Color light){
   if(amount<=0)return null;
-  final dark=Color(p.color('duotoneDark',0xff17223b)),light=Color(p.color('duotoneLight',0xffffbf69));
   final lo=[dark.red,dark.green,dark.blue],hi=[light.red,light.green,light.blue];
   const luminance=[.2126,.7152,.0722];
   return [

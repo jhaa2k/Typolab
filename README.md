@@ -18,6 +18,7 @@ Install Flutter 3.32.8, JDK 17 and Android SDK, then run:
 
 ```sh
 python3 tool/bootstrap_android.py
+python3 tool/bootstrap_fonts.py
 flutter pub get
 flutter analyze --no-fatal-infos --no-fatal-warnings
 flutter test
@@ -27,7 +28,7 @@ flutter build apk --debug
 GitHub Actions runs these steps and uploads the debug APK. Android host scaffolding is generated from the pinned Flutter SDK. Release signing is not configured.
 
 ## Limits
-3D text is layered extrusion with perspective, not a mesh renderer. Curved text currently supports single-line strings with grapheme placement; complex-script shaping may differ from straight text. The frost pass re-renders underlying layers and does not recursively reapply earlier glass effects. Export is limited to 8192 px per edge and 20 megapixels to reduce memory failures. PDF is rasterized, not editable vector or CMYK. Device testing is required before production release.
+3D text is layered extrusion with perspective, not a mesh renderer. Curved text currently supports single-line strings with grapheme placement; complex-script shaping may differ from straight text. The frost pass re-renders underlying layers and does not recursively reapply earlier glass effects. Export is limited to 8192 px per edge. PNG and SVG Artwork support up to 40 megapixels with tiled rendering; JPG, WebP and PDF keep a 20-megapixel memory limit. PDF is rasterized, not editable vector or CMYK. Device testing is required before production release.
 
 ## 1.1 — Extended editor
 - Local project versions, previous autosave recovery, ZIP-based .tlp bundle with embedded assets and fonts; legacy JSON import.
@@ -110,7 +111,7 @@ Hidden scrollbar indicators (scrolling remains available), stable mixed-width co
 All property section tiles use equal width and height within the responsive grid. Removed tile chevrons and per-section accent colors; surfaces, borders, labels and selected states follow the Material theme. Expanded controls occupy a separate full-width panel beneath the corresponding row, leaving tiles uniform. Hidden scrollbars and device export remain unchanged.
 
 ## 3.2 Single bottom toolbar
-One horizontal tool navigation bar at the bottom replaces inspector tabs and category dropdown. The selected tab can collapse/reopen the inspector; layer actions open from the same bar. Canvas view controls are consolidated into one small menu. Poppins is the default interface and new-layer font, with 9 upright and 9 italic weights bundled offline using a pinned verified Google Fonts source and OFL license. Existing project font selections are retained. Local developers must run `python3 tool/bootstrap_fonts.py` before building.
+One horizontal tool navigation bar at the bottom replaces inspector tabs and category dropdown. The selected tab can collapse/reopen the inspector; layer actions open from the same bar. Canvas view controls are consolidated into one small menu. Poppins is the default interface and new-layer font, with 9 upright and 9 italic weights bundled offline using a pinned verified Google Fonts source and OFL license. Existing project font selections are retained. **Text → Typography → Font family** opens a searchable offline picker with 61 bundled families, including display, serif, script, mono, Hindi, Odia, Arabic and other script-specific fonts. Toggle the sample icon to preview the current layer text; native TTF/OTF import stays available from the picker. Local developers must run `python3 tool/bootstrap_fonts.py` before building. The catalog is checksum-pinned to Google Fonts and all OFL notices are shipped in the app; no downloads occur at runtime.
 
 ## 3.3 Color studio
 Interactive hue ring, saturation/value field, alpha, hex validation, RGB and HSV sliders, preset swatches and session recent colors. Undo/redo move to the single bottom navigation. Tests account for contextual layer names and asynchronous project-library loading.
@@ -162,3 +163,11 @@ Tone Studio includes edge-aware four-neighbor noise smoothing, adjustable edge p
 
 ## 4.9 Procedural Texture Studio
 Six seeded periodic texture generators: Noise, Marble, Wood grain, Paper, Brushed metal, Voronoi. Editable two-color overlays, seed, detail, contrast, density, spacing, angle and opacity on text, closed shapes, stickers and background. Fixed 40×40 mesh tile reused within a bounded repeat grid; effective tile size is capped against large bounds to limit rendering cost. Save unrotated seamless PNG tiles at 256, 512 or 1024 px. Background textures are skipped on transparent output. New properties persist; exact color replacement and appearance clipboard cover the new colors. Vector SVG explicitly rejects procedural textures. These are stylized procedural approximations, not photographic surfaces.
+
+## 5.9 — Precision, assets, and export
+- **Move → Position & alignment** pairs the canvas anchors with a four-way nudge pad and 1, 5 or 10 px steps. Narrow layouts center the anchors and move the pad below. Choose **One axis** to keep the other coordinate unchanged; multi-select uses the outside bounds and preserves spacing.
+- **Layers** keeps selection actions beside the layer list rather than showing a large card when editing a single layer. Open the checkbox icon for multi-select. **Add**, **Quick**, **Actions**, and **Creative tools** share compact action-sheet spacing and readable icons.
+- **Text → Typography → Font family** previews 61 locally bundled font families and keeps existing imported fonts selectable.
+- **Objects → Shapes / Stickers** uses matching searchable asset pickers and inserts editable layers.
+- **FX → Layer duotone / Layer relight** edits local layer color and lighting without changing the source. Use raster artwork export for these effects.
+- **Export → PNG → 4×** produces the actual 4320 × 5400 px image on the default 1080 × 1350 canvas. For formats with a lower memory limit, **Fit to size limit** adjusts dimensions proportionally only when selected; PNG stays available when the requested size fits its larger limit.
