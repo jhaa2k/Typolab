@@ -1,0 +1,8 @@
+# TypoLab 5.8 editor changes
+
+- **Bottom toolbar → Setup → Open settings** is the visible Settings entry. Top bar keeps editing history, search and export.
+- **Move → Position & alignment** uses icon buttons for nudge and canvas alignment. Tap and hold for names. Canvas targets move the visible, unlocked selection as a block; **Selection alignment** aligns individual layers to the selection bounds. With a canvas safe margin, **Safe area alignment** gives separate safe-area anchors. Each alignment is one undo step.
+- **Text → Typography** has the same icon tiles for paragraph alignment, with a selected state. Edit a member of a group by tapping its actual layer row; other group members can still be moved together.
+- **Objects** owns photo fit, framing and masks; **FX** owns rendering effects. Shape dimensions and aspect lock are in **Move → Transform**. **Canvas size** owns Smart resize. **Grid & safe zones** owns guides for the workspace grid, edge snapping and margins. Section search matches common control terms.
+- **Add → QR code** creates one editable QR layer. **Objects → QR properties** edits content, error recovery (L/M/Q/H), four to twelve quiet-zone cells, ink, and paper. The recovery default and original four-cell margin for old projects are unchanged. Scan the final exported file to confirm practical readability.
+- **Add → Badge Studio** creates an editable badge from ordinary shape and text layers with no extra project format, account or network. Customize the silhouette, text, font, scale, tracking, emblem, colors, placement, rim, and keyline. One undo removes the complete badge.

@@ -39,6 +39,52 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  testWidgets('Move uses compact icon-only alignment at narrow width', (tester) async {
+    await openEditor(tester,const Size(280,620),scale:1.6);
+    final move=find.byKey(const ValueKey('nav-Move'));
+    await tester.ensureVisible(move);
+    await tester.tap(move);
+    await tester.pumpAndSettle();
+    final align=find.byTooltip('Align Center on both axes to canvas');
+    expect(align,findsOneWidget);
+    expect(find.text('Center X'),findsNothing);
+    await tester.ensureVisible(align);
+    await tester.tap(align);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(find.byKey(const ValueKey('editor-undo'))).onPressed,isNotNull);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('QR creates in one undo and can be edited in Objects', (tester) async {
+    await openEditor(tester,const Size(340,730));
+    await tester.tap(find.byTooltip('Add object'));
+    await tester.pumpAndSettle();
+    final qr=find.descendant(of:find.byType(BottomSheet),matching:find.text('QR code'));
+    await tester.ensureVisible(qr);
+    await tester.tap(qr);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Generate'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a URL or text'),findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField,'URL or text'),'https://example.com');
+    await tester.tap(find.text('Generate'));
+    await tester.pumpAndSettle();
+    final edit=find.text('Edit QR content');
+    expect(edit,findsOneWidget);
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(find.text('https://example.com'),findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('editor-undo')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('Objects-QR properties')),findsNothing);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('canvas menu has consistent icon rows and toggle controls', (tester) async {
     await openEditor(tester,const Size(320,640),scale:1.35);
     await tester.tap(find.byKey(const ValueKey('workspace-zoom')));
@@ -56,6 +102,12 @@ void main() {
     await openEditor(tester,const Size(280,620),scale:1.6);
     final settings=find.byKey(const ValueKey('open-settings'));
     final list=find.byKey(const ValueKey('studio-settings-list'));
+    expect(settings,findsNothing);
+    final setup=find.byKey(const ValueKey('nav-Setup'));
+    await tester.ensureVisible(setup);
+    await tester.tap(setup);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(settings);
     await tester.tap(settings);
     await tester.pumpAndSettle();
     expect(list,findsOneWidget);

@@ -22,7 +22,7 @@ import 'perspective.dart';
 import 'freeform_gradient.dart';
 import 'pixel_typography.dart';
 import 'studio_area_selection.dart';
-import 'package:qr/qr.dart';
+import 'studio_qr.dart';
 
 class StudioRenderer {
   StudioRenderer(this.project,this.images,{this.preview=false,this.previewZoom=1});
@@ -334,7 +334,10 @@ class StudioRenderer {
         Offset pos(List pt)=>Offset((pt[0] as num).toDouble()*l.w,(pt[1] as num).toDouble()*l.h);
         final first=pos(valid.first),path=Path()..moveTo(first.dx,first.dy);for(final pt in valid.skip(1)){final v=pos(pt);path.lineTo(v.dx,v.dy);}c.drawPath(patternPath(path,l),p);if(valid.length==1)c.drawCircle(first,p.strokeWidth/2,Paint()..color=p.color);}}
     }else if(l.type=='qr'){
-      try{final q=QrImage(QrCode.fromData(data:l.text,errorCorrectLevel:QrErrorCorrectLevel.M));final cell=math.min(b.width,b.height)/(q.moduleCount+8);final left=-cell*(q.moduleCount+8)/2;c.drawRect(Rect.fromLTWH(left,left,cell*(q.moduleCount+8),cell*(q.moduleCount+8)),Paint()..color=Color(l.fill2));for(var y=0;y<q.moduleCount;y++){for(var x=0;x<q.moduleCount;x++){if(q.isDark(y,x))c.drawRect(Rect.fromLTWH(left+(x+4)*cell,left+(y+4)*cell,cell,cell),Paint()..color=Color(l.fill));}}}catch(_){}
+      try{
+        final q=studioQrImage(l.text,l.option('qrRecovery','Medium'));
+        paintStudioQr(c,b,q,l.number('qrMargin',4,4,12).round(),Color(l.fill),Color(l.fill2));
+      }catch(_){}
     }
     else{
       final path=shape(l,b);
