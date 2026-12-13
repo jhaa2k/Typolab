@@ -96,4 +96,9 @@ const studioSectionIcons = <String, IconData>{
   'Starter designs': Icons.rocket_launch_outlined,
   'Templates': Icons.dashboard_outlined,
   'Add text': Icons.text_increase,
+  'Tool library': Icons.apps_outlined,
+  'Text tools': Icons.text_fields,
+  'Canvas tools': Icons.crop_free,
+  'Photo tools': Icons.photo_camera_outlined,
+  'Vector tools': Icons.polyline,
 };
