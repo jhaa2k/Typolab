@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:typolab/main.dart';
+import 'package:typolab/model.dart';
+import 'package:typolab/project_library.dart';
 import 'package:typolab/stickers.dart';
 
 void main() {
@@ -92,6 +94,82 @@ void main() {
     await select(find.byKey(const ValueKey('nav-Objects')));
     await select(find.text('Shape geometry'));
     expect(find.text('Corner radius'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Canvas taps toggle a layer in multi-select without moving it', (tester) async {
+    final p=Project()..width=200..height=200;
+    p.layers=[Layer('tap-shape','shape','Circle',100,100)..shape='Circle'..w=100..h=100];
+    File('${temp.path}/typolab.json').writeAsStringSync(p.encode());
+    await openEditor(tester,const Size(300,670),scale:1.4);
+    await tester.tap(find.byTooltip('Multi-select'));
+    await tester.pumpAndSettle();
+    final center=tester.getCenter(find.byKey(const ValueKey('canvas-gestures')));
+    for(final count in [1,0,1]){
+      await tester.tapAt(center);
+      await tester.pumpAndSettle();
+      expect(find.text('$count selected'),findsOneWidget);
+    }
+    final undo=tester.widget<IconButton>(find.byKey(const ValueKey('editor-undo')));
+    expect(undo.onPressed,isNull);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Layer search stays visible after panel remount and resets in one tap', (tester) async {
+    await openEditor(tester,const Size(300,670),scale:1.5);
+    final search=find.widgetWithText(TextField,'Search layers');
+    await tester.enterText(search,'no such layer');
+    await tester.pumpAndSettle();
+    expect(find.text('No layers match this search or filter.'),findsOneWidget);
+    await tester.tap(find.byTooltip('Hide inspector'));
+    await tester.pumpAndSettle();
+    final layers=find.byKey(const ValueKey('nav-Layers'));
+    await tester.ensureVisible(layers);
+    await tester.tap(layers);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text,'no such layer');
+    final reset=find.text('Reset search & filter');
+    await tester.ensureVisible(reset);
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text,isEmpty);
+    expect(find.text('Caption'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Save & continue preserves an editable project before opening a blank canvas', (tester) async {
+    await openEditor(tester,const Size(300,700),scale:1.45);
+    final setup=find.byKey(const ValueKey('nav-Setup'));
+    await tester.ensureVisible(setup);
+    await tester.tap(setup);
+    await tester.pumpAndSettle();
+    final project=find.text('Project');
+    await tester.ensureVisible(project);
+    await tester.tap(project);
+    await tester.pumpAndSettle();
+    final fork=find.text('New');
+    await tester.ensureVisible(fork);
+    await tester.tap(fork);
+    await tester.pumpAndSettle();
+    final save=find.text('Save & continue');
+    await tester.ensureVisible(save);
+    await tester.runAsync(() async {
+      await tester.tap(save);
+      await tester.pump();
+      final watch=Stopwatch()..start();
+      while(find.text('New design').evaluate().isEmpty&&watch.elapsed<const Duration(seconds:8)){
+        await tester.pump(const Duration(milliseconds:100));
+        await Future<void>.delayed(const Duration(milliseconds:30));
+      }
+    });
+    expect(find.descendant(of:find.byType(AppBar),matching:find.text('New design')),findsOneWidget);
+    final dir=Directory('${temp.path}/projects');
+    final backups=dir.listSync().whereType<File>().where((e)=>e.path.endsWith('.tlp'));
+    final restored=Project.decode(decodeProjectArchive(backups.single.readAsBytesSync()));
+    expect(restored.layers.map((e)=>e.name),containsAll(['Headline','Caption']));
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });

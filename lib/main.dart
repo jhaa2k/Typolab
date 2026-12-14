@@ -156,7 +156,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   bool showGuides=true;
   Future<List<LibraryEntry>>? savedVersions;
   String librarySort='Recent',libraryCategory='All';bool favoritesOnly=false;
-  final librarySearch=TextEditingController();
+  final librarySearch=TextEditingController(),layerSearch=TextEditingController();
   bool libraryWorking=false;
   void showPanel(String next, {String? section}) => setState(() {
     if(panel!=next)propertyQuery='';
@@ -173,7 +173,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Timer? saveTimer;
   String? gestureBefore,sliderBefore;
   Offset startPoint=Offset.zero;
-  double startZoom=1;
+  double startZoom=1,startCanvasZoom=1,startFit=1;
+  Offset pinchFromCenter=Offset.zero;
   final starts=<String,Layer>{};
   int sequence=0;
   String? focusedLayerId;
@@ -197,7 +198,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     saveTimer=null;
     unawaited(persist());
   }
-  @override void dispose(){WidgetsBinding.instance.removeObserver(this);saveTimer?.cancel();librarySearch.dispose();canvasRevision.dispose();guidePosition.dispose();for(final im in images.values){im.dispose();}super.dispose();}
+  @override void dispose(){WidgetsBinding.instance.removeObserver(this);saveTimer?.cancel();librarySearch.dispose();layerSearch.dispose();canvasRevision.dispose();guidePosition.dispose();for(final im in images.values){im.dispose();}super.dispose();}
   Future<File> storage()async=>File('${(await getApplicationDocumentsDirectory()).path}/typolab.json');
   Future<T?> settledDialog<T>({required BuildContext context,required WidgetBuilder builder})async{
     if(!mounted||!context.mounted)return null;
@@ -238,7 +239,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       await hydrate(next,target:fresh);
       if(!mounted)return;
       final previous=images;
-      setState((){p=next;images=fresh;copiedAppearance=null;appearanceProject=null;selected.clear();history.clear();viewZoom=1;viewPan=Offset.zero;});
+      setState((){p=next;images=fresh;copiedAppearance=null;appearanceProject=null;selected.clear();focusedLayerId=null;multi=false;layerSearch.clear();layerQuery='';layerFilter='All';history.clear();viewZoom=1;viewPan=Offset.zero;});
       installed=true;redraw();
       WidgetsBinding.instance.addPostFrameCallback((_){for(final im in previous.values){im.dispose();}});
     }finally{
@@ -469,9 +470,24 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Future<void> saveProject()async{
     try{final document={...p.document(),'version':1,'assets':Map<String,String>.of(p.assets),'fonts':Map<String,String>.of(p.fonts)};final raw=await compute<Map<String,dynamic>,String>(jsonEncode,document);await shareFile(await compute(encodeProjectArchive,raw),'tlp');}catch(e){notice('Project export failed: $e');}
   }
+  Future<bool> confirmNewCanvas(String title)async{
+    if(!mounted||replacingProject||libraryWorking||busy)return false;
+    final project=p;
+    final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      scrollable:true,title:Text(title),
+      content:const Text('Save an editable copy in My projects before replacing this canvas.'),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,'skip'),child:const Text('Continue without saving')),
+        FilledButton.icon(onPressed:()=>Navigator.pop(ctx,'save'),icon:const Icon(Icons.save_outlined,size:18),label:const Text('Save & continue')),
+      ],
+    ));
+    if(result==null||!mounted||!identical(p,project)||replacingProject||libraryWorking||busy)return false;
+    if(result=='save'&&!await checkpoint())return false;
+    return mounted&&identical(p,project)&&!replacingProject;
+  }
   Future<void> newProject()async{
-    final yes=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('New project?'),content:const Text('Export the current project first if you want to keep it.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('New'))]));
-    if(yes!=true||!mounted)return;
+    if(!await confirmNewCanvas('New project?'))return;
     await replaceProject(Project()..name='New design');scheduleSave();
   }
   Future<void> openStudioPalette()async{
@@ -660,13 +676,20 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       return saved!=null;
     }catch(e){if(!quiet)notice('Export failed: $e');return false;}finally{for(final image in exportCache.values){image.dispose();}if(mounted)setState(()=>busy=false);}
   }
-  void gestureStart(ScaleStartDetails d,double zoom){
+  void tapCanvas(TapUpDetails d,double zoom){
+    if(panMode)return;
+    final hit=renderer.hit((d.localPosition-canvasOrigin)/zoom);
+    if(hit!=null){select(hit);}
+    else if(!multi&&selected.isNotEmpty){setState((){selected.clear();focusedLayerId=null;});}
+  }
+  void gestureStart(ScaleStartDetails d,double zoom,double fit){
+
     final local=(d.localFocalPoint-canvasOrigin)/zoom;
     final hit=panMode?null:renderer.hit(local);
     if(hit!=null&&!selected.contains(hit.id))select(hit);
-    if(hit==null&&!multi&&!panMode)setState(()=>selected.clear());
-    guidePosition.value=null;starts.clear();if(hit!=null){for(final l in p.layers.where((l)=>selected.contains(l.id)&&!l.locked)){starts[l.id]=Layer.fromJson(l.toJson());}}
+    guidePosition.value=null;starts.clear();if(hit!=null){for(final l in p.layers.where((l)=>selected.contains(l.id)&&l.visible&&!l.locked)){starts[l.id]=Layer.fromJson(l.toJson());}}
     gestureBefore=starts.isEmpty?null:p.snapshot();startPoint=d.localFocalPoint;startZoom=viewZoom;panStart=viewPan;
+    startFit=fit;startCanvasZoom=zoom;pinchFromCenter=startPoint-canvasOrigin-Offset(p.width*zoom/2,p.height*zoom/2);
     snapX..clear()..addAll([0.0,p.width/2,p.width.toDouble()]);
     snapY..clear()..addAll([0.0,p.height/2,p.height.toDouble()]);
     dragLocalBounds=null;
@@ -683,7 +706,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
   }
   void gestureMove(ScaleUpdateDetails d,double zoom){
-    if(starts.isEmpty){setState((){if(d.pointerCount>1)viewZoom=(startZoom*d.scale).clamp(.1,30).toDouble();viewPan=panStart+d.localFocalPoint-startPoint;});return;}
+    if(starts.isEmpty){
+      setState((){
+        if(d.pointerCount>1)viewZoom=(startZoom*d.scale).clamp(.1,30).toDouble();
+        final ratio=(startFit*viewZoom).clamp(.001,10)/startCanvasZoom;
+        viewPan=panStart+d.localFocalPoint-startPoint+pinchFromCenter*(1-ratio);
+      });
+      return;
+    }
     final delta=(d.localFocalPoint-startPoint)/zoom;
     {
       for(final l in p.layers){final start=starts[l.id];if(start==null)continue;
@@ -723,7 +753,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         Positioned(left:canvasOrigin.dx,top:canvasOrigin.dy,width:size.width,height:size.height,child:CustomPaint(painter:ArtPainter(renderer,Set.of(selected),grid,zoom,revision:canvasRevision,visionMode:visionPreview),
           foregroundPainter:p.flag('guideOn')?StudioGuidePainter(StudioGuidePlan(p),zoom):null)),
         Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:SnapGuidePainter(guidePosition,canvasOrigin,zoom,Size(p.width.toDouble(),p.height.toDouble()))))),
-        Positioned.fill(child:GestureDetector(behavior:HitTestBehavior.opaque,onScaleStart:(d)=>gestureStart(d,zoom),onScaleUpdate:(d)=>gestureMove(d,zoom),onScaleEnd:gestureEnd)),
+        Positioned.fill(child:GestureDetector(key:const ValueKey('canvas-gestures'),behavior:HitTestBehavior.opaque,onTapUp:(d)=>tapCanvas(d,zoom),onScaleStart:(d)=>gestureStart(d,zoom,fit),onScaleUpdate:(d)=>gestureMove(d,zoom),onScaleEnd:gestureEnd)),
       ])),
       Positioned(left:8,right:8,bottom:2,child:Center(child:PopupMenuButton<String>(
         key:const ValueKey('workspace-zoom'),tooltip:'Canvas view',
@@ -876,7 +906,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Rename'),content:TextField(controller:c,autofocus:true,maxLength:80),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Save'))]));
     c.dispose();if(result!=null&&result.isNotEmpty&&mounted)apply(result);
   }
-  List<Layer> get filteredLayers=>p.layers.reversed.where((l)=>(layerFilter=='All'||(layerFilter=='Locked'?l.locked:layerFilter=='Hidden'?!l.visible:layerFilter=='Selected'?selected.contains(l.id):l.type==layerFilter.toLowerCase()))&&l.name.toLowerCase().contains(layerQuery.toLowerCase())).toList();
+  List<Layer> get filteredLayers=>p.layers.reversed.where((l)=>(layerFilter=='All'||(layerFilter=='Locked'?l.locked:layerFilter=='Hidden'?!l.visible:layerFilter=='Selected'?selected.contains(l.id):l.type==layerFilter.toLowerCase()))&&l.name.toLowerCase().contains(layerQuery.trim().toLowerCase())).toList();
   Widget layerPreview(Layer l){
     final icon=switch(l.type){'text'=>Icons.text_fields,'image'=>Icons.image_outlined,'sticker'=>Icons.auto_awesome_outlined,'brush'=>Icons.draw,'qr'=>Icons.qr_code,_=>Icons.category_outlined};
     if(!layerThumbnails)return Icon(icon,size:19);
@@ -987,8 +1017,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Padding(padding:const EdgeInsets.fromLTRB(2,2,2,8),child:Row(children:[
         Expanded(child:TextField(
+          controller:layerSearch,textInputAction:TextInputAction.search,
           onChanged:(v)=>setState(()=>layerQuery=v),
-          decoration:const InputDecoration(prefixIcon:Icon(Icons.search,size:19),hintText:'Search layers',isDense:true),
+          decoration:InputDecoration(prefixIcon:const Icon(Icons.search,size:19),hintText:'Search layers',isDense:true,
+            suffixIcon:layerQuery.isEmpty?null:IconButton(
+              tooltip:'Clear layer search',icon:const Icon(Icons.close,size:18),
+              onPressed:()=>setState((){layerSearch.clear();layerQuery='';}),
+            ),
+          ),
         )),
         const SizedBox(width:4),
         PopupMenuButton<String>(
@@ -1011,9 +1047,16 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       ])),
       if(multi||selected.length>1)Padding(
         padding:const EdgeInsets.only(bottom:6),child:selectionTools()),
-      if(layers.isEmpty)Padding(padding:const EdgeInsets.all(12),child:Text(
-        p.layers.isEmpty?'Add a text, image or shape layer.':'No layers match this search or filter.',
-        style:TextStyle(color:colors.onSurfaceVariant))),
+      if(layers.isEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(p.layers.isEmpty?'No layers yet.':'No layers match this search or filter.',
+            style:TextStyle(color:colors.onSurfaceVariant)),
+          if(p.layers.isEmpty)TextButton.icon(onPressed:addMenu,
+            icon:const Icon(Icons.add,size:18),label:const Text('Add a layer'))
+          else TextButton.icon(onPressed:()=>setState((){layerSearch.clear();layerQuery='';layerFilter='All';}),
+            icon:const Icon(Icons.filter_alt_off_outlined,size:18),label:const Text('Reset search & filter')),
+        ],
+      )),
       for(final l in layers)layerRow(l),
     ]);
   }
@@ -2241,9 +2284,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     try{final f=await storage(),backup=File('${f.path}.recovery');if(!await backup.exists()){notice('No recovery snapshot');return;}final next=Project.decode(await backup.readAsString());await replaceProject(next);if(!mounted)return;if(await persist())notice('Recovered previous autosave');}catch(e){notice('Recovery failed: $e');}
   }
   Future<Directory> projectDir()async{final dir=Directory('${(await getApplicationDocumentsDirectory()).path}/projects');await dir.create(recursive:true);return dir;}
-  void refreshLibrary(){if(mounted)setState(()=>savedVersions=versions());}
-  Future<void> checkpoint()async{
-    if(libraryWorking||busy)return;
+  void refreshLibrary(){
+    if(!mounted)return;
+    final pending=versions();
+    setState((){savedVersions=pending;});
+  }
+  Future<bool> checkpoint()async{
+    if(libraryWorking||busy||replacingProject)return false;
     setState(()=>libraryWorking=true);
     try{
       final snapshot=Project()..restore(p.snapshot());snapshot.assets.addAll(p.assets);snapshot.fonts.addAll(p.fonts);
@@ -2253,8 +2300,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       final raw=await compute<Map<String,dynamic>,String>(jsonEncode,document);
       final dir=await projectDir(),bytes=await compute(encodeProjectArchive,raw);
       await ProjectLibrary(dir).save(bytes,name,thumbnail:thumbnail);
-      notice('Project version saved');refreshLibrary();
-    }catch(e){notice('Version save failed: $e');}
+      notice('Project version saved');refreshLibrary();return true;
+    }catch(e){notice('Version save failed: $e');return false;}
     finally{if(mounted)setState(()=>libraryWorking=false);}
   }
   Future<List<LibraryEntry>> versions()async=>ProjectLibrary(await projectDir()).entries();
@@ -2400,8 +2447,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
   List<int> get brandColors=>p.extra['palette'] is List?(p.extra['palette'] as List).whereType<int>().take(40).toList():[0xffb9f56a,0xff101215,0xffffffff];
   Future<void> applyStarter(StarterDesign template)async{
-    final accepted=await settledDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text('Use ${template.name}?'),content:const Text('This creates a new editable project. Save the current project first if you want to keep it.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Create'))]));
-    if(accepted!=true||!mounted)return;
+    if(!await confirmNewCanvas('Use ${template.name}?'))return;
     final next=Project()..name=template.name..width=template.width..height=template.height..bg=template.bg;
     final w=template.width.toDouble(),h=template.height.toDouble();
     final graphic=Layer(uid(),'shape','Accent shape',w*.77,h*.34)..w=w*.56..h=w*.56..shape=template.shape..fill=template.accent..opacity=.24..rotation=15;

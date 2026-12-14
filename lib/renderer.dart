@@ -87,9 +87,16 @@ class StudioRenderer {
   }
   Layer? hit(Offset point){
     for(final l in project.layers.reversed){
-      if(!l.visible||l.locked)continue;
+      if(!l.visible||l.locked||l.opacity<=0)continue;
       final inverse=Matrix4.tryInvert(planarMatrix(matrix(l)));
-      if(inverse!=null&&bounds(l).contains(MatrixUtils.transformPoint(inverse,point)))return l;
+      if(inverse==null)continue;
+      final b=bounds(l),local=MatrixUtils.transformPoint(inverse,point);
+      final openPath=(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.flag('svgNoFill');
+      // Filled shapes and photo frames honor their actual silhouette, so a ring
+      // hole or a circle's empty corner does not steal the layer underneath.
+      if(['shape','image'].contains(l.type)&&!openPath){
+        if(b.contains(local)&&shape(l,b).contains(local))return l;
+      }else if(b.contains(local)){return l;}
     }return null;
   }
   Path shape(Layer l,Rect r){
