@@ -309,7 +309,7 @@ class StudioRenderer {
     c.saveLayer(b.inflate(l.size),Paint()..blendMode=BlendMode.srcIn);
     c.save();c.translate(b.center.dx+l.number('textureX',0,-1,1)*b.width,b.center.dy+l.number('textureY',0,-1,1)*b.height);
     c.rotate(rad(l.number('textureRotate',0,-180,180)));final scale=l.number('textureScale',1,.1,5);c.scale(scale);c.translate(-b.center.dx,-b.center.dy);
-    paintImage(canvas:c,rect:b,image:image,fit:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);
+    paintImage(canvas:c,rect:b,image:image,fit:BoxFit.cover,filterQuality:preview?FilterQuality.medium:FilterQuality.high);
     c.restore();c.restore();
   }
   List<double> multiply(List<double>a,List<double>b){
@@ -341,7 +341,7 @@ class StudioRenderer {
     final b=bounds(l);
     c.save();c.transform(matrix(l).storage);
     final p=Paint()..color=Colors.white.withOpacity(l.opacity)..blendMode=blends[l.blend];
-    if(l.blur>0)p.imageFilter=ui.ImageFilter.blur(sigmaX:l.blur/2,sigmaY:l.blur/2);
+    if(l.blur>0)p.imageFilter=ui.ImageFilter.blur(sigmaX:l.blur/2,sigmaY:l.blur/2,tileMode:TileMode.decal);
     p.colorFilter=filter(l);
     final composite=l.opacity<1||l.blend!=0||l.blur>0||p.colorFilter!=null||hasLayerRelight(l);
     if(composite)c.saveLayer(null,p);
@@ -381,7 +381,7 @@ class StudioRenderer {
         final directional=l.flag('directionalFade')&&l.number('fadeStrength',1,0,1)>0;
         final maskInvert=l.flag('maskInvert'),maskStrength=l.number('maskStrength',1,0,1),masked=maskStrength>0&&(mask.isNotEmpty||maskInvert);
         if(tint>0||fade>0||directional||masked||area!=null)c.saveLayer(b,Paint());
-        c.save();c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:preview?FilterQuality.low:FilterQuality.high);c.restore();
+        c.save();c.translate(b.center.dx+l.number('cropX',0,-1,1)*b.width/2,b.center.dy+l.number('cropY',0,-1,1)*b.height/2);c.scale(l.number('cropScale',1,1,5));c.translate(-b.center.dx,-b.center.dy);paintImage(canvas:c,rect:b,image:images[l.asset]!,fit:l.contain?BoxFit.contain:BoxFit.cover,filterQuality:preview?FilterQuality.medium:FilterQuality.high);c.restore();
         if(tint>0)c.drawRect(b,Paint()..blendMode=BlendMode.srcATop..color=Color(l.color('overlayColor',0xffb9f56a)).withOpacity(tint));
         if(fade>0)c.drawRect(b,Paint()..blendMode=BlendMode.dstIn..shader=ui.Gradient.radial(b.center,math.max(b.width,b.height)*.72,[Colors.white,Colors.white,Colors.white.withOpacity(1-fade)],[0,.45,1]));
         if(directional){
@@ -473,7 +473,7 @@ class StudioRenderer {
     c.saveLayer(input,Paint()..color=Colors.white.withOpacity(mix)
       ..blendMode=transparent?BlendMode.plus:BlendMode.srcOver);
     c.saveLayer(input,Paint()..colorFilter=filter
-      ..imageFilter=(x>0||y>0)?ui.ImageFilter.blur(sigmaX:x,sigmaY:y):null);
+      ..imageFilter=(x>0||y>0)?ui.ImageFilter.blur(sigmaX:x,sigmaY:y,tileMode:transparent?TileMode.decal:TileMode.clamp):null);
     if(!transparent)background(c,r);
     // Replay lower artwork and pane finishes, not their backdrop passes.
     // This keeps overlapping panes from repeatedly re-blurring each other.
@@ -486,6 +486,32 @@ class StudioRenderer {
     if(clipBelow!=null)_maskWithBelow(c,input,clipBelow);
     c.restore();
     c.restore();
+  }
+  int rasterTileHalo(double scale,{required bool transparent}){
+    // A pane samples already-filtered lower layers; bloom then samples the
+    // artwork composite. Add nested radii instead of cropping them at seams.
+    var lowerBlur=0.0,glassBlur=0.0;
+    for(final l in project.layers){
+      if(!l.visible||l.opacity<=0)continue;
+      glassBlur=math.max(glassBlur,lowerBlur+glassSamplePadding(l));
+      final stretch=math.max(l.number('stretchX',1,.25,3),l.number('stretchY',1,.25,3));
+      final skew=l.number('skewX',0,-45,45).abs()*math.pi/180;
+      var inner=l.shadow;
+      if(l.type=='text'||l.type=='sticker'){
+        inner=math.max(inner,l.number('glow',0,0,100));
+        for(final shadow in l.effects('shadows')){
+          final blur=shadow['blur'];
+          inner=math.max(inner,blur is num?blur.clamp(0,100).toDouble():12.0);
+        }
+        if(l.flag('reflection')){
+          inner=math.max(inner,l.number('pxReflectionBlur',0,0,30)*math.max(1.0,l.number('pxReflectionScale',1,.15,2)));
+        }
+      }
+      lowerBlur=math.max(lowerBlur,(inner+l.blur)*l.scale*stretch*(1+math.tan(skew))*1.5);
+    }
+    final bloom=project.number('bloomAmount',0,0,1)>0?project.number('bloomRadius',20,1,80)*1.5:0.0;
+    final rgb=!transparent&&project.number('rgbStrength',1,0,1)>0?project.number('rgbDistance',0,0,60):0.0;
+    return math.max(32,((math.max(lowerBlur,glassBlur)+math.max(bloom,rgb))*scale).ceil()+8);
   }
   void _paintArtwork(Canvas c,Rect r,bool transparent){
     if(!transparent)background(c,r);
@@ -527,7 +553,7 @@ class StudioRenderer {
       _paintArtwork(recording,r,alphaBackground);
       final picture=recorder.endRecording();
       try{
-        drawOpticalArtwork(c,r,picture,project,transparent:alphaBackground,preview:preview,previewZoom:previewZoom);
+        drawOpticalArtwork(c,r,picture,project,transparent:alphaBackground);
       }finally{picture.dispose();}
     }else{_paintArtwork(c,r,alphaBackground);}
     final vig=project.number('vignette',0,0,1);

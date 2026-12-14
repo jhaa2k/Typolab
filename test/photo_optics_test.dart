@@ -19,6 +19,36 @@ void main(){
    final image=img.decodePng(result.bytes)!;
    expect(image.width,5);expect(image.height,5);expect(image.getPixel(0,0).a,0);expect(image.getPixel(2,2).a,255);
  });
+ test('strong Zoom blur produces a continuous trail rather than five ghost copies',(){
+   final source=img.Image(width:620,height:64,numChannels:4);
+   for(var y=0;y<source.height;y++){
+     source.setPixelRgba(400,y,255,100,20,255);
+     source.setPixelRgba(401,y,255,100,20,255);
+   }
+   final sample=OpticalSampler(source,const PhotoOptics(blur:1,centerX:0));
+   for(var x=340;x<=480;x++){
+     final p=sample.sample(x,32);
+     expect(p.$4,greaterThan(.0001),reason:'gap at x=$x');
+     expect(p.$1,closeTo(1,.02));
+     expect(p.$2,closeTo(100/255,.08));
+   }
+ });
+ test('strong Spin blur makes a continuous arc without losing its focal center',(){
+   final source=img.Image(width:420,height:420,numChannels:4);
+   for(var x=300;x<390;x++){
+     for(var y=208;y<212;y++){source.setPixelRgba(x,y,20,220,255,255);}
+   }
+   source.setPixelRgba(210,210,120,50,230,255);
+   final sample=OpticalSampler(source,const PhotoOptics(blur:1,mode:'Spin',centerX:210/419,centerY:210/419));
+   for(var y=179;y<=241;y++){
+     final p=sample.sample(351,y);
+     expect(p.$4,greaterThan(.001),reason:'gap at y=$y');
+     expect(p.$3,closeTo(1,.02));
+   }
+   final center=sample.sample(210,210);
+   expect(center.$1,closeTo(120/255,1e-6));
+   expect(center.$4,closeTo(1,1e-6));
+ });
  test('color balance and split toning are neutral by default and persist',(){
    final neutral=BalanceTransform(const PhotoBalance()).apply(.2,.4,.6);
    expect(neutral.$1,closeTo(.2,1e-6));expect(neutral.$2,closeTo(.4,1e-6));expect(neutral.$3,closeTo(.6,1e-6));

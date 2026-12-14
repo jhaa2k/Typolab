@@ -74,9 +74,10 @@ img.Image _decode(Uint8List source){
 }
 Uint8List toneThumbnail(Uint8List source){
   final image=_decode(source);
-  final scaled=math.max(image.width,image.height)<=480?image:image.width>=image.height?img.copyResize(image,width:480,interpolation:img.Interpolation.linear):img.copyResize(image,height:480,interpolation:img.Interpolation.linear);
+  final scaled=math.max(image.width,image.height)<=640?image:image.width>=image.height?img.copyResize(image,width:640,interpolation:img.Interpolation.linear):img.copyResize(image,height:640,interpolation:img.Interpolation.linear);
   return img.encodePng(scaled);
 }
+Rgba _tonePixel(img.Pixel p)=>(p.rNormalized.toDouble(),p.gNormalized.toDouble(),p.bNormalized.toDouble(),p.aNormalized.toDouble());
 ToneRender renderTone(ToneJob job){
   final source=_decode(job.source),r=ToneRecipe.fromJson(job.recipe.toJson()),table=toneTable(r);
   final rt=channelTable(r.redCurve),gt=channelTable(r.greenCurve),bt=channelTable(r.blueCurve);
@@ -86,8 +87,7 @@ ToneRender renderTone(ToneJob job){
   final balance=r.balance.active?BalanceTransform(r.balance):null;
   final bands=r.effectiveBands,selective=bands.any((b)=>b.active),histogram=List<int>.filled(64,0);
   for(var y=0;y<source.height;y++){for(var x=0;x<source.width;x++){
-    final p=source.getPixel(x,y);
-    final pixel=optics?.sample(x,y)??(p.rNormalized.toDouble(),p.gNormalized.toDouble(),p.bNormalized.toDouble(),p.aNormalized.toDouble());
+    final pixel=optics?.sample(x,y)??_tonePixel(source.getPixel(x,y));
     final alpha=_byte(pixel.$4);
     var red=rt[table[_byte(pixel.$1)]]/255,green=gt[table[_byte(pixel.$2)]]/255,blue=bt[table[_byte(pixel.$3)]]/255;
     if(selective&&alpha>0){
@@ -221,7 +221,7 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
   }
   Size previewSize=const Size(1,1);
   Widget photoPreview(Uint8List bytes){
-    if(section!='Retouch'||thumbnail==null)return Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true);
+    if(section!='Retouch'||thumbnail==null)return Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true,filterQuality:FilterQuality.medium);
     return LayoutBuilder(builder:(ctx,b){
       final size=Size(b.maxWidth,b.maxHeight);
       return GestureDetector(behavior:HitTestBehavior.opaque,
@@ -230,7 +230,7 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
         onPanUpdate:(d){final p=normalized(d.localPosition,size,previewSize);if(p!=null)addDab(p);},
         onPanEnd:(_)=>finishStroke(),onPanCancel:finishStroke,
         child:Stack(fit:StackFit.expand,children:[
-          Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true),
+          Image.memory(bytes,fit:BoxFit.contain,gaplessPlayback:true,filterQuality:FilterQuality.medium),
           IgnorePointer(child:CustomPaint(painter:_RetouchMarkers(previewSize,sourcePoint,cursor,brushRadius))),
         ]));
     });
@@ -299,7 +299,7 @@ class _ToneStudioDialogState extends State<ToneStudioDialog>{
             control('Center Y',recipe.optics.centerY,0,1,(v)=>editOptics('centerY',v)),
             SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Transparent outside image'),value:recipe.optics.transparent,onChanged:(v)=>editOptics('transparent',v)),
             TextButton(onPressed:()=>edit({'optics':const PhotoOptics().toJson()}),child:const Text('Reset optics')),
-            const Text('Five-tap radial blur; full-size processing may take longer on large photos. Original source is retained.',style:TextStyle(fontSize:11)),
+            const Text('Zoom makes soft streaks from the center. Spin follows a circular path. Applying uses the full-size photo and keeps your original.',style:TextStyle(fontSize:11)),
           ]else if(section=='Detail')...[
             const Text('Edge-aware smoothing',style:TextStyle(fontWeight:FontWeight.w600)),
             control('Noise reduction',recipe.detail.denoise,0,1,(v)=>editDetail('denoise',v)),

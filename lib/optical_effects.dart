@@ -30,7 +30,7 @@ List<double> channelMatrix(int channel)=>[
   0,0,channel==2?1.0:0.0,0,0,
   0,0,0,1,0,
 ];
-void drawOpticalArtwork(Canvas c,Rect r,ui.Picture picture,Project p,{required bool transparent,bool preview=false,double previewZoom=1}){
+void drawOpticalArtwork(Canvas c,Rect r,ui.Picture picture,Project p,{required bool transparent}){
   final strength=p.number('rgbStrength',1,0,1),distance=transparent?0.0:p.number('rgbDistance',0,0,60);
   c.drawPicture(picture);
   if(distance>0&&strength>0){
@@ -46,8 +46,8 @@ void drawOpticalArtwork(Canvas c,Rect r,ui.Picture picture,Project p,{required b
   final bloom=p.number('bloomAmount',0,0,1);
   if(bloom<=0)return;
   final radius=p.number('bloomRadius',20,1,80);
-  final sigma=preview?math.min(radius/2,16/math.max(.08,previewZoom)):radius/2;
-  c.saveLayer(r,Paint()..color=Colors.white.withOpacity(bloom)..blendMode=(transparent?BlendMode.srcOver:BlendMode.screen)..imageFilter=ui.ImageFilter.blur(sigmaX:sigma,sigmaY:sigma));
+  final sigma=radius/2;
+  c.saveLayer(r,Paint()..color=Colors.white.withOpacity(bloom)..blendMode=(transparent?BlendMode.srcOver:BlendMode.screen)..imageFilter=ui.ImageFilter.blur(sigmaX:sigma,sigmaY:sigma,tileMode:ui.TileMode.decal));
   c.saveLayer(r,Paint()..colorFilter=ColorFilter.matrix(bloomThresholdMatrix(p.number('bloomThreshold',.65,0,.95))));
   c.drawPicture(picture);c.restore();c.restore();
 }

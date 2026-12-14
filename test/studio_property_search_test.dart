@@ -18,6 +18,8 @@ void main() {
     expect(matchesStudioProperty('Erase & restore', 'background cutout'), isTrue);
     expect(matchesStudioProperty('3D typography', 'extrusion twist'), isTrue);
     expect(matchesStudioProperty('Reflection', 'mirror blur'), isTrue);
+    expect(matchesStudioProperty('Compositing', 'gaussian blur'), isTrue);
+    expect(matchesStudioProperty('Tone studio', 'spin blur'), isTrue);
   });
 
   test('QR recovery is selectable and invalid stored names fall back', () {

@@ -654,12 +654,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       final engine=StudioRenderer(document,exportCache);
       final xScale=w/document.width,yScale=h/document.height;
       final scale=math.max(xScale,yScale);
-      var halo=32;
-      for(final layer in document.layers){
-        if(!layer.visible||layer.opacity<=0)continue;
-        final layerBlur=layer.blur*math.max(1.0,layer.scale)*1.5;
-        halo=math.max(halo,((layerBlur+glassSamplePadding(layer))*scale).ceil()+8);
-      }
+      final halo=engine.rasterTileHalo(scale,transparent:format!='JPG'&&transparent);
       var bytes=await renderStudioPng(w,h,(canvas){
         canvas.scale(xScale,yScale);
         engine.paint(canvas,transparent:format=='JPG'?false:transparent);
@@ -1425,7 +1420,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       if(l.number('glassShine',0,0,1)>0)extraRange(l,'Highlight angle','glassShineAngle',125,0,360),
       button('Reset to Frost',Icons.restart_alt,l.locked?null:()=>update((e)=>applyGlassLook(e,'Frost'))),
     ],
-    const Text('Blurs artwork behind the shape. Gaussian blur softens the shape itself. Use PNG or SVG Artwork to keep the effect.',style:TextStyle(fontSize:12)),
+    const Text('Blurs the artwork behind this shape. Gaussian Blur softens the layer itself. Use PNG or SVG Artwork to keep the blur.',style:TextStyle(fontSize:12)),
   ]);
   Widget fxPanel(Layer l)=>PropertyGrid(children:[
     card('Compositing',()=>[range('Opacity',l.opacity,0,1,(e,v)=>e.opacity=v,reset:1),

@@ -28,15 +28,15 @@ final semi = Layer('semi', 'shape', 'Translucent half', 40, 60)
   ..h = 120
   ..fill = 0x80ffffff;
 
-Future<img.Image> render(Project p, {bool tiled = false}) async {
-  final engine = StudioRenderer(p, {});
+Future<img.Image> render(Project p, {bool tiled = false, bool preview = false}) async {
+  final engine = StudioRenderer(p, {}, preview: preview, previewZoom: 2);
   return img.decodePng(
     await renderStudioPng(
       p.width,
       p.height,
       (c) => engine.paint(c),
       forceTiled: tiled,
-      halo: 44,
+      halo: engine.rasterTileHalo(1, transparent: p.transparent),
     ),
   )!;
 }
@@ -64,6 +64,24 @@ void main() {
       expect((await render(p)).getPixel(85, 60).r, 0);
     },
   );
+
+  test('opaque backdrop blur does not bleed in transparent edges', () async {
+    final pane = panel()
+      ..x = 3
+      ..y = 4
+      ..w = 80
+      ..h = 70
+      ..radius = 0
+      ..glass = 60;
+    final p = design(pane)
+      ..bg = 0xffb07040
+      ..layers = [pane];
+    final out = await render(p);
+    for (final (x, y) in [(0, 0), (4, 4), (38, 20)]) {
+      final px = out.getPixel(x, y);
+      expect((px.r, px.g, px.b, px.a), (176, 112, 64, 255));
+    }
+  });
 
   test('ring keeps its hole, and a higher layer stays sharp', () async {
     final pane = panel()
@@ -168,6 +186,62 @@ void main() {
     );
     pane.extra['glassEnabled'] = false;
     expect(vectorDocumentIssue(design(pane), transparent: false), isNull);
+  });
+
+  test('strong bloom is consistent in preview and across export tiles', () async {
+    final p = Project()
+      ..width = 1700
+      ..height = 164
+      ..bg = 0xff000000
+      ..layers = [
+        Layer('light', 'shape', 'Light', 1496, 82)
+          ..w = 40
+          ..h = 160,
+      ];
+    p.extra.addAll({'bloomAmount': 1.0, 'bloomRadius': 80.0});
+    final full = await render(p);
+    final preview = await render(p, preview: true);
+    final tiled = await render(p, tiled: true);
+    expect(full.getPixel(1536, 82).r, greaterThan(14));
+    for (final x in [1518, 1535, 1536, 1554, 1580]) {
+      expect(preview.getPixel(x, 82).r, closeTo(full.getPixel(x, 82).r, 2));
+      expect(tiled.getPixel(x, 82).r, closeTo(full.getPixel(x, 82).r, 2));
+    }
+  });
+
+  test('layer blur, glass and bloom stay continuous in the same 4× PNG', () async {
+    final p = Project()
+      ..width = 450
+      ..height = 110
+      ..bg = 0xff000000
+      ..layers = [
+        Layer('light', 'shape', 'Light', 376, 55)
+          ..w = 36
+          ..h = 60
+          ..fill = 0xffffffff
+          ..blur = 38
+          ..extra['stretchX'] = 1.7,
+        panel()
+          ..x = 391
+          ..y = 68
+          ..glass = 54
+          ..w = 104,
+      ];
+    p.extra.addAll({'bloomAmount': .8, 'bloomRadius': 54.0});
+    final engine = StudioRenderer(p, {});
+    Future<img.Image> atScale(bool tiled) async => img.decodePng(
+      await renderStudioPng(1800, 440, (c) {
+        c.scale(4);
+        engine.paint(c);
+      }, forceTiled: tiled, halo: engine.rasterTileHalo(4, transparent: false)),
+    )!;
+    final full = await atScale(false), tiled = await atScale(true);
+    for (final y in [160, 220, 320, 383, 384, 385, 402]) {
+      for (final x in [1500, 1534, 1535, 1536, 1537, 1582]) {
+        expect(tiled.getPixel(x, y).r, closeTo(full.getPixel(x, y).r, 2),
+          reason: 'near a 4× tile boundary at ($x,$y)');
+      }
+    }
   });
 
   test('tiled PNG uses the same glass sample across a tile boundary', () async {

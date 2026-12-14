@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 double _unit(num x)=>x.clamp(0,1).toDouble();
@@ -15,19 +16,100 @@ class PhotoOptics{
   factory PhotoOptics.fromJson(dynamic raw)=>PhotoOptics(distortion:_num(raw,'distortion',0,-.6,.6),zoom:_num(raw,'zoom',1,1,2),aberration:_num(raw,'aberration',0,-.04,.04),blur:_num(raw,'blur',0,0,1),centerX:_num(raw,'centerX',.5,0,1),centerY:_num(raw,'centerY',.5,0,1),mode:raw is Map&&raw['mode']=='Spin'?'Spin':'Zoom',transparent:raw is Map&&raw['transparent']==true);
 }
 typedef Rgba=(double,double,double,double);
+// A bounded multiresolution filter for motion trails. Pixels in the pyramid
+// are premultiplied so clear parts of a PNG cannot leave coloured fringes.
+class _MotionMip {
+  _MotionMip(this.width,this.height):pixels=Uint8List(width*height*4);
+  final int width,height;
+  final Uint8List pixels;
+
+  factory _MotionMip.halfImage(img.Image image){
+    // Keep only the reduced levels; the original already occupies memory.
+    final result=_MotionMip((image.width+1)~/2,(image.height+1)~/2);
+    var i=0;
+    for(var y=0;y<result.height;y++){
+      for(var x=0;x<result.width;x++){
+        final left=2*x,right=math.min(left+1,image.width-1);
+        final top=2*y,bottom=math.min(top+1,image.height-1);
+        double r=0,g=0,b=0,a=0;
+        void add(int x,int y){
+          final p=image.getPixel(x,y),weight=p.aNormalized.toDouble()*63.75;
+          r+=p.rNormalized*weight;g+=p.gNormalized*weight;b+=p.bNormalized*weight;a+=weight;
+        }
+        add(left,top);add(right,top);add(left,bottom);add(right,bottom);
+        result.pixels[i++]=r.round();result.pixels[i++]=g.round();
+        result.pixels[i++]=b.round();result.pixels[i++]=a.round();
+      }
+    }
+    return result;
+  }
+
+  _MotionMip half(){
+    final next=_MotionMip((width+1)~/2,(height+1)~/2);
+    for(var y=0;y<next.height;y++){
+      final top=2*y*width,bottom=math.min(2*y+1,height-1)*width;
+      for(var x=0;x<next.width;x++){
+        final left=2*x,right=math.min(left+1,width-1);
+        final a=(top+left)*4,b=(top+right)*4,c=(bottom+left)*4,d=(bottom+right)*4;
+        final dest=(y*next.width+x)*4;
+        for(var k=0;k<4;k++){
+          next.pixels[dest+k]=(pixels[a+k]+pixels[b+k]+pixels[c+k]+pixels[d+k]+2)~/4;
+        }
+      }
+    }
+    return next;
+  }
+
+  Rgba sample(double x,double y,int level){
+    final scale=1<<level;
+    // Level N texel centres are at (2^N - 1)/2 in the original image.
+    x=((x+.5)/scale-.5).clamp(0.0,width-1.0).toDouble();
+    y=((y+.5)/scale-.5).clamp(0.0,height-1.0).toDouble();
+    final ix=x.floor(),iy=y.floor(),jx=math.min(ix+1,width-1),jy=math.min(iy+1,height-1);
+    final fx=x-ix,fy=y-iy;
+    final a=(iy*width+ix)*4,b=(iy*width+jx)*4,c=(jy*width+ix)*4,d=(jy*width+jx)*4;
+    final wa=(1-fx)*(1-fy)/255,wb=fx*(1-fy)/255,wc=(1-fx)*fy/255,wd=fx*fy/255;
+    double read(int k)=>pixels[a+k]*wa+pixels[b+k]*wb+pixels[c+k]*wc+pixels[d+k]*wd;
+    return (read(0),read(1),read(2),read(3));
+  }
+}
+
 class OpticalSampler{
   OpticalSampler(this.source,this.options):cx=(source.width-1)*options.centerX,cy=(source.height-1)*options.centerY,extent=math.max(1.0,math.sqrt(source.width*source.width+source.height*source.height)/2){
-    final count=options.blur==0?1:5;
-    for(var i=0;i<count;i++){
-      final t=count==1?0.0:i/(count-1)-.5,a=t*options.blur*.65;
-      taps.add(options.mode=='Spin'?(math.cos(a),math.sin(a)):(1+t*options.blur*.65,0.0));
+    if(options.blur<=0)return;
+    for(var count=3;count<=_maxTaps;count+=2){
+      _kernels[count]=List.generate(count,(i){
+        // Midpoint-sampled, rounded exposure profile: no hard copies at the ends.
+        final t=(i+.5)/count-.5,a=t*options.blur*.65;
+        final weight=math.exp(-10*t*t);
+        return options.mode=='Spin'?(math.cos(a),math.sin(a),weight):(1+a,0.0,weight);
+      });
+      _weights[count]=_kernels[count]!.fold(0.0,(sum,t)=>sum+t.$3);
     }
   }
+  static const _maxTaps=21;
   final img.Image source;final PhotoOptics options;final double cx,cy,extent;
-  final taps=<(double,double)>[];
-  Rgba _read(double x,double y){
+  final _kernels=<int,List<(double,double,double)>>{};
+  final _weights=<int,double>{};
+  final _mips=<_MotionMip>[];
+
+  bool _outside(double x,double y)=>x<0||y<0||x>source.width-1||y>source.height-1;
+
+  Rgba _read(double x,double y,int level,double mix){
+    if(options.transparent&&_outside(x,y))return (0,0,0,0);
+    if(level==0&&mix==0)return _readOriginal(x,y);
+    while(_mips.length<level+(mix>0?1:0)){
+      _mips.add(_mips.isEmpty?_MotionMip.halfImage(source):_mips.last.half());
+    }
+    final low=level==0?_readOriginal(x,y):_mips[level-1].sample(x,y,level);
+    if(mix==0)return low;
+    final high=_mips[level].sample(x,y,level+1);
+    return (low.$1+(high.$1-low.$1)*mix,low.$2+(high.$2-low.$2)*mix,
+      low.$3+(high.$3-low.$3)*mix,low.$4+(high.$4-low.$4)*mix);
+  }
+
+  Rgba _readOriginal(double x,double y){
     final maxX=(source.width-1).toDouble(),maxY=(source.height-1).toDouble();
-    if(options.transparent&&(x<0||y<0||x>maxX||y>maxY))return (0,0,0,0);
     x=x.clamp(0,maxX).toDouble();y=y.clamp(0,maxY).toDouble();
     final ix=x.floor(),iy=y.floor(),jx=math.min(ix+1,source.width-1),jy=math.min(iy+1,source.height-1),fx=x-ix,fy=y-iy;
     double r=0,g=0,b=0,a=0;
@@ -37,25 +119,38 @@ class OpticalSampler{
       a+=w;r+=p.rNormalized*w;g+=p.gNormalized*w;b+=p.bNormalized*w;
     }
     add(ix,iy,(1-fx)*(1-fy));add(jx,iy,fx*(1-fy));add(ix,jy,(1-fx)*fy);add(jx,jy,fx*fy);
-    return a<=0?(0,0,0,0):(r/a,g/a,b/a,a);
+    return (r,g,b,a);
   }
+
   Rgba sample(int x,int y){
     final dx=(x-cx)/options.zoom,dy=(y-cy)/options.zoom,rr=(dx*dx+dy*dy)/(extent*extent);
     final factor=math.max(.05,1+options.distortion*rr),bx=dx*factor,by=dy*factor;
+    final trail=options.blur==0?0.0:math.sqrt(bx*bx+by*by)*options.blur*.65;
+    final count=trail<=.5?1:math.min(_maxTaps,math.max(3,2*(trail/2.5).ceil()+1));
+    // Adjacent taps cover one another, even for long trails on full-size photos.
+    // Blend adjacent mip levels to avoid hard bands as radius increases.
+    final lod=count==1?0.0:math.max(0.0,math.log(math.max(1.0,trail/count*1.35))/math.ln2);
+    final level=lod.floor(),mix=lod-level;
     double r=0,g=0,b=0,a=0;
-    for(final tap in taps){
-      final px=bx*tap.$1-by*tap.$2,py=bx*tap.$2+by*tap.$1;
-      final base=_read(cx+px,cy+py);
+    void accumulate(double px,double py,double weight){
+      final base=_read(cx+px,cy+py,level,mix);
       var red=base.$1,blue=base.$3;
       if(options.aberration!=0&&base.$4>0){
         final plus=1+options.aberration,minus=1-options.aberration;
-        final rp=_read(cx+px*plus,cy+py*plus),bp=_read(cx+px*minus,cy+py*minus);
-        if(rp.$4>0)red=rp.$1;
-        if(bp.$4>0)blue=bp.$3;
+        final rp=_read(cx+px*plus,cy+py*plus,level,mix),bp=_read(cx+px*minus,cy+py*minus,level,mix);
+        if(rp.$4>0)red=rp.$1/rp.$4*base.$4;
+        if(bp.$4>0)blue=bp.$3/bp.$4*base.$4;
       }
-      a+=base.$4;r+=red*base.$4;g+=base.$2*base.$4;b+=blue*base.$4;
+      a+=base.$4*weight;r+=red*weight;g+=base.$2*weight;b+=blue*weight;
     }
-    return a<=0?(0,0,0,0):(r/a,g/a,b/a,a/taps.length);
+    if(count==1){
+      accumulate(bx,by,1);
+    }else{
+      for(final tap in _kernels[count]!){
+        accumulate(bx*tap.$1-by*tap.$2,bx*tap.$2+by*tap.$1,tap.$3);
+      }
+    }
+    return a<=0?(0,0,0,0):(r/a,g/a,b/a,_unit(a/(_weights[count]??1)));
   }
 }
 class PhotoBalance{
