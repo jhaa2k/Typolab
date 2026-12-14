@@ -73,6 +73,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Use fixed Android signing tools
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          if [[ ! -x "$sdk/build-tools/36.0.0/apksigner" || ! -x "$sdk/build-tools/36.0.0/aapt2" ]]; then
+            sdkmanager --sdk_root="$sdk" 'build-tools;36.0.0'
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: stable-signing-input
