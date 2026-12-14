@@ -10,6 +10,16 @@ void main() {
     expect(matchesStudioProperty('Typography', 'photo mask'), isFalse);
   });
 
+  test('search points to consolidated controls, not their former sections', () {
+    expect(matchesStudioProperty('Stroke & outline', 'gradient stroke'), isTrue);
+    expect(matchesStudioProperty('Fill & gradient', 'gradient stroke'), isFalse);
+    expect(matchesStudioProperty('Shape geometry', 'corner radius'), isTrue);
+    expect(matchesStudioProperty('Non-destructive crop', 'corner radius'), isTrue);
+    expect(matchesStudioProperty('Erase & restore', 'background cutout'), isTrue);
+    expect(matchesStudioProperty('3D typography', 'extrusion twist'), isTrue);
+    expect(matchesStudioProperty('Reflection', 'mirror blur'), isTrue);
+  });
+
   test('QR recovery is selectable and invalid stored names fall back', () {
     const content = 'https://example.com/editable-qr-studio';
     final low = studioQrImage(content, 'Low');

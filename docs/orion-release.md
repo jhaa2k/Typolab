@@ -43,6 +43,21 @@ release stays available until the first production release is ready.
    `TYPOLAB_SIGNER_SHA256` (environment variable; SHA-256 of the DER public
    signing certificate).
 
+## Existing installs and local data
+
+Keep the installed app until a matching-signer update or a verified backup is
+ready. A newer version code does not override a different signing certificate.
+An in-place update of an older test install requires its exact original private
+signing key (or a supported lineage authorized with that key). A certificate
+from an old public APK cannot reconstruct the private key.
+
+For different-signer installs, export each editable project as a `.tlp` outside
+the app before removing anything. Check that the files exist and can be
+reopened, preferably on a separate device or test environment. Project files
+are not a full settings/history backup. Do not uninstall if a required project
+cannot be exported. Once on the owner-signed stable track, continue with the
+same signer and increasing version codes to keep app data during updates.
+
 ## Verify and promote
 
 1. **Actions → TypoLab Android (stable) → Run workflow → main**. Leave

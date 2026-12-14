@@ -27,6 +27,7 @@ import 'studio_area_selection.dart';
 import 'studio_qr.dart';
 import 'studio_font_catalog.dart';
 import 'studio_glass.dart';
+import 'studio_film_grain.dart';
 
 class StudioRenderer {
   StudioRenderer(this.project,this.images,{this.preview=false,this.previewZoom=1});
@@ -524,13 +525,9 @@ class StudioRenderer {
     }else{_paintArtwork(c,r,alphaBackground);}
     final vig=project.number('vignette',0,0,1);
     if(vig>0)c.drawRect(r,Paint()..blendMode=BlendMode.srcATop..shader=ui.Gradient.radial(r.center,math.sqrt(r.width*r.width+r.height*r.height)/2,[Colors.transparent,Colors.transparent,Color(project.color('vignetteColor',0xff000000)).withOpacity(vig)],[0,project.number('vignetteMid',.55,0,.95),1]));
-    final grain=project.number('grain',0,0,1);
-    if(grain>0){
-      c.saveLayer(r,Paint()..blendMode=BlendMode.srcATop);
-      final rng=math.Random(137),step=math.max(project.number('grainSize',2,1,20),math.sqrt(r.width*r.height/(preview?3000:20000)));
-      final dot=Paint();for(double y=0;y<r.height;y+=step){for(double x=0;x<r.width;x+=step){final v=rng.nextInt(256);dot.color=Color.fromARGB((grain*80).round(),v,project.flag('colorGrain')?rng.nextInt(256):v,project.flag('colorGrain')?rng.nextInt(256):v);c.drawRect(Rect.fromLTWH(x,y,step,step),dot);}}
-      c.restore();
-    }
+    paintStudioFilmGrain(c,r,amount:project.number('grain',0,0,1),
+      size:project.number('grainSize',2,1,20),colored:project.flag('colorGrain'),
+      previewZoom:preview?previewZoom:null);
     final scan=project.number('scanlines',0,0,1);
     if(scan>0){final p=Paint()..color=Colors.black.withOpacity(scan)..blendMode=BlendMode.srcATop;for(double y=0;y<r.height;y+=project.number('scanSpacing',10,2,100))c.drawRect(Rect.fromLTWH(0,y,r.width,1),p);}
     final halftone=project.number('halftone',0,0,1);

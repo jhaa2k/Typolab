@@ -128,7 +128,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('4320 × 5400 pixels'), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Save to device'));
+    await tester.tap(find.byKey(const ValueKey('save-export')));
     await tester.pumpAndSettle();
     expect(answer, ('PNG', 4320, 5400, 95, false, 300.0, false));
   });

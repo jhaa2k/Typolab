@@ -50,12 +50,10 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
     final mq = MediaQuery.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final width = _custom
-        ? int.tryParse(_w.text) ?? 0
-        : (widget.width * _scale).round();
-    final height = _custom
-        ? int.tryParse(_h.text) ?? 0
-        : (widget.height * _scale).round();
+    final width =
+        _custom ? int.tryParse(_w.text) ?? 0 : (widget.width * _scale).round();
+    final height =
+        _custom ? int.tryParse(_h.text) ?? 0 : (widget.height * _scale).round();
     final valid = validStudioOutput(width, height, format: _format);
     final batchValid = validStudioOutput(width, height, format: 'PNG');
     final limit = studioOutputPixelLimit(_format) ~/ 1000000;
@@ -69,32 +67,66 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
     const scrollPadding = EdgeInsetsDirectional.fromSTEB(16, 10, 16, 6);
 
     void submit(String format) => Navigator.of(context).pop((
-      format,
-      width,
-      height,
-      _quality.round(),
-      format == 'JPG' ? false : _transparent,
-      _dpi,
-      format != 'Batch' && _share,
-    ));
+          format,
+          width,
+          height,
+          _quality.round(),
+          format == 'JPG' ? false : _transparent,
+          _dpi,
+          format != 'Batch' && _share,
+        ));
 
     Widget choice(String label, bool selected, VoidCallback? tap) => ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      showCheckmark: false,
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-      labelPadding: const EdgeInsets.symmetric(horizontal: 3),
-      onSelected: tap == null ? null : (_) => tap(),
-    );
+          label: Text(label),
+          selected: selected,
+          showCheckmark: false,
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          labelPadding: const EdgeInsets.symmetric(horizontal: 3),
+          onSelected: tap == null ? null : (_) => tap(),
+        );
 
     Widget toggle(String title, bool value, ValueChanged<bool> change) =>
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          visualDensity: VisualDensity.compact,
-          title: Text(title),
-          value: value,
-          onChanged: change,
+        ListTileTheme(
+          data: ListTileTheme.of(context).copyWith(
+            minTileHeight: 48,
+            minVerticalPadding: 4,
+          ),
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            title: Text(title),
+            value: value,
+            onChanged: change,
+          ),
+        );
+
+    Widget actions() => Row(
+          children: [
+            IconButton.outlined(
+              tooltip: 'Batch export',
+              onPressed: batchValid ? () => submit('Batch') : null,
+              icon: const Icon(Icons.collections_outlined, size: 20),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Tooltip(
+                message: 'Save to device',
+                child: FilledButton.icon(
+                  key: const ValueKey('save-export'),
+                  onPressed: valid ? () => submit(_format) : null,
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                  icon: const Icon(Icons.download_outlined, size: 19),
+                  label: const Text(
+                    'Save',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
 
     Widget field(String name, TextEditingController controller) =>
@@ -158,9 +190,11 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
                         decoration: const InputDecoration(
                           labelText: 'Format',
                           isDense: true,
-                          prefixIcon: Icon(
-                            Icons.insert_drive_file_outlined,
-                            size: 18,
+                          contentPadding: EdgeInsetsDirectional.fromSTEB(
+                            12,
+                            8,
+                            8,
+                            8,
                           ),
                         ),
                         items: _formats.entries
@@ -319,11 +353,7 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
                         _share,
                         (value) => setState(() => _share = value),
                       ),
-                      if (maxHeight < 110)
-                        FilledButton(
-                          onPressed: valid ? () => submit(_format) : null,
-                          child: const Text('Save to device'),
-                        ),
+                      if (maxHeight < 110) actions(),
                     ],
                   ),
                 ),
@@ -332,33 +362,7 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
                 const Divider(height: 1),
                 Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 8),
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: OutlinedButton(
-                          onPressed: batchValid ? () => submit('Batch') : null,
-                          child: const Text(
-                            'Batch export',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.icon(
-                          key: const ValueKey('save-export'),
-                          onPressed: valid ? () => submit(_format) : null,
-                          icon: const Icon(Icons.download_outlined, size: 19),
-                          label: const Text(
-                            'Save to device',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: actions(),
                 ),
               ],
             ],

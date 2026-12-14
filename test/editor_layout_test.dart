@@ -67,6 +67,35 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Shape stroke has one width and corner controls live in Objects', (tester) async {
+    await openEditor(tester,const Size(300,700),scale:1.6);
+    await tester.tap(find.byTooltip('Add object'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField,'Find a tool'),'glass shape');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Glass shape'));
+    await tester.pumpAndSettle();
+    Future<void> select(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    await select(find.byKey(const ValueKey('nav-Style')));
+    expect(find.text('Stroke pattern'),findsNothing);
+    expect(find.text('Gradient stroke'),findsNothing);
+    await select(find.text('Stroke & outline'));
+    await select(find.text('Gradient outline'));
+    expect(find.text('Width'),findsOneWidget);
+    expect(find.text('Start color'),findsOneWidget);
+    expect(find.text('End color'),findsOneWidget);
+    expect(find.text('Corner radius'),findsNothing);
+    await select(find.byKey(const ValueKey('nav-Objects')));
+    await select(find.text('Shape geometry'));
+    expect(find.text('Corner radius'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Move uses compact icon-only alignment at narrow width', (tester) async {
     await openEditor(tester,const Size(280,620),scale:1.6);
     final move=find.byKey(const ValueKey('nav-Move'));
@@ -605,7 +634,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('4×'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save to device'));
+    await tester.tap(find.byKey(const ValueKey('save-export')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds:450));
     // Pump the widget clock while native raster and file futures finish in
@@ -652,7 +681,7 @@ void main() {
     await tester.pumpAndSettle();
     final quality=tester.widget<Text>(find.textContaining('Quality · ')).data!.split(' · ').last;
     expect(quality,isNot('95%'));
-    final batch=find.text('Batch export');
+    final batch=find.byTooltip('Batch export');
     await tester.ensureVisible(batch);
     await tester.tap(batch);
     await tester.pumpAndSettle();

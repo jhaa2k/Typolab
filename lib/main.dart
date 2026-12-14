@@ -786,7 +786,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Widget title(String s)=>Padding(padding:const EdgeInsets.only(top:12,bottom:8),child:Text(s.toUpperCase(),style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.4,color:Theme.of(context).colorScheme.onSurfaceVariant)));
   Widget card(String name,List<Widget> Function() buildChildren){
     if(currentPropertyQuery.isNotEmpty&&!matchesStudioProperty(name,currentPropertyQuery))return const SizedBox.shrink();
-    const defaults = {'Text':'Typography','Projects':'My projects','Objects':'Shapes','Canvas':'Canvas size','Finish':'Master color grading','Move':'Position & alignment','Style':'Fill & gradient','FX':'Compositing','Setup':'App settings'};
+    final defaults = {'Text':'Typography','Projects':'My projects','Objects':'Shapes','Canvas':'Canvas size','Finish':'Master color grading','Move':'Position & alignment','Style':active?.type=='image'?'Fill opacity':'Fill & gradient','FX':'Compositing','Setup':'App settings'};
     final expanded = (openSections.containsKey(panel) ? openSections[panel] : defaults[panel]) == name;
     final section = panel;
     final colors=Theme.of(context).colorScheme;
@@ -1203,11 +1203,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       range('Size',l.size,20,600,(e,v)=>e.size=v,reset:150),
     ]),
     if(['text','sticker','shape','image'].contains(l.type))card('Fill opacity',()=>[extraRange(l,'Fill opacity','fillOpacity',1,0,1),const Text('Changes the face or image without fading its outlines and outer effects.',style:TextStyle(fontSize:12))]),
-    card('Fill & gradient',()=>[colorButton('Primary color',l.fill,(v)=>update((e){e.fill=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),
+    if(l.type!='image')card('Fill & gradient',()=>[colorButton('Primary color',l.fill,(v)=>update((e){e.fill=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),
       if(l.type!='qr'&&l.type!='brush')toggle('Gradient',l.gradient,(v)=>update((e)=>e.gradient=v)),
       if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e){e.fill2=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep','Mesh','Freeform'],(v)=>update((e)=>e.extra['gradientType']=v)),if(l.option('gradientType','Linear')=='Mesh')...[for(final item in [('Top left','meshTL',l.fill),('Top right','meshTR',l.fill2),('Bottom left','meshBL',0xfffa74bb),('Bottom right','meshBR',0xff3a66f6)])colorButton(item.$1,l.color(item.$2,item.$3),(v)=>update((e)=>e.extra[item.$2]=v))]else if(l.option('gradientType','Linear')=='Freeform')...[button('Edit gradient points',Icons.gradient,l.locked?null:()=>freeformDialog(l)),extraRange(l,'Blend falloff','freeformPower',2,1,5)]else...[button('Edit color stops',Icons.gradient,()=>gradientDialog(l)),extraRange(l,'Center X','gradientX',.5,0,1),extraRange(l,'Center Y','gradientY',.5,0,1),extraRange(l,'Spread','gradientSpread',1,.1,3),pick('Repeat',l.option('gradientRepeat','Clamp'),['Clamp','Repeat','Mirror'],(v)=>update((e)=>e.extra['gradientRepeat']=v))]],
-      range('Stroke',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),colorButton('Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
-      if(l.type=='image'||l.type=='shape'&&l.shape=='Rectangle')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
+    ]),
     if(['text','shape','sticker'].contains(l.type))card('Material studio',()=>[
       pick('Surface',l.option('materialType','None'),materialNames,(v)=>update((e)=>e.extra['materialType']=v)),
       if(hasMaterial(l))...[
@@ -1242,19 +1241,39 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       ],
     ]),
     if(l.type=='text'||l.type=='shape'||l.type=='sticker')card('Image texture',()=>[button(l.option('texture','').isEmpty?'Import texture':'Replace texture',Icons.texture,()=>chooseTexture(l)),if(l.option('texture','').isNotEmpty)...[extraRange(l,'Scale','textureScale',1,.1,5),extraRange(l,'Offset X','textureX',0,-1,1),extraRange(l,'Offset Y','textureY',0,-1,1),extraRange(l,'Rotation','textureRotate',0,-180,180),button('Remove texture',Icons.close,()=>update((e)=>e.extra.remove('texture')))] ]),
-    if(l.type=='shape'||l.type=='image'||l.type=='brush')card('Stroke pattern',()=>[
-      if(supportsBackdropGlass(l))pick('Stroke alignment',l.option('shapeStrokeAlign','Center'),['Center','Inside','Outside'],(v)=>update((e)=>e.extra['shapeStrokeAlign']=v)),
-      toggle('Dashed stroke',l.flag('dashed'),(v)=>update((e)=>e.extra['dashed']=v)),if(l.flag('dashed'))...[extraRange(l,'Dash length','dashLength',24,2,200),extraRange(l,'Gap length','dashGap',12,2,200),extraRange(l,'Dash offset','dashOffset',0,0,400)],pick('Line cap',l.option('lineCap','Round'),['Round','Butt','Square'],(v)=>update((e)=>e.extra['lineCap']=v))]),
-    if(['text','sticker','shape','image'].contains(l.type))card('Gradient stroke',()=>[toggle('Gradient outline',l.flag('strokeGradient'),(v)=>update((e){e.extra['strokeGradient']=v;if(v&&e.stroke==0)e.stroke=4;})),if(l.flag('strokeGradient'))...[range('Width',l.stroke,0,40,(e,v)=>e.stroke=v,reset:4),colorButton('Start color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),colorButton('End color',l.color('strokeGradientEnd',0xffb9f56a),(v)=>update((e)=>e.extra['strokeGradientEnd']=v)),extraRange(l,'Angle','strokeGradientAngle',0,0,360)]]),
+    card('Stroke & outline',()=>[
+      if(l.type=='brush')range('Brush size',l.stroke,1,100,(e,v)=>e.stroke=v,reset:12)
+      else range('Width',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),
+      if(l.type!='brush')colorButton(l.flag('strokeGradient')?'Start color':'Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
+      if(supportsBackdropGlass(l))pick('Alignment',l.option('shapeStrokeAlign','Center'),['Center','Inside','Outside'],(v)=>update((e)=>e.extra['shapeStrokeAlign']=v)),
+      if(['text','sticker','shape','image'].contains(l.type))...[
+        toggle('Gradient outline',l.flag('strokeGradient'),(v)=>update((e){e.extra['strokeGradient']=v;if(v&&e.stroke==0)e.stroke=4;})),
+        if(l.flag('strokeGradient'))...[
+          colorButton('End color',l.color('strokeGradientEnd',0xffb9f56a),(v)=>update((e)=>e.extra['strokeGradientEnd']=v)),
+          extraRange(l,'Gradient angle','strokeGradientAngle',0,0,360),
+        ],
+      ],
+      if(['shape','image','brush'].contains(l.type))...[
+        toggle('Dashed stroke',l.flag('dashed'),(v)=>update((e)=>e.extra['dashed']=v)),
+        if(l.flag('dashed'))...[
+          extraRange(l,'Dash length','dashLength',24,2,200),
+          extraRange(l,'Gap length','dashGap',12,2,200),
+          extraRange(l,'Dash offset','dashOffset',0,0,400),
+        ],
+        pick('Line cap',l.option('lineCap','Round'),['Round','Butt','Square'],(v)=>update((e)=>e.extra['lineCap']=v)),
+      ],
+    ]),
     if(l.type!='brush'&&l.type!='qr')card('Multi-stroke',()=>[pick('Join',['Miter','Round','Bevel'][l.number('join',0,0,2).round()],['Miter','Round','Bevel'],(v)=>update((e)=>e.extra['join']=['Miter','Round','Bevel'].indexOf(v))),...effectRows(l,'outlines'),button('Add outline',Icons.add,()=>addEffect('outlines'))]),
     if(l.type=='shape'||(l.type=='text'||l.type=='sticker')&&(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle'||l.text.contains('\n')||stickerById(l.shape)!=null))card('Inner lighting',()=>[extraRange(l,'Highlight','innerHighlight',0,0,1),extraRange(l,'Shadow','innerShade',0,0,1),extraRange(l,'Edge width','innerWidth',8,1,50),extraRange(l,'Angle','innerAngle',135,0,360),extraRange(l,'Softness','innerSoftness',3,0,20),colorButton('Highlight color',l.color('innerLightColor',0xffffffff),(v)=>update((e)=>e.extra['innerLightColor']=v)),colorButton('Shadow color',l.color('innerShadeColor',0xff000000),(v)=>update((e)=>e.extra['innerShadeColor']=v))]),
     if(['text','sticker','shape'].contains(l.type))card('Long shadow',()=>[extraRange(l,'Length','longShadowLength',0,0,160),extraRange(l,'Direction','longShadowAngle',135,0,360),extraRange(l,'Opacity','longShadowOpacity',.8,0,1),colorButton('Shadow color',l.color('longShadowColor',0xff000000),(v)=>update((e)=>e.extra['longShadowColor']=v))]),
     card('Shadow',()=>[range('Softness',l.shadow,0,100,(e,v)=>e.shadow=v,reset:0),range('Offset X',l.shadowX,-150,150,(e,v)=>e.shadowX=v,reset:0),range('Offset Y',l.shadowY,-150,150,(e,v)=>e.shadowY=v,reset:0),colorButton('Shadow color',l.shadowColor,(v)=>update((e)=>e.shadowColor=v))]),
     if(l.type=='text'||l.type=='sticker')card('Multiple shadows & glow',()=>[...effectRows(l,'shadows'),button('Add shadow',Icons.add,()=>addEffect('shadows')),extraRange(l,'Glow radius','glow',0,0,100),extraRange(l,'Glow opacity','glowOpacity',.8,0,1),colorButton('Glow color',l.color('glowColor',0xffb9f56a),(v)=>update((e)=>e.extra['glowColor']=v))]),
-    if(l.type=='text'||l.type=='sticker')card('Reflection',()=>[toggle('Enable reflection',l.flag('reflection'),(v)=>update((e)=>e.extra['reflection']=v)),extraRange(l,'Opacity','reflectionOpacity',.35,0,1),extraRange(l,'Offset','reflectionOffset',12,-200,500),extraRange(l,'Fade','reflectionFade',100,1,600)]),
-    if(l.type=='text'||l.type=='sticker')card('Reflection shaping',()=>[
-      if(!l.flag('reflection'))const Text('Enable Reflection first.'),
+    if(l.type=='text'||l.type=='sticker')card('Reflection',()=>[
+      toggle('Enable reflection',l.flag('reflection'),(v)=>update((e)=>e.extra['reflection']=v)),
       if(l.flag('reflection'))...[
+        extraRange(l,'Opacity','reflectionOpacity',.35,0,1),
+        extraRange(l,'Offset','reflectionOffset',12,-200,500),
+        extraRange(l,'Fade','reflectionFade',100,1,600),
         extraRange(l,'Horizontal offset','pxReflectionX',0,-400,400),
         extraRange(l,'Vertical size','pxReflectionScale',1,.15,2),
         extraRange(l,'Reflection blur','pxReflectionBlur',0,0,30),
@@ -1264,9 +1283,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         extraRange(l,'Fade curve','pxReflectionFadeCurve',1,.25,4),
       ],
     ]),
-    if(l.type=='text'||l.type=='sticker')card('Extrusion shaping',()=>[
-      if(l.depth<1)const Text('Set Extrusion depth above zero in 3D typography.'),
+    if(l.type=='text'||l.type=='sticker')card('3D typography',()=>[
+      range('Tilt X',l.tiltX,-60,60,(e,v){e.tiltX=v;if(v!=0)e.extra.remove('perspectiveQuad');},reset:0),
+      range('Tilt Y',l.tiltY,-60,60,(e,v){e.tiltY=v;if(v!=0)e.extra.remove('perspectiveQuad');},reset:0),
+      range('Extrusion depth',l.depth,0,60,(e,v)=>e.depth=v,reset:0),
       if(l.depth>=1)...[
+        range('Light direction',l.light,0,360,(e,v)=>e.light=v,reset:135),
+        colorButton('Depth color',l.depthColor,(v)=>update((e)=>e.depthColor=v)),
         toggle('Separate depth direction',l.flag('pxDepthSeparate'),(v)=>update((e)=>e.extra['pxDepthSeparate']=v)),
         if(l.flag('pxDepthSeparate'))extraRange(l,'Depth direction','pxDepthAngle',135,0,360),
         extraRange(l,'Depth color mix','pxDepthFade',.4,0,1),
@@ -1276,7 +1299,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         extraRange(l,'Step spacing','pxDepthSpacing',1,1,8),
       ],
     ]),
-    if(l.type=='text'||l.type=='sticker')card('3D typography',()=>[range('Extrusion depth',l.depth,0,60,(e,v)=>e.depth=v,reset:0),range('Tilt X',l.tiltX,-60,60,(e,v){e.tiltX=v;if(v!=0)e.extra.remove('perspectiveQuad');},reset:0),range('Tilt Y',l.tiltY,-60,60,(e,v){e.tiltY=v;if(v!=0)e.extra.remove('perspectiveQuad');},reset:0),range('Light direction',l.light,0,360,(e,v)=>e.light=v,reset:135),colorButton('Depth color',l.depthColor,(v)=>update((e)=>e.depthColor=v))])
   ]);
   Widget layerToneProjectPanel(Layer l)=>card('Layer duotone',()=>[
     Wrap(spacing:6,runSpacing:6,children:[
@@ -1378,7 +1400,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         l.locked?null:(name)=>update((e){if(name=='Original'){e.extra.remove('photoPreset');}else{e.extra['photoPreset']=name;}})),
       if(l.option('photoPreset','Original')!='Original')extraRange(l,'Filter intensity','photoIntensity',1,0,1),
     ]),
-    if(l.type=='image')card('Image processing',()=>[button('Remove background color',Icons.auto_fix_high,()=>cutoutDialog(l)),const Text('Offline color-based removal. For complex backgrounds, use the original image or a transparent PNG.',style:TextStyle(fontSize:12)),button('Restore original image',Icons.restore,()=>update((e){final original=e.option('originalAsset','');if(original.isNotEmpty&&p.assets.containsKey(original)){e.asset=original;e.extra.remove('originalAsset');}}))]),
     if(l.type=='shape'||l.type=='image')card('Depth & lighting',()=>[extraRange(l,'Depth','objectDepth',0,0,50),extraRange(l,'Light direction','objectLight',135,0,360),colorButton('Side color',l.color('objectSide',0xff353b40),(v)=>update((e)=>e.extra['objectSide']=v)),extraRange(l,'Edge highlight','edgeLight',0,0,1)]),
     if(l.type=='image')card('Photo palette',()=>[button('Extract colors',Icons.palette_outlined,()=>openColorLab(photo:true))]),
     if(l.type=='image')card('Tone studio',()=>[button('Color, detail & retouch',Icons.tune,l.locked?null:()=>openToneStudio(l)),if(l.asset==l.option('toneOutput','')&&l.option('toneSource','').isNotEmpty)button('Reset tone adjustment',Icons.restart_alt,l.locked?null:()=>resetTone(l)),const Text('Reopen the saved recipe to edit from its unmodified source.',style:TextStyle(fontSize:12))]),
@@ -1455,12 +1476,16 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     button('Reset QR colors',Icons.restart_alt,l.locked?null:()=>update((e){e.fill=0xff000000;e.fill2=0xffffffff;})),
     const Text('Use dark ink on a light background. Test scanning after export.',style:TextStyle(fontSize:12)),
   ]);
+  List<Widget> cornerControls(Layer l)=>[
+    range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),
+    for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500),
+  ];
   Widget shapesPanel()=>PropertyGrid(children:[
     if(active?.type=='qr')qrProperties(active!),
     if(active?.type=='image')row([
       button('Crop',Icons.crop,()=>showPanel('Objects',section:'Non-destructive crop')),
       button('Mask',Icons.layers_outlined,()=>showPanel('Objects',section:'Erase & restore')),
-      button('Photo effects',Icons.photo_filter,()=>showPanel('FX',section:'Photo Lab')),
+      button('Photo effects',Icons.photo_filter,()=>showPanel('FX',section:'Color adjustment')),
     ]),
     card('Shapes',()=>[
       Text('${studioShapes.length} editable vector shapes'),
@@ -1479,7 +1504,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     if(active?.type=='shape'&&active!.shape=='Boolean path')card('Boolean geometry',()=>[const Text('Combined contours remain vector geometry. Edit their fill, outline and transform in Style and Move.'),button('Export SVG geometry',Icons.file_download_outlined,exportVectorSelection)]),
     if(active?.type=='shape'&&active!.shape=='Custom path')card('Vector path',()=>[button('Edit anchor points',Icons.gesture,()=>pathEditor(active!)),const Text('Move anchors or edit independent incoming and outgoing handles.')]),
     if(active?.type=='image')card('Erase & restore',()=>[
-      button('Paint image mask',Icons.auto_fix_high,()=>maskEditor(active!)),
+      button('Remove background color',Icons.auto_fix_high,()=>cutoutDialog(active!)),
+      if(p.assets.containsKey(active!.option('originalAsset','')))
+        button('Restore original image',Icons.restore,()=>update((e){final original=e.option('originalAsset','');if(p.assets.containsKey(original)){e.asset=original;e.extra.remove('originalAsset');}})),
+      button('Paint image mask',Icons.brush_outlined,()=>maskEditor(active!)),
       button('Select area',Icons.select_all,()=>openAreaSelection(active!)),
       if(active!.extra['areaSelection']!=null)button('Clear area mask',Icons.close,()=>update((l)=>l.extra.remove('areaSelection'))),
       toggle('Invert mask',active!.flag('maskInvert'),(v)=>update((e)=>e.extra['maskInvert']=v)),
@@ -1487,12 +1515,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       button('Clear mask',Icons.restart_alt,()=>update((e){for(final k in ['maskStrokes','maskInvert','maskStrength'])e.extra.remove(k);})),
       const Text('Mask strength blends the mask with the untouched image. Inversion reveals erased regions. Original pixels are preserved.',style:TextStyle(fontSize:12)),
     ]),
-    if(active?.type=='image')card('Non-destructive crop',()=>[toggle('Fit image (contain)',active!.contain,(v)=>update((e)=>e.contain=v)),pick('Frame',active!.shape,['Rectangle','Circle','Star','Hexagon','Heart','Pill'],(v)=>update((e)=>e.shape=v)),extraRange(active!,'Crop zoom','cropScale',1,1,5),extraRange(active!,'Crop X','cropX',0,-1,1),extraRange(active!,'Crop Y','cropY',0,-1,1),button('Reset crop',Icons.restart_alt,()=>update((e){e.extra.remove('cropScale');e.extra.remove('cropX');e.extra.remove('cropY');e.shape='Rectangle';e.contain=false;}))]),
+    if(active?.type=='image')card('Non-destructive crop',()=>[toggle('Fit image (contain)',active!.contain,(v)=>update((e)=>e.contain=v)),pick('Frame',active!.shape,['Rectangle','Circle','Star','Hexagon','Heart','Pill'],(v)=>update((e)=>e.shape=v)),extraRange(active!,'Crop zoom','cropScale',1,1,5),extraRange(active!,'Crop X','cropX',0,-1,1),extraRange(active!,'Crop Y','cropY',0,-1,1),if(active!.shape=='Rectangle')...cornerControls(active!),button('Reset crop',Icons.restart_alt,()=>update((e){e.extra.remove('cropScale');e.extra.remove('cropX');e.extra.remove('cropY');e.shape='Rectangle';e.contain=false;}))]),
     if(active?.type=='shape')card('Shape geometry',(){
       final l=active!;
       final star=['Star','Burst','Star burst'].contains(l.shape), burst=l.shape!='Star';
       return [
         button('Replace ${l.shape}',Icons.swap_horiz,l.locked?null:()=>openVectorLibrary(stickers:false,replacing:l)),
+        if(l.shape=='Rectangle')...cornerControls(l),
         if(l.shape=='Polygon')range('Sides',l.number('polygonSides',6,3,24),3,24,(e,v)=>e.extra['polygonSides']=v.round(),reset:6,integer:true),
         if(l.shape=='Polygon'||star)extraRange(l,'Point angle','shapePointAngle',0,0,360),
         if(star)...[
@@ -1508,7 +1537,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         if(l.shape=='Trapezoid')extraRange(l,'Top inset','trapezoidInset',.20,0,.49),
         row([
           button('Size & transform',Icons.open_with,()=>showPanel('Move',section:'Transform')),
-          button('Fill & corners',Icons.palette_outlined,()=>showPanel('Style',section:'Fill & gradient')),
+          button('Fill & gradient',Icons.palette_outlined,()=>showPanel('Style',section:'Fill & gradient')),
           if(supportsBackdropGlass(l))button('Backdrop glass',Icons.blur_on,()=>showPanel('FX',section:'Backdrop glass')),
         ]),
       ];
@@ -1521,21 +1550,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     card('Performance',()=>[pick('Preview quality',p.extra['previewQuality'] is String?p.extra['previewQuality'] as String:'Balanced',['Fast','Balanced','High'],(v)=>change(()=>p.extra['previewQuality']=v)),const Text('Fast reduces expensive preview effects. Export always uses full quality.',style:TextStyle(fontSize:12))]),
     card('Quick guide',()=>[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:Theme.of(context).colorScheme.primary),title:Text(tip.$2),subtitle:Text(tip.$3))]),
     card('App settings',()=>[button('Open settings',Icons.settings_outlined,openStudioSettings,key:const ValueKey('open-settings'))]),
-    card('Tool library',()=>[
-      const Text('Fast access to 50+ professional editing tools, grouped by the workflow they improve.',style:TextStyle(fontSize:12)),
-      row([
-        button('Text tools',Icons.text_fields,()=>showPanel('Text')),
-        button('Canvas tools',Icons.crop_free,()=>showPanel('Canvas')),
-        button('Vector tools',Icons.polyline,()=>showPanel('Objects')),
-        button('Move tools',Icons.open_with,()=>showPanel('Move')),
-        button('Style tools',Icons.palette_outlined,()=>showPanel('Style')),
-        button('FX tools',Icons.tune,()=>showPanel('FX')),
-        button('Finish tools',Icons.auto_awesome,()=>showPanel('Finish')),
-        button('Project tools',Icons.folder_open,()=>showPanel('Projects')),
-        button('Command search',Icons.search,commandSearch),
-        button('Quick tools',Icons.widgets_outlined,quickTools),
-      ]),
-    ]),
   ]);
   Widget pick(String label,String value,List<String> values,ValueChanged<String> cb) =>
     selectValue<String>(label,value,values,(entry)=>entry,cb);
@@ -2014,7 +2028,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     card('Master color grading',()=>[for(final k in [('Brightness','brightness',100.0,0.0,200.0),('Contrast','contrast',100.0,0.0,200.0),('Saturation','saturation',100.0,0.0,200.0),('Hue','hue',0.0,-180.0,180.0),('Warmth','warmth',0.0,-100.0,100.0)])projectRange(k.$1,k.$2,k.$3,k.$4,k.$5),
       row([button('B&W',Icons.filter_b_and_w,()=>change(()=>p.extra['saturation']=0)),button('Vintage',Icons.filter_vintage,()=>change((){p.extra['warmth']=35;p.extra['saturation']=75;p.extra['contrast']=90;})),button('Reset grading',Icons.restart_alt,()=>change(()=>['brightness','contrast','saturation','hue','warmth'].forEach(p.extra.remove)))])]),
     card('Vignette',()=>[projectRange('Intensity','vignette',0,0,1),projectRange('Midpoint','vignetteMid',.55,0,.95),colorButton('Color',p.color('vignetteColor',0xff000000),(v)=>change(()=>p.extra['vignetteColor']=v))]),
-    card('Film grain',()=>[projectRange('Amount','grain',0,0,1),projectRange('Size','grainSize',2,1,20),toggle('Color grain',p.flag('colorGrain'),(v)=>change(()=>p.extra['colorGrain']=v))]),
+    card('Film grain',()=>[projectRange('Amount','grain',0,0,1),projectRange('Grain size (px)','grainSize',2,1,20,integer:true),toggle('Color grain',p.flag('colorGrain'),(v)=>change(()=>p.extra['colorGrain']=v)),const Text('Raise Amount to see the effect. Zoom in to judge fine grain.',style:TextStyle(fontSize:12))]),
     card('Color wash',()=>[projectRange('Strength','colorWash',0,0,1),colorButton('Wash color',p.color('washColor',0xff7a5cff),(v)=>change(()=>p.extra['washColor']=v))]),
     card('Scanlines',()=>[projectRange('Opacity','scanlines',0,0,1),projectRange('Spacing','scanSpacing',10,2,100)]),
     card('Halftone dots',()=>[projectRange('Opacity','halftone',0,0,1),projectRange('Spacing','dotSpacing',24,6,100),projectRange('Dot size','dotSize',.35,.05,.95),colorButton('Dot color',p.color('dotColor',0xff000000),(v)=>change(()=>p.extra['dotColor']=v))]),
@@ -2419,14 +2433,12 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       })]),
     card('Color lab',()=>[
       button('Sample artwork',Icons.colorize,()=>openColorLab()),
-      button('Extract photo palette',Icons.image_search,active?.type=='image'?()=>openColorLab(photo:true):null),
       button('Replace design color',Icons.swap_horiz,openColorReplacement),
-      const Text('Sample the artwork or selected photo. Exact color replacement affects editable design properties, not photo pixels or locked layers.',style:TextStyle(fontSize:12)),
+      const Text('Sample the artwork. Exact color replacement affects editable design properties, not photo pixels or locked layers.',style:TextStyle(fontSize:12)),
     ]),
     card('Color harmony',()=>[button('Generate palette',Icons.palette_outlined,openColorHarmony),const Text('Create a coordinated local brand palette from a selected color.',style:TextStyle(fontSize:12))]),
     card('Brand palette',()=>[button('Palette Lab',Icons.palette_outlined,openStudioPalette),row([for(final c in brandColors)InkWell(onTap:()=>update((l)=>l.fill=c),onLongPress:()=>change((){final values=brandColors..remove(c);p.extra['palette']=values;}),child:Container(width:36,height:36,decoration:BoxDecoration(color:Color(c),border:Border.all(color:Theme.of(context).colorScheme.outline),shape:BoxShape.circle))),button('Add color',Icons.add,()=>colorDialog('Brand color',0xffffffff,(v)=>change((){final colors=brandColors;if(colors.length<40&&!colors.contains(v))colors.add(v);p.extra['palette']=colors;})))]),const Text('Tap to apply; long press to remove.')]),
     card('Starter designs',()=>[const Text('Editable compositions, not flattened images.'),for(final template in starterDesigns)ListTile(tileColor:Theme.of(context).colorScheme.surfaceContainerHighest,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),leading:Container(width:46,height:46,decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(template.bg),Color(template.accent)]),borderRadius:BorderRadius.circular(8)),child:const Icon(Icons.auto_awesome,size:20)),title:Text(template.name),subtitle:Text('${template.width} × ${template.height}'),onTap:()=>applyStarter(template))]),
-    card('Templates',()=>[row([for(final s in [('Thumbnail',1920,1080),('Instagram',1080,1350),('Story',1080,1920),('A4',2480,3508),('X header',1500,500),('LinkedIn',1584,396)])button(s.$1,Icons.crop_free,()=>resize(s.$2,s.$3))])])
   ]);
   Widget properties(){
     final l=active;
