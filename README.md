@@ -25,7 +25,7 @@ flutter test
 flutter build apk --debug
 ```
 
-GitHub Actions runs these steps and uploads the debug APK. Android host scaffolding is generated from the pinned Flutter SDK. Release signing is not configured.
+GitHub Actions generates Android scaffolding from the pinned Flutter SDK. The preview workflow only uploads test APKs as Actions artifacts. For production signing and Orion distribution, see [Stable Android releases](docs/orion-release.md).
 
 ## Limits
 3D text is layered extrusion with perspective, not a mesh renderer. Curved text currently supports single-line strings with grapheme placement; complex-script shaping may differ from straight text. The frost pass re-renders underlying layers and does not recursively reapply earlier glass effects. Export is limited to 8192 px per edge. PNG and SVG Artwork support up to 40 megapixels with tiled rendering; JPG, WebP and PDF keep a 20-megapixel memory limit. PDF is rasterized, not editable vector or CMYK. Device testing is required before production release.
@@ -42,12 +42,9 @@ GitHub Actions runs these steps and uploads the debug APK. Android host scaffold
 - Limits: raster merge is adjacent visible unlocked layers; blending with unselected layers may change appearance. Grouping remains selection-based. WebP encoder on Android below API 30 uses legacy codec. Local projects only; no cloud sync. SVG, true vector path editing, rich inline spans, AI segmentation and full 3D mesh lighting are not yet implemented.
 
 ## Android APK downloads and integrity
-Get the direct APK from the latest GitHub Release instead of extracting the Actions ZIP:
-- [ARM64 APK](https://github.com/jhaa2k/Typolab/releases/latest/download/TypoLab-arm64-v8a.apk)
-- [Universal APK](https://github.com/jhaa2k/Typolab/releases/latest/download/TypoLab-universal.apk)
-- [SHA-256 checksums](https://github.com/jhaa2k/Typolab/releases/latest/download/SHA256SUMS.txt)
-
-CI reads every ZIP entry and checks CRCs, confirms the native ABI, and verifies the APK signature before publishing. Actions artifacts are retained without additional compression. The release files are debug-signed for testing, not production signing. Back up projects before uninstalling if Android reports a signature conflict. If the APK is incomplete or corrupt, download again and compare its SHA-256 checksum.
+- **Stable:** use [GitHub Latest](https://github.com/jhaa2k/Typolab/releases/latest) or the Orion listing. The production workflow publishes a single universal APK with its SHA-256 checksums and verifies that the signing certificate matches the configured production key.
+- **Preview:** get the ARM64 or universal APK from the `TypoLab-preview-APKs` Actions artifact. These APKs are test-signed. They are not promoted to GitHub Releases or the store.
+- Older `android-build-*` releases are legacy test-signed APKs. Back up editable designs via **Share .tlp** to storage outside TypoLab before uninstalling one to move to the stable signing key.
 
 ## 1.2.1 stability and performance
 - Await dialog/sheet route disposal before freeing text controllers or starting another modal.
