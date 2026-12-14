@@ -28,6 +28,7 @@ import 'svg_import.dart';
 import 'rich_type.dart';
 import 'studio_effects.dart';
 import 'studio_layer_fx.dart';
+import 'studio_glass.dart';
 import 'project_library.dart';
 import 'image_memory.dart';
 import 'perspective.dart';
@@ -640,8 +641,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       var halo=32;
       for(final layer in document.layers){
         if(!layer.visible||layer.opacity<=0)continue;
-        final blur=math.max(layer.blur,layer.glass);
-        halo=math.max(halo,(blur*math.max(1.0,layer.scale)*scale*1.5).ceil()+8);
+        final layerBlur=layer.blur*math.max(1.0,layer.scale)*1.5;
+        halo=math.max(halo,((layerBlur+glassSamplePadding(layer))*scale).ceil()+8);
       }
       var bytes=await renderStudioPng(w,h,(canvas){
         canvas.scale(xScale,yScale);
@@ -1206,7 +1207,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       if(l.type!='qr'&&l.type!='brush')toggle('Gradient',l.gradient,(v)=>update((e)=>e.gradient=v)),
       if(l.gradient)... [colorButton('Secondary color',l.fill2,(v)=>update((e){e.fill2=v;e.extra.remove('gradientColors');e.extra.remove('gradientStops');})),range('Angle',l.gradientAngle,0,360,(e,v)=>e.gradientAngle=v,reset:0),pick('Gradient type',l.option('gradientType','Linear'),['Linear','Radial','Sweep','Mesh','Freeform'],(v)=>update((e)=>e.extra['gradientType']=v)),if(l.option('gradientType','Linear')=='Mesh')...[for(final item in [('Top left','meshTL',l.fill),('Top right','meshTR',l.fill2),('Bottom left','meshBL',0xfffa74bb),('Bottom right','meshBR',0xff3a66f6)])colorButton(item.$1,l.color(item.$2,item.$3),(v)=>update((e)=>e.extra[item.$2]=v))]else if(l.option('gradientType','Linear')=='Freeform')...[button('Edit gradient points',Icons.gradient,l.locked?null:()=>freeformDialog(l)),extraRange(l,'Blend falloff','freeformPower',2,1,5)]else...[button('Edit color stops',Icons.gradient,()=>gradientDialog(l)),extraRange(l,'Center X','gradientX',.5,0,1),extraRange(l,'Center Y','gradientY',.5,0,1),extraRange(l,'Spread','gradientSpread',1,.1,3),pick('Repeat',l.option('gradientRepeat','Clamp'),['Clamp','Repeat','Mirror'],(v)=>update((e)=>e.extra['gradientRepeat']=v))]],
       range('Stroke',l.stroke,0,40,(e,v)=>e.stroke=v,reset:0),colorButton('Stroke color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),
-      if(l.type!='text'&&l.type!='sticker')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
+      if(l.type=='image'||l.type=='shape'&&l.shape=='Rectangle')...[range('Corner radius',l.radius,0,500,(e,v){e.radius=v;for(final k in ['tl','tr','bl','br'])e.extra.remove(k);},reset:0),for(final k in [('Top left','tl'),('Top right','tr'),('Bottom left','bl'),('Bottom right','br')])extraRange(l,k.$1,k.$2,l.radius,0,500)]]),
     if(['text','shape','sticker'].contains(l.type))card('Material studio',()=>[
       pick('Surface',l.option('materialType','None'),materialNames,(v)=>update((e)=>e.extra['materialType']=v)),
       if(hasMaterial(l))...[
@@ -1241,7 +1242,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       ],
     ]),
     if(l.type=='text'||l.type=='shape'||l.type=='sticker')card('Image texture',()=>[button(l.option('texture','').isEmpty?'Import texture':'Replace texture',Icons.texture,()=>chooseTexture(l)),if(l.option('texture','').isNotEmpty)...[extraRange(l,'Scale','textureScale',1,.1,5),extraRange(l,'Offset X','textureX',0,-1,1),extraRange(l,'Offset Y','textureY',0,-1,1),extraRange(l,'Rotation','textureRotate',0,-180,180),button('Remove texture',Icons.close,()=>update((e)=>e.extra.remove('texture')))] ]),
-    if(l.type=='shape'||l.type=='image'||l.type=='brush')card('Stroke pattern',()=>[toggle('Dashed stroke',l.flag('dashed'),(v)=>update((e)=>e.extra['dashed']=v)),if(l.flag('dashed'))...[extraRange(l,'Dash length','dashLength',24,2,200),extraRange(l,'Gap length','dashGap',12,2,200),extraRange(l,'Dash offset','dashOffset',0,0,400)],pick('Line cap',l.option('lineCap','Round'),['Round','Butt','Square'],(v)=>update((e)=>e.extra['lineCap']=v))]),
+    if(l.type=='shape'||l.type=='image'||l.type=='brush')card('Stroke pattern',()=>[
+      if(supportsBackdropGlass(l))pick('Stroke alignment',l.option('shapeStrokeAlign','Center'),['Center','Inside','Outside'],(v)=>update((e)=>e.extra['shapeStrokeAlign']=v)),
+      toggle('Dashed stroke',l.flag('dashed'),(v)=>update((e)=>e.extra['dashed']=v)),if(l.flag('dashed'))...[extraRange(l,'Dash length','dashLength',24,2,200),extraRange(l,'Gap length','dashGap',12,2,200),extraRange(l,'Dash offset','dashOffset',0,0,400)],pick('Line cap',l.option('lineCap','Round'),['Round','Butt','Square'],(v)=>update((e)=>e.extra['lineCap']=v))]),
     if(['text','sticker','shape','image'].contains(l.type))card('Gradient stroke',()=>[toggle('Gradient outline',l.flag('strokeGradient'),(v)=>update((e){e.extra['strokeGradient']=v;if(v&&e.stroke==0)e.stroke=4;})),if(l.flag('strokeGradient'))...[range('Width',l.stroke,0,40,(e,v)=>e.stroke=v,reset:4),colorButton('Start color',l.strokeColor,(v)=>update((e)=>e.strokeColor=v)),colorButton('End color',l.color('strokeGradientEnd',0xffb9f56a),(v)=>update((e)=>e.extra['strokeGradientEnd']=v)),extraRange(l,'Angle','strokeGradientAngle',0,0,360)]]),
     if(l.type!='brush'&&l.type!='qr')card('Multi-stroke',()=>[pick('Join',['Miter','Round','Bevel'][l.number('join',0,0,2).round()],['Miter','Round','Bevel'],(v)=>update((e)=>e.extra['join']=['Miter','Round','Bevel'].indexOf(v))),...effectRows(l,'outlines'),button('Add outline',Icons.add,()=>addEffect('outlines'))]),
     if(l.type=='shape'||(l.type=='text'||l.type=='sticker')&&(l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle'||l.text.contains('\n')||stickerById(l.shape)!=null))card('Inner lighting',()=>[extraRange(l,'Highlight','innerHighlight',0,0,1),extraRange(l,'Shadow','innerShade',0,0,1),extraRange(l,'Edge width','innerWidth',8,1,50),extraRange(l,'Angle','innerAngle',135,0,360),extraRange(l,'Softness','innerSoftness',3,0,20),colorButton('Highlight color',l.color('innerLightColor',0xffffffff),(v)=>update((e)=>e.extra['innerLightColor']=v)),colorButton('Shadow color',l.color('innerShadeColor',0xff000000),(v)=>update((e)=>e.extra['innerShadeColor']=v))]),
@@ -1317,13 +1320,55 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       colorButton('Shadow gel',l.color('layerShadeInk',0xff2a183e),(v)=>update((e)=>e.extra['layerShadeInk']=v)),
     ],
   ]);
+  Future<void> openGlassPresets(Layer l)async{
+    final apply=await toolSheet('Glass presets',[
+      for(final (index,name) in glassLooks.indexed)
+        (name,[Icons.opacity,Icons.blur_on,Icons.dark_mode_outlined,Icons.ac_unit,Icons.auto_awesome_outlined][index],
+          ()=>update((e)=>applyGlassLook(e,name))),
+    ]);
+    if(mounted&&identical(active,l)&&!replacingProject)apply?.call();
+  }
+  Widget glassPanel(Layer l)=>card('Backdrop glass',()=>[
+    toggle('Enable backdrop glass',hasBackdropGlass(l),(v)=>update((e){
+      if(v&&e.extra['glassEnabled']==null&&e.glass==0){applyGlassLook(e,'Frost');}
+      else{
+        if(e.extra['glassEnabled']==null&&e.glass>0){
+          e.extra['glassUseFill']=glassUsesShapeFill(e);
+          e.extra['glassRimOpacity']=e.number('glassRimOpacity',0,0,1);
+        }
+        e.extra['glassEnabled']=v;
+      }
+    })),
+    button('Glass presets',Icons.auto_awesome_outlined,l.locked?null:()=>openGlassPresets(l)),
+    if(hasBackdropGlass(l))...[
+      toggle('Separate blur axes',l.flag('glassAxes'),(v)=>update((e){
+        if(v&&!e.extra.containsKey('glassBlurY'))e.extra['glassBlurY']=e.glass;
+        e.extra['glassAxes']=v;
+      })),
+      range(l.flag('glassAxes')?'Horizontal blur':'Backdrop blur',l.glass,0,60,(e,v)=>e.glass=v,reset:20),
+      if(l.flag('glassAxes'))extraRange(l,'Vertical blur','glassBlurY',l.glass,0,60),
+      extraRange(l,'Backdrop mix','glassMix',1,0,1),
+      extraRange(l,'Backdrop saturation','glassSaturation',100,0,200),
+      extraRange(l,'Backdrop brightness','glassBrightness',100,50,150),
+      toggle('Use shape fill as tint',glassUsesShapeFill(l),(v)=>update((e)=>e.extra['glassUseFill']=v)),
+      if(!glassUsesShapeFill(l))colorButton('Glass tint color',l.color('glassTintColor',0xffffffff),(v)=>update((e)=>e.extra['glassTintColor']=v)),
+      extraRange(l,'Tint opacity','glassTintOpacity',glassUsesShapeFill(l) ? .27 : .15,0,1),
+      colorButton('Rim color',l.color('glassRimColor',0xffffffff),(v)=>update((e)=>e.extra['glassRimColor']=v)),
+      extraRange(l,'Rim opacity','glassRimOpacity',l.extra['glassEnabled']==null?0:.46,0,1),
+      extraRange(l,'Rim width','glassRimWidth',2,0,24),
+      extraRange(l,'Edge highlight','glassShine',0,0,1),
+      if(l.number('glassShine',0,0,1)>0)extraRange(l,'Highlight angle','glassShineAngle',125,0,360),
+      button('Reset to Frost',Icons.restart_alt,l.locked?null:()=>update((e)=>applyGlassLook(e,'Frost'))),
+    ],
+    const Text('Blurs artwork behind the shape. Gaussian blur softens the shape itself. Use PNG or SVG Artwork to keep the effect.',style:TextStyle(fontSize:12)),
+  ]);
   Widget fxPanel(Layer l)=>PropertyGrid(children:[
     card('Compositing',()=>[range('Opacity',l.opacity,0,1,(e,v)=>e.opacity=v,reset:1),
       selectValue<int>('Blend mode',l.blend,List.generate(blends.length,(i)=>i),
         (i)=>i==0?'Normal':blends[i].name,l.locked?null:(i)=>update((e)=>e.blend=i)),
       toggle('Clip to layer below',l.flag('clipBelow'),(v)=>update((e)=>e.extra['clipBelow']=v)),
-      range('Gaussian blur',l.blur,0,60,(e,v)=>e.blur=v,reset:0),
-      if(l.type=='shape')range('Frosted glass',l.glass,0,60,(e,v)=>e.glass=v,reset:0)]),
+      range('Gaussian blur',l.blur,0,60,(e,v)=>e.blur=v,reset:0)]),
+    if(supportsBackdropGlass(l))glassPanel(l),
     if(l.type!='qr')...[
       layerToneProjectPanel(l),
       layerLightProjectPanel(l),
@@ -1443,9 +1488,32 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       const Text('Mask strength blends the mask with the untouched image. Inversion reveals erased regions. Original pixels are preserved.',style:TextStyle(fontSize:12)),
     ]),
     if(active?.type=='image')card('Non-destructive crop',()=>[toggle('Fit image (contain)',active!.contain,(v)=>update((e)=>e.contain=v)),pick('Frame',active!.shape,['Rectangle','Circle','Star','Hexagon','Heart','Pill'],(v)=>update((e)=>e.shape=v)),extraRange(active!,'Crop zoom','cropScale',1,1,5),extraRange(active!,'Crop X','cropX',0,-1,1),extraRange(active!,'Crop Y','cropY',0,-1,1),button('Reset crop',Icons.restart_alt,()=>update((e){e.extra.remove('cropScale');e.extra.remove('cropX');e.extra.remove('cropY');e.shape='Rectangle';e.contain=false;}))]),
-    if(active?.type=='shape'&&['Star','Burst'].contains(active!.shape))card('Star geometry',()=>[extraRange(active!,'Points','points',5,3,24),extraRange(active!,'Inner radius','innerRadius',.45,.05,.95)]),
+    if(active?.type=='shape')card('Shape geometry',(){
+      final l=active!;
+      final star=['Star','Burst','Star burst'].contains(l.shape), burst=l.shape!='Star';
+      return [
+        button('Replace ${l.shape}',Icons.swap_horiz,l.locked?null:()=>openVectorLibrary(stickers:false,replacing:l)),
+        if(l.shape=='Polygon')range('Sides',l.number('polygonSides',6,3,24),3,24,(e,v)=>e.extra['polygonSides']=v.round(),reset:6,integer:true),
+        if(l.shape=='Polygon'||star)extraRange(l,'Point angle','shapePointAngle',0,0,360),
+        if(star)...[
+          range('Points',l.number('points',burst?12:5,3,24),3,24,(e,v)=>e.extra['points']=v.round(),reset:burst?12:5,integer:true),
+          extraRange(l,'Inner radius','innerRadius',burst ? .72 : .45,.05,.95),
+        ],
+        if(l.shape=='Line')extraRange(l,'Thickness','lineThickness',math.min(16.0,l.h),1,math.max(2.0,math.min(500.0,l.h))),
+        if(l.shape=='Line')toggle('Square ends',l.flag('squareLineEnds'),(v)=>update((e)=>e.extra['squareLineEnds']=v)),
+        if(l.shape=='Crescent')...[
+          extraRange(l,'Cutout X','crescentX',.30,-.8,.8),
+          extraRange(l,'Cutout Y','crescentY',-.12,-.8,.8),
+        ],
+        if(l.shape=='Trapezoid')extraRange(l,'Top inset','trapezoidInset',.20,0,.49),
+        row([
+          button('Size & transform',Icons.open_with,()=>showPanel('Move',section:'Transform')),
+          button('Fill & corners',Icons.palette_outlined,()=>showPanel('Style',section:'Fill & gradient')),
+          if(supportsBackdropGlass(l))button('Backdrop glass',Icons.blur_on,()=>showPanel('FX',section:'Backdrop glass')),
+        ]),
+      ];
+    }),
     if(active?.type=='shape'&&active!.shape=='Ring')card('Ring geometry',()=>[extraRange(active!,'Inner diameter','ringInner',.65,.05,.95)]),
-    if(active?.type=='shape')button('Size & transform',Icons.open_with,()=>showPanel('Move',section:'Transform')),
   ]);
   Widget setupPanel()=>PropertyGrid(children:[
     card('Project',()=>[button(p.name,Icons.edit_outlined,()=>nameDialog(p.name,(v)=>change(()=>p.name=v))),const SizedBox(height:6),row([button('New',Icons.note_add_outlined,newProject),button('Open',Icons.folder_open,importProject),button('Save locally',Icons.save_outlined,()async{if(await persist())notice('Project saved locally');}),button('Share project',Icons.ios_share,saveProject)])]),
@@ -1515,7 +1583,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     onReset:()=>change(()=>p.extra.remove(key)),
   );
 
-  Future<void> openVectorLibrary({required bool stickers})async{
+  Future<void> openVectorLibrary({required bool stickers,Layer? replacing})async{
     if(replacingProject||busy)return;
     final project=p;
     final picked=await settledDialog<String>(
@@ -1528,6 +1596,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }else{
       final shape=studioShapeById(picked);
       if(shape==null)return;
+      if(replacing!=null){
+        if(!identical(active,replacing)||replacing.locked||replacing.shape==shape.id)return;
+        update((e){
+          e.shape=shape.id;
+          for(final key in ['svgNoFill','pathClosed','nodes','contours','evenOdd','svgData','svgMatrix','svgBounds'])e.extra.remove(key);
+        });
+        return;
+      }
       add('shape',shape:shape.id,width:320.0*math.min(1,shape.aspect),height:320.0*math.min(1,1/shape.aspect));
     }
   }
@@ -1538,6 +1614,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         ('Text',Icons.text_fields,()=>add('text')),('Curved text',Icons.title,()=>add('text',configure:(layer)=>layer.curve=65)),
         ('Photo',Icons.image_outlined,importImage),('Import SVG',Icons.insert_drive_file_outlined,importSvg),('Vector shape',Icons.category_outlined,()=>openVectorLibrary(stickers:false)),('Sticker',Icons.auto_awesome_outlined,()=>openVectorLibrary(stickers:true)),
         ('Freehand draw',Icons.draw,drawDialog),('Bezier pen',Icons.gesture,()=>pathEditor()),('QR code',Icons.qr_code,qrDialog),('Barcode',Icons.view_week_outlined,openStudioBarcode),('Badge Studio',Icons.verified_outlined,openBadgeStudio),('Current date',Icons.calendar_today,()=>add('text',text:DateTime.now().toIso8601String().split('T').first)),('Quotes',Icons.format_quote,quotes),
+        ('Glass shape',Icons.blur_on,(){
+          if(p.layers.length>=200){notice('Layer limit reached');return;}
+          add('shape',width:360,height:240,configure:(e){e.radius=32;applyGlassLook(e,'Frost');});
+          showPanel('FX',section:'Backdrop glass');
+        }),
         ('Creative tools',Icons.widgets_outlined,openCreativeTools),
         ('Text preset',Icons.auto_awesome_outlined,openTypePresets),('Text frame',Icons.article_outlined,()=>showPanel('Text',section:'Text frames')),('Text on path',Icons.gesture,()=>showPanel('Text',section:'Text on path')),('Inline typography',Icons.format_bold,()=>showPanel('Text',section:'Inline typography')),('Batch text',Icons.find_replace,openBatchText),
         ('Repeat grid',Icons.grid_on,selected.isEmpty?null:repeatGridDialog),('Radial repeat',Icons.blur_circular,selected.isEmpty?null:radialRepeatDialog),('Motif studio',Icons.scatter_plot_outlined,selected.isEmpty?null:openMotifStudio),('Type Composer',Icons.format_list_numbered,selected.isEmpty?null:openTypeComposer),
@@ -2653,6 +2734,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       StudioCommand('Edit history','Jump to a previous or newer edit',Icons.history,openEditHistory),
       StudioCommand('Barcode','Offline retail barcode',Icons.view_week_outlined,openStudioBarcode),
       StudioCommand('Browse shapes','Editable offline geometry library',Icons.category_outlined,()=>openVectorLibrary(stickers:false)),
+      if(active!=null&&supportsBackdropGlass(active!))StudioCommand('Backdrop glass','Frosted shape with tint and rim',Icons.blur_on,()=>showPanel('FX',section:'Backdrop glass')),
       StudioCommand('Browse stickers','Search vector icons and decals',Icons.auto_awesome_outlined,()=>openVectorLibrary(stickers:true)),
       StudioCommand('Creative tools','Drawing, type, editable assets and color',Icons.widgets_outlined,openCreativeTools),
       StudioCommand('Badge Studio','Editable badges, seals, labels and crests',Icons.verified_outlined,openBadgeStudio),

@@ -41,6 +41,32 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  testWidgets('Add glass shape, apply preset, and reveal separate blur controls at 280dp', (tester) async {
+    await openEditor(tester,const Size(280,700),scale:1.6);
+    await tester.tap(find.byTooltip('Add object'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField,'Find a tool'),'glass shape');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Glass shape'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('FX-Backdrop glass-controls')),findsOneWidget);
+    expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile,'Enable backdrop glass')).value,isTrue);
+    final presets=find.text('Glass presets');
+    await tester.ensureVisible(presets);
+    await tester.tap(presets);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ice'));
+    await tester.pumpAndSettle();
+    final axes=find.text('Separate blur axes');
+    await tester.ensureVisible(axes);
+    await tester.tap(axes);
+    await tester.pumpAndSettle();
+    expect(find.text('Horizontal blur'),findsOneWidget);
+    expect(find.text('Vertical blur'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Move uses compact icon-only alignment at narrow width', (tester) async {
     await openEditor(tester,const Size(280,620),scale:1.6);
     final move=find.byKey(const ValueKey('nav-Move'));

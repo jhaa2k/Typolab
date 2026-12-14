@@ -7,6 +7,7 @@ import 'renderer.dart';
 import 'perspective.dart';
 import 'vector_tools.dart';
 import 'studio_layer_fx.dart';
+import 'studio_glass.dart';
 
 String _n(double x)=>x.toStringAsFixed(5);
 String _hex(int color)=>'#${(color&0xffffff).toRadixString(16).padLeft(6,'0')}';
@@ -30,7 +31,9 @@ String? vectorDocumentIssue(Project p,{required bool transparent}){
   for(final l in p.layers.where((l)=>l.visible&&l.opacity>0)){
     if(l.type!='shape')return '${l.name}: ${l.type} layer';
     if(l.tiltX!=0||l.tiltY!=0||hasPerspective(l))return '${l.name}: perspective or 3D tilt';
-    if(l.blend!=0||l.blur>0||l.glass>0||l.shadow>0||l.flag('clipBelow')||l.option('texture','').isNotEmpty||l.effects('outlines').isNotEmpty||engine.filter(l)!=null)return '${l.name}: advanced compositing or effect';
+    if(hasBackdropGlass(l))return '${l.name}: backdrop glass';
+    if(l.stroke>0&&l.option('shapeStrokeAlign','Center')!='Center')return '${l.name}: non-centered stroke';
+    if(l.blend!=0||l.blur>0||l.shadow>0||l.flag('clipBelow')||l.option('texture','').isNotEmpty||l.effects('outlines').isNotEmpty||engine.filter(l)!=null)return '${l.name}: advanced compositing or effect';
     if(hasLayerRelight(l))return '${l.name}: layer relight';
     for(final k in ['objectDepth','edgeLight','innerHighlight','innerShade']){if(l.number(k,0)>0)return '${l.name}: $k';}
     if(l.option('materialType','None')!='None')return '${l.name}: material surface';

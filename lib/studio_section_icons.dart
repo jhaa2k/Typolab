@@ -45,6 +45,8 @@ const studioSectionIcons = <String, IconData>{
   'Extrusion shaping': Icons.stacked_bar_chart,
   '3D typography': Icons.view_in_ar,
   'Compositing': Icons.layers_clear,
+  'Backdrop glass': Icons.blur_on_outlined,
+  'Shape geometry': Icons.change_history,
   'Image filters': Icons.filter_vintage_outlined,
   'Image processing': Icons.photo_size_select_actual_outlined,
   'Depth & lighting': Icons.wb_sunny_outlined,

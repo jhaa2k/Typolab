@@ -14,6 +14,7 @@ const studioShapes = <StudioShape>[
   StudioShape('Rectangle', 'Basics'),
   StudioShape('Circle', 'Basics'),
   StudioShape('Triangle', 'Basics'),
+  StudioShape('Polygon', 'Basics'),
   StudioShape('Hexagon', 'Basics'),
   StudioShape('Diamond', 'Basics'),
   StudioShape('Line', 'Basics'),

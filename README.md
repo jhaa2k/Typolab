@@ -171,3 +171,10 @@ Six seeded periodic texture generators: Noise, Marble, Wood grain, Paper, Brushe
 - **Objects → Shapes / Stickers** uses matching searchable asset pickers and inserts editable layers.
 - **FX → Layer duotone / Layer relight** edits local layer color and lighting without changing the source. Use raster artwork export for these effects.
 - **Export → PNG → 4×** produces the actual 4320 × 5400 px image on the default 1080 × 1350 canvas. For formats with a lower memory limit, **Fit to size limit** adjusts dimensions proportionally only when selected; PNG stays available when the requested size fits its larger limit.
+
+
+## 5.10 Backdrop glass and Shape geometry
+- Select **Add to canvas → Glass shape**, or select any filled shape and open **FX → Backdrop glass**. Clear, Frost, Smoked, Ice and Aurora presets can be edited freely and work offline.
+- Tune independent horizontal and vertical blur, blend amount, backdrop brightness and saturation, tint color/opacity, optional shape-fill tint, and the rim width/color/opacity and highlight direction. Unlike Gaussian blur, the backdrop pass only affects artwork behind the shape and follows its outline, including holes and rounded corners. The blur is measured in document axes.
+- **Objects → Shape geometry** changes the shape without replacing the layer, its position, or styling. Adjust polygon sides, star points/phase, line thickness/ends, crescent cutout offset and trapezoid inset. **Style → Fill & gradient** owns rectangle corners; **Style → Stroke pattern** offers centered, inside and outside shape outlines.
+- Project save, undo and Copy Appearance keep glass editable. Artwork exports (PNG, JPG, WebP, PDF and SVG Artwork) include the rendered glass; SVG Vector and selected geometry do not store backdrop pixels. Multiple panes use lower artwork and lower panes' surface finishes, without recursively blurring prior panes.

@@ -26,6 +26,7 @@ import 'pixel_typography.dart';
 import 'studio_area_selection.dart';
 import 'studio_qr.dart';
 import 'studio_font_catalog.dart';
+import 'studio_glass.dart';
 
 class StudioRenderer {
   StudioRenderer(this.project,this.images,{this.preview=false,this.previewZoom=1});
@@ -101,22 +102,23 @@ class StudioRenderer {
       case 'Circle':p.addOval(r);break;
       case 'Ring':p.fillType=PathFillType.evenOdd;p.addOval(r);final k=l.number('ringInner',.65,.05,.95);p.addOval(Rect.fromCenter(center:r.center,width:r.width*k,height:r.height*k));break;
       case 'Cross':p.addPolygon([Offset(r.left+r.width*.35,r.top),Offset(r.left+r.width*.65,r.top),Offset(r.left+r.width*.65,r.top+r.height*.35),Offset(r.right,r.top+r.height*.35),Offset(r.right,r.top+r.height*.65),Offset(r.left+r.width*.65,r.top+r.height*.65),Offset(r.left+r.width*.65,r.bottom),Offset(r.left+r.width*.35,r.bottom),Offset(r.left+r.width*.35,r.top+r.height*.65),Offset(r.left,r.top+r.height*.65),Offset(r.left,r.top+r.height*.35),Offset(r.left+r.width*.35,r.top+r.height*.35)],true);break;
-      case 'Crescent':return Path.combine(PathOperation.difference,Path()..addOval(r),Path()..addOval(r.shift(Offset(r.width*.30,-r.height*.12))));
+      case 'Crescent':return Path.combine(PathOperation.difference,Path()..addOval(r),Path()..addOval(r.shift(Offset(r.width*l.number('crescentX',.30,-.8,.8),r.height*l.number('crescentY',-.12,-.8,.8)))));
       case 'Shield':p.addPolygon([r.topLeft,r.topRight,Offset(r.right,r.top+r.height*.62),Offset(r.center.dx,r.bottom),Offset(r.left,r.top+r.height*.62)],true);break;
       case 'Chevron':p.addPolygon([r.topLeft,Offset(r.left+r.width*.45,r.top),Offset(r.right,r.center.dy),Offset(r.left+r.width*.45,r.bottom),r.bottomLeft,Offset(r.left+r.width*.55,r.center.dy)],true);break;
-      case 'Trapezoid':p.addPolygon([Offset(r.left+r.width*.2,r.top),Offset(r.right-r.width*.2,r.top),r.bottomRight,r.bottomLeft],true);break;
+      case 'Trapezoid':final inset=r.width*l.number('trapezoidInset',.2,0,.49);p.addPolygon([Offset(r.left+inset,r.top),Offset(r.right-inset,r.top),r.bottomRight,r.bottomLeft],true);break;
       case 'Burst':
       case 'Star burst':
-        final count=l.number('points',12,3,24).round()*2;for(var i=0;i<count;i++){final a=i*2*math.pi/count-math.pi/2,k=i.isOdd?l.number('innerRadius',.72,.05,.95):1.0;final v=Offset(r.center.dx+math.cos(a)*r.width*k/2,r.center.dy+math.sin(a)*r.height*k/2);if(i==0){p.moveTo(v.dx,v.dy);}else{p.lineTo(v.dx,v.dy);}}p.close();break;
+        final count=l.number('points',12,3,24).round()*2;for(var i=0;i<count;i++){final a=i*2*math.pi/count-math.pi/2+rad(l.number('shapePointAngle',0,0,360)),k=i.isOdd?l.number('innerRadius',.72,.05,.95):1.0;final v=Offset(r.center.dx+math.cos(a)*r.width*k/2,r.center.dy+math.sin(a)*r.height*k/2);if(i==0){p.moveTo(v.dx,v.dy);}else{p.lineTo(v.dx,v.dy);}}p.close();break;
       case 'Pill':p.addRRect(RRect.fromRectAndRadius(r,Radius.circular(math.min(r.width,r.height)/2)));break;
       case 'Arrow':p.addPolygon([Offset(r.left,r.top+r.height*.35),Offset(r.center.dx,r.top+r.height*.35),Offset(r.center.dx,r.top),Offset(r.right,r.center.dy),Offset(r.center.dx,r.bottom),Offset(r.center.dx,r.bottom-r.height*.35),Offset(r.left,r.bottom-r.height*.35)],true);break;
       case 'Blob':p.moveTo(r.left,r.center.dy);p.cubicTo(r.left,r.top,r.right,r.top-r.height*.2,r.right,r.center.dy);p.cubicTo(r.right,r.bottom,r.left,r.bottom+r.height*.2,r.left,r.center.dy);p.close();break;
       case 'Triangle':p.moveTo(r.center.dx,r.top);p.lineTo(r.right,r.bottom);p.lineTo(r.left,r.bottom);p.close();break;
       case 'Star':
+      case 'Polygon':
       case 'Hexagon':
       case 'Diamond':
-        final n=l.shape=='Star'?l.number('points',5,3,24).round()*2:l.shape=='Hexagon'?6:4;
-        for(var i=0;i<n;i++){final a=i*2*math.pi/n-math.pi/2;final k=l.shape=='Star'&&i.isOdd ? l.number('innerRadius',.45,.05,.95) : 1.0;
+        final n=l.shape=='Star'?l.number('points',5,3,24).round()*2:l.shape=='Polygon'?l.number('polygonSides',6,3,24).round():l.shape=='Hexagon'?6:4;
+        for(var i=0;i<n;i++){final a=i*2*math.pi/n-math.pi/2+rad(l.number('shapePointAngle',0,0,360));final k=l.shape=='Star'&&i.isOdd ? l.number('innerRadius',.45,.05,.95) : 1.0;
           final x=r.center.dx+math.cos(a)*r.width/2*k,y=r.center.dy+math.sin(a)*r.height/2*k;
           if(i==0){p.moveTo(x,y);}else{p.lineTo(x,y);}}
         p.close();break;
@@ -124,7 +126,7 @@ class StudioRenderer {
         p.moveTo(r.center.dx,r.bottom);
         p.cubicTo(r.left-r.width*.2,r.center.dy,r.left,r.top-r.height*.25,r.center.dx,r.top+r.height*.25);
         p.cubicTo(r.right,r.top-r.height*.25,r.right+r.width*.2,r.center.dy,r.center.dx,r.bottom);p.close();break;
-      case 'Line':p.addRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:r.center,width:r.width,height:math.min(16.0,r.height)),const Radius.circular(8)));break;
+      case 'Line':final thick=math.min(r.height,l.number('lineThickness',16,1,500));p.addRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:r.center,width:r.width,height:thick),Radius.circular(l.flag('squareLineEnds')?0:thick/2)));break;
       case 'Bubble':
         p.addRRect(RRect.fromRectAndRadius(Rect.fromLTRB(r.left,r.top,r.right,r.bottom-r.height*.2),Radius.circular(r.height*.15)));
         p.moveTo(r.left+r.width*.2,r.bottom-r.height*.25);p.lineTo(r.left+r.width*.15,r.bottom);p.lineTo(r.left+r.width*.45,r.bottom-r.height*.25);p.close();break;
@@ -326,7 +328,7 @@ class StudioRenderer {
     final bc=[b*k,0.0,0.0,0.0,t+warmth,0.0,b*k,0.0,0.0,t-tint,0.0,0.0,b*k,0.0,t-warmth,0.0,0.0,0.0,1.0,0.0];
     final adjusted=multiply(bc,multiply(sat,hue));return result(preset==null?adjusted:multiply(adjusted,preset));
   }
-  void layer(Canvas c,Layer l,{bool glassPass=false}){
+  void layer(Canvas c,Layer l){
     if(!l.visible||l.opacity<=0)return;
     final b=bounds(l);
     c.save();c.transform(matrix(l).storage);
@@ -360,7 +362,11 @@ class StudioRenderer {
       if(l.shadow>0&&!openPath)c.drawPath(path.shift(Offset(l.shadowX,l.shadowY)),Paint()..color=Color(l.shadowColor)..maskFilter=MaskFilter.blur(BlurStyle.normal,l.shadow/2));
       final fillOpacity=l.number('fillOpacity',1,0,1);
       if(fillOpacity<1)c.saveLayer(null,Paint()..color=Colors.white.withOpacity(fillOpacity));
-      if(l.type=='image'&&images[l.asset]!=null){
+      final glass=hasBackdropGlass(l);
+      final tintWithFill=glass&&glassUsesShapeFill(l);
+      if(tintWithFill)c.saveLayer(b,Paint()..color=Colors.white.withOpacity(glassTintOpacity(l)));
+      if(glass&&!tintWithFill){paintGlassTint(c,path,l);}
+      else if(l.type=='image'&&images[l.asset]!=null){
         c.save();c.clipPath(path);
         final tint=l.number('overlayTint',0,0,1),fade=l.number('edgeFade',0,0,1),mask=readMaskStrokes(l.extra['maskStrokes']);
         final area=StudioAreaSelection.tryParse(l.extra['areaSelection']);
@@ -383,13 +389,27 @@ class StudioRenderer {
         }
         if(tint>0||fade>0||directional||masked||area!=null)c.restore();c.restore();
       }else if(!openPath&&l.type=='shape'&&hasMaterial(l)){drawMaterial(c,l,b,b.inflate(28),(paint,shift)=>c.drawPath(path.shift(shift),paint));}
-      else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawLayerMesh(c,l,b);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b,alpha:l.glass>0 ? .27 : 1.0));}
+      else if(!openPath&&images[l.option('texture','')]!=null){c.saveLayer(b,Paint());c.drawPath(path,Paint()..color=Colors.white);textureFill(c,l,b,images[l.option('texture','')]!);c.restore();}else if(!openPath&&mesh(l)){c.save();c.clipPath(path);drawLayerMesh(c,l,b);c.restore();}else if(!openPath){c.drawPath(path,fill(l,b));}
+      if(tintWithFill)c.restore();
       if(!openPath&&l.type=='shape'&&hasFillPattern(l)){c.save();c.clipPath(path);drawFillPattern(c,b,l,preview:preview);c.restore();}
       if(fillOpacity<1)c.restore();
       if(!openPath&&l.type=='shape')innerLighting(c,b.inflate(60),l,(canvas,shift,paint)=>canvas.drawPath(path.shift(shift),paint));
       for(final s in l.effects('outlines').reversed){c.drawPath(path,Paint()..color=Color(s['color'] is int?s['color'] as int:0xff000000)..strokeWidth=(s['width'] is num?(s['width'] as num).toDouble():4.0).clamp(0,100).toDouble()..style=PaintingStyle.stroke..strokeJoin=StrokeJoin.values[l.number('join',0,0,2).round()]);}
       final edge=l.number('edgeLight',0,0,1);if(edge>0)c.drawPath(path,Paint()..style=PaintingStyle.stroke..strokeWidth=math.max(1.0,math.min(b.width,b.height)*.012)..shader=ui.Gradient.linear(b.topLeft,b.bottomRight,[Colors.white.withOpacity(edge),Colors.transparent,Colors.black.withOpacity(edge*.4)]));
-      if(l.stroke>0)c.drawPath(patternPath(path,l),outlinePaint(l,b));
+      if(glass)paintGlassEdge(c,path,b,l);
+      if(l.stroke>0){
+        final placement=l.type=='shape'&&!openPath?l.option('shapeStrokeAlign','Center'):'Center';
+        final paint=outlinePaint(l,b);
+        c.save();
+        if(placement=='Inside'||placement=='Outside'){
+          final mask=placement=='Inside'?path:Path.combine(PathOperation.difference,
+            Path()..addRect(path.getBounds().inflate(l.stroke*4+4)),path);
+          c.clipPath(mask);
+          paint.strokeWidth*=2;
+        }
+        c.drawPath(patternPath(path,l),paint);
+        c.restore();
+      }
     }
     paintLayerRelight(c,b,l);
     if(composite)c.restore();c.restore();
@@ -402,25 +422,71 @@ class StudioRenderer {
     if(project.flag('bgGradient')){final a=rad(project.number('bgAngle',90,0,360)),v=Offset(math.cos(a)*r.width/2,math.sin(a)*r.height/2);p.shader=ui.Gradient.linear(r.center-v,r.center+v,[Color(project.bg),Color(project.color('bg2',0xff536735))]);}
     c.drawRect(r,p);backgroundPattern(c,r,project,preview:preview);drawBackgroundTexture(c,r,project);
   }
+  void _maskWithBelow(Canvas c, Rect bounds, Layer below) {
+    c.saveLayer(bounds, Paint()..blendMode=BlendMode.dstIn);
+    if(below.visible&&below.opacity>0){
+      final mask=Layer.fromJson(below.toJson())..blend=0;
+      layer(c,mask);
+    }
+    c.restore();
+  }
+  void _paintArtworkLayer(Canvas c, Rect bounds, int index) {
+    final l=project.layers[index];
+    if(!l.visible||l.opacity<=0)return;
+    if(l.flag('clipBelow')&&index>0){
+      c.saveLayer(bounds,Paint());
+      layer(c,l);
+      _maskWithBelow(c,bounds,project.layers[index-1]);
+      c.restore();
+    }else{layer(c,l);}
+  }
+  void _paintGlassBackdrop(Canvas c,Rect r,bool transparent,int index) {
+    final l=project.layers[index];
+    final mix=glassMix(l)*l.opacity;
+    final filter=glassColorFilter(l);
+    final x=l.glass/2,y=glassBlurY(l)/2;
+    if(mix<=0||(x==0&&y==0&&filter==null)||(transparent&&index==0))return;
+    final path=shape(l,bounds(l)).transform(matrix(l).storage);
+    final output=path.getBounds().inflate(2).intersect(r);
+    if(output.isEmpty||!output.isFinite)return;
+    final input=output.inflate(glassSamplePadding(l)).intersect(r);
+    final clipBelow=l.flag('clipBelow')&&index>0?project.layers[index-1]:null;
+    if(clipBelow!=null&&(!clipBelow.visible||clipBelow.opacity<=0))return;
+    c.save();
+    c.clipRect(input,doAntiAlias:false);
+    if(transparent){
+      // Replace the original premultiplied sample rather than painting it twice.
+      c.saveLayer(input,Paint()
+        ..color=Colors.white.withOpacity(mix)..blendMode=BlendMode.dstOut);
+      c.drawPath(path,Paint()..color=Colors.white);
+      if(clipBelow!=null)_maskWithBelow(c,input,clipBelow);
+      c.restore();
+    }
+    c.saveLayer(input,Paint()..color=Colors.white.withOpacity(mix)
+      ..blendMode=transparent?BlendMode.plus:BlendMode.srcOver);
+    c.saveLayer(input,Paint()..colorFilter=filter
+      ..imageFilter=(x>0||y>0)?ui.ImageFilter.blur(sigmaX:x,sigmaY:y):null);
+    if(!transparent)background(c,r);
+    // Replay lower artwork and pane finishes, not their backdrop passes.
+    // This keeps overlapping panes from repeatedly re-blurring each other.
+    for(var j=0;j<index;j++){_paintArtworkLayer(c,r,j);}
+    c.restore();
+    // Clip *after* blur so a pane samples outside its silhouette, not just inside.
+    c.saveLayer(input,Paint()..blendMode=BlendMode.dstIn);
+    c.drawPath(path,Paint()..color=Colors.white);
+    c.restore();
+    if(clipBelow!=null)_maskWithBelow(c,input,clipBelow);
+    c.restore();
+    c.restore();
+  }
   void _paintArtwork(Canvas c,Rect r,bool transparent){
     if(!transparent)background(c,r);
     for(var i=0;i<project.layers.length;i++){
-      final l=project.layers[i];if(!l.visible)continue;
-      // Repaint the lower composite into a clipped blur layer for frosted shapes.
-      if(l.type=='shape'&&l.glass>0){
-        final transform=matrix(l),clip=shape(l,bounds(l)).transform(transform.storage);
-        c.save();c.clipPath(clip);
-        c.saveLayer(null,Paint()..imageFilter=ui.ImageFilter.blur(sigmaX:l.glass/2,sigmaY:l.glass/2));
-        if(!transparent)background(c,r);
-        for(var j=0;j<i;j++){layer(c,project.layers[j]);}
-        c.restore();c.restore();
+      final l=project.layers[i];
+      if(l.visible&&l.opacity>0&&hasBackdropGlass(l)){
+        _paintGlassBackdrop(c,r,transparent,i);
       }
-      if(l.flag('clipBelow')&&i>0){
-        final below=project.layers[i-1];
-        c.saveLayer(r,Paint());layer(c,l);
-        c.saveLayer(r,Paint()..blendMode=BlendMode.dstIn);
-        final mask=Layer.fromJson(below.toJson())..blend=0;layer(c,mask);c.restore();c.restore();
-      }else{layer(c,l);}
+      _paintArtworkLayer(c,r,i);
     }
   }
   void paint(Canvas c,{bool? transparent,Set<String> selected=const {},bool grid=false,bool checker=false,String visionMode='Normal'}){
