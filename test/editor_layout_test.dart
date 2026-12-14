@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,28 @@ import 'package:typolab/main.dart';
 import 'package:typolab/model.dart';
 import 'package:typolab/project_library.dart';
 import 'package:typolab/stickers.dart';
+
+class BackupPicker extends FilePicker {
+  BackupPicker(this.file);
+  final File file;
+  FileType? chosenType;
+  bool? requestedData;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle, String? initialDirectory, FileType type = FileType.any,
+    List<String>? allowedExtensions, Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true, int compressionQuality = 30,
+    bool allowMultiple = false, bool withData = false, bool withReadStream = false,
+    bool lockParentWindow = false, bool readSequential = false,
+  }) async {
+    chosenType = type;
+    requestedData = withData;
+    return FilePickerResult([
+      PlatformFile(name: 'My backup.tlp', path: file.path, size: file.lengthSync()),
+    ]);
+  }
+}
 
 void main() {
   late Directory temp;
@@ -42,6 +65,80 @@ void main() {
     expect(Theme.of(tester.element(find.byKey(const ValueKey('artboard')))).textTheme.bodyMedium?.fontFamily,'Poppins');
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('Android-style .tlp picker checks then restores without losing the open design', (tester) async {
+    final current = Project()..name = 'Keep this';
+    current.layers.add(Layer('older', 'text', 'Original', 160, 160)..text = 'Do not lose');
+    File('${temp.path}/typolab.json').writeAsStringSync(current.encode());
+    final backup = Project()..name = 'Phone backup';
+    backup.layers.add(Layer('restored', 'text', 'Editable', 160, 160)..text = 'Still editable');
+    final picked = File('${temp.path}/My backup.tlp')
+        ..writeAsBytesSync(encodeProjectArchive(backup.encode()));
+    final fake = BackupPicker(picked);
+    FilePicker.platform = fake;
+
+    await openEditor(tester, const Size(360, 810), scale: 1.25);
+    Future<void> tapText(String label) async {
+      final target = find.text(label).first;
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pump();
+    }
+    Future<void> finishIo() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 350)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    Future<void> tapWithIo(String label, Finder result) async {
+      await tester.runAsync(() async {
+        await tapText(label);
+        final end = DateTime.now().add(const Duration(seconds: 6));
+        while (result.evaluate().isEmpty && DateTime.now().isBefore(end)) {
+          await tester.pump(const Duration(milliseconds: 60));
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+        await tester.pump(const Duration(milliseconds: 350));
+      });
+    }
+    final projects = find.byKey(const ValueKey('nav-Projects'));
+    await tester.ensureVisible(projects);
+    await tester.tap(projects);
+    await finishIo();
+    await tapText('Project backups');
+    await finishIo();
+    await tapWithIo('Check backup', find.text('Backup is readable'));
+    expect(fake.chosenType, FileType.any);
+    expect(fake.requestedData, isFalse);
+    expect(find.text('Backup is readable'), findsOneWidget);
+    final importReady = find.byWidgetPredicate((widget) =>
+        widget is OutlinedButton && widget.onPressed!=null &&
+        widget.child is Row && (widget.child as Row).children.any((w) =>
+          w is Flexible && w.child is ConstrainedBox &&
+          (w.child as ConstrainedBox).child is Text &&
+          ((w.child as ConstrainedBox).child as Text).data=='Import backup'));
+    await tapWithIo('Done', importReady);
+    expect(importReady, findsOneWidget);
+    expect(Project.decode(File('${temp.path}/typolab.json').readAsStringSync()).name, current.name);
+    await tapWithIo('Import backup', find.text('Open Phone backup?'));
+    expect(find.text('Open Phone backup?'), findsOneWidget);
+    await tapWithIo('Save & continue', find.descendant(of: find.byType(AppBar), matching: find.text('Phone backup')));
+    final archived = await tester.runAsync(() async {
+      final list = await temp.list(recursive: true).where((e)=>e.path.endsWith('.tlp') && e.path!=picked.path).toList();
+      return list.map((e)=>readEditableProject(File(e.path).readAsBytesSync())).toList();
+    });
+    expect(archived!.single.layers.single.text, 'Do not lose');
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text('Phone backup')), findsOneWidget);
+
+    // Invalid files are refused before any replacement prompt.
+    picked.writeAsBytesSync(Uint8List.fromList([137, 80, 78, 71]));
+    await tapWithIo('Import backup', find.text('Could not open backup'));
+    expect(find.text('Could not open backup'), findsOneWidget);
+    expect(find.text('Save & continue'), findsNothing);
+    await tapText('OK');
+    await finishIo();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('Add glass shape, apply preset, and reveal separate blur controls at 280dp', (tester) async {
     await openEditor(tester,const Size(280,700),scale:1.6);

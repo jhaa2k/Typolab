@@ -89,6 +89,7 @@ const studioSectionIcons = <String, IconData>{
   'RGB split': Icons.filter_3_outlined,
   'Duotone': Icons.invert_colors_outlined,
   'Light leak': Icons.highlight_outlined,
+  'Project backups': Icons.folder_zip_outlined,
   'My projects': Icons.folder_open,
   'Color lab': Icons.biotech_outlined,
   'Color harmony': Icons.track_changes,

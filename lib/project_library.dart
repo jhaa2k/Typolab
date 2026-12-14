@@ -2,18 +2,62 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
+import 'model.dart';
+
+const maxProjectBytes = 100 * 1024 * 1024;
+
+Future<Uint8List> readProjectFile(File file) async {
+  final stream = await file.open();
+  try {
+    final length = await stream.length();
+    if (length == 0) throw const FormatException('This backup file is empty.');
+    if (length > maxProjectBytes) throw const FormatException('Project is larger than 100 MB.');
+    final bytes = await stream.read(length + 1);
+    if (bytes.length != length) throw const FormatException('The backup changed while it was being read.');
+    return bytes;
+  } finally {
+    await stream.close();
+  }
+}
+
+Project readEditableProject(Uint8List bytes) {
+  if (bytes.isEmpty) throw const FormatException('This backup file is empty.');
+  final String raw;
+  try {
+    raw = decodeProjectArchive(bytes);
+  } on FormatException {
+    rethrow;
+  } catch (_) {
+    throw const FormatException('The backup archive is damaged or incomplete.');
+  }
+  try {
+    return Project.decode(raw.startsWith('\uFEFF') ? raw.substring(1) : raw);
+  } catch (_) {
+    throw const FormatException('Choose a TypoLab .tlp backup or an older TypoLab project file. An artwork image is not an editable backup.');
+  }
+}
 
 Uint8List encodeProjectArchive(String raw){
-  final bytes=utf8.encode(raw),archive=Archive()..addFile(ArchiveFile('project.json',bytes.length,bytes));
+  final bytes = utf8.encode(raw);
+  if (bytes.length > maxProjectBytes) {
+    throw const FormatException('This editable project exceeds the 100 MB backup limit.');
+  }
+  final archive=Archive()..addFile(ArchiveFile('project.json',bytes.length,bytes));
   return Uint8List.fromList(ZipEncoder().encodeBytes(archive));
 }
 String decodeProjectArchive(Uint8List bytes){
-  if(bytes.length>100*1024*1024)throw const FormatException('Project too large');
+  if(bytes.length>maxProjectBytes)throw const FormatException('Project is larger than 100 MB.');
   if(bytes.length>=2&&bytes[0]==80&&bytes[1]==75){
     final zip=ZipDecoder().decodeBytes(bytes);
     final file=zip.files.where((f)=>f.name=='project.json').firstOrNull;
-    if(file==null||file.size>100*1024*1024)throw const FormatException('Invalid project bundle');
-    return utf8.decode(file.content as List<int>);
+    if(file==null||file.size>maxProjectBytes)throw const FormatException('Invalid project bundle');
+    final content = file.content;
+    if(content.length>maxProjectBytes)throw const FormatException('Project is larger than 100 MB.');
+    if (content.length != file.size ||
+        (file.crc32 != null && getCrc32(content) != file.crc32)) {
+      throw const FormatException('The backup archive is damaged or incomplete.');
+    }
+    return utf8.decode(content);
   }
   return utf8.decode(bytes);
 }

@@ -23,6 +23,7 @@ class ExportStorage(private val activity: Activity) {
             "webp" -> "image/webp"
             "pdf" -> "application/pdf"
             "svg" -> "image/svg+xml"
+            "tlp" -> "application/octet-stream"
             else -> null
         }
         if (path == null || name.isNullOrBlank() || mime == null || name.contains('/') || name.contains('\\')) {

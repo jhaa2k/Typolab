@@ -79,6 +79,7 @@ const _propertyTerms = <String, String>{
   'RGB split': 'chromatic channel separation direction',
   'Duotone': 'shadow highlight tone',
   'Light leak': 'flare exposure',
+  'Project backups': 'tlp import restore backup verify downloads share open',
   'My projects': 'library versions category favorite',
   'Starter designs': 'template composition',
 };

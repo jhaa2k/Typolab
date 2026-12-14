@@ -412,19 +412,55 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       if(mounted&&identical(p,project)&&!replacingProject){if(last!=null){final layer=target??active;if(layer!=null&&p.layers.contains(layer)&&!layer.locked)change(()=>layer.font=last!);}setState((){});scheduleSave();notice('Loaded $loaded of ${picked.files.length} fonts');}
     }catch(e){notice('Font import failed: $e');}
   }
-  Future<void> importProject()async{
-    if(replacingProject||busy||libraryWorking)return;
-    final project=p;
-    try{
-      final result=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json','typolab','tlp'],withData:true);
-      if(result==null||!mounted||!identical(p,project)||replacingProject)return;final f=result.files.single;
-      final bytes=f.bytes??await File(f.path!).readAsBytes();
-      if(bytes.length>100*1024*1024)throw const FormatException('Project too large');
-      final next=Project.decode(await compute(decodeProjectArchive,bytes));
-      if(!mounted||!identical(p,project)||replacingProject)return;
-      await replaceProject(next);if(!mounted)return;
-      scheduleSave();notice('Project opened');
-    }catch(e){notice('Import failed: $e');}
+  bool projectTransferWorking = false;
+
+  Future<void> importProject({bool verifyOnly = false}) async {
+    if (projectTransferWorking || replacingProject || busy || libraryWorking) return;
+    final current = p;
+    setState(() => projectTransferWorking = true);
+    try {
+      // Android's MIME database does not know .tlp. Let the documented format
+      // determine eligibility after the picker instead of hiding valid backups.
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.any, withData: false, allowMultiple: false,
+      );
+      if (result == null || !mounted || !identical(p, current)) return;
+      final file = result.files.single;
+      final path = file.path;
+      final bytes = file.bytes ?? (path != null
+          ? await readProjectFile(File(path))
+          : throw const FormatException('File is unavailable. Download it to Files, then try again.'));
+      final next = await compute(readEditableProject, bytes);
+      if (!mounted || !identical(p, current)) return;
+      if (verifyOnly) {
+        await settledDialog<void>(context: context, builder: (ctx) => AlertDialog(
+          scrollable: true, title: const Text('Backup is readable'),
+          content: Text('${next.name} · ${next.width} × ${next.height} px\n'
+              '${next.layers.length} layers · ${next.assets.length} images · ${next.fonts.length} custom fonts\n\n'
+              'This check did not replace your canvas. Use Import backup to open the design.'),
+          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done'))],
+        ));
+        return;
+      }
+      if (!await confirmNewCanvas('Open ${next.name}?')) return;
+      if (!mounted || !identical(p, current)) return;
+      await replaceProject(next);
+      if (!mounted) return;
+      scheduleSave();
+      notice('Project opened');
+    } catch (error) {
+      if (!mounted) return;
+      final detail = error is FormatException
+          ? error.message
+          : 'Could not read this file. Download it to Files and try again.';
+      await settledDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        scrollable: true, title: const Text('Could not open backup'),
+        content: Text('$detail\n\nYour current canvas was not replaced.'),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ));
+    } finally {
+      if (mounted) setState(() => projectTransferWorking = false);
+    }
   }
   Future<void> exportTextureTile(Layer l)async{
     if(busy||replacingProject||!isProceduralTexture(l.option('fillPattern','None')))return;
@@ -467,8 +503,25 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     await file.writeAsBytes(bytes,flush:true);
     await Share.shareXFiles([XFile(file.path)]);
   }
-  Future<void> saveProject()async{
-    try{final document={...p.document(),'version':1,'assets':Map<String,String>.of(p.assets),'fonts':Map<String,String>.of(p.fonts)};final raw=await compute<Map<String,dynamic>,String>(jsonEncode,document);await shareFile(await compute(encodeProjectArchive,raw),'tlp');}catch(e){notice('Project export failed: $e');}
+  Future<void> saveProject({bool download = false}) async {
+    if (projectTransferWorking || replacingProject || busy || libraryWorking) return;
+    setState(() => projectTransferWorking = true);
+    try {
+      final document = {...p.document(), 'version': 1,
+        'assets': Map<String,String>.of(p.assets), 'fonts': Map<String,String>.of(p.fonts)};
+      final raw = await compute<Map<String,dynamic>,String>(jsonEncode, document);
+      final bytes = await compute(encodeProjectArchive, raw);
+      if (!mounted) return;
+      if (download) {
+        await saveArtwork(bytes, 'tlp');
+      } else {
+        await shareFile(bytes, 'tlp');
+      }
+    } catch (e) {
+      if (mounted) notice('Project export failed: $e');
+    } finally {
+      if (mounted) setState(() => projectTransferWorking = false);
+    }
   }
   Future<bool> confirmNewCanvas(String title)async{
     if(!mounted||replacingProject||libraryWorking||busy)return false;
@@ -1583,7 +1636,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     if(active?.type=='shape'&&active!.shape=='Ring')card('Ring geometry',()=>[extraRange(active!,'Inner diameter','ringInner',.65,.05,.95)]),
   ]);
   Widget setupPanel()=>PropertyGrid(children:[
-    card('Project',()=>[button(p.name,Icons.edit_outlined,()=>nameDialog(p.name,(v)=>change(()=>p.name=v))),const SizedBox(height:6),row([button('New',Icons.note_add_outlined,newProject),button('Open',Icons.folder_open,importProject),button('Save locally',Icons.save_outlined,()async{if(await persist())notice('Project saved locally');}),button('Share project',Icons.ios_share,saveProject)])]),
+    card('Project',()=>[button(p.name,Icons.edit_outlined,()=>nameDialog(p.name,(v)=>change(()=>p.name=v))),const SizedBox(height:6),row([button('New',Icons.note_add_outlined,newProject),button('Save locally',Icons.save_outlined,()async{if(await persist())notice('Project saved locally');})])]),
     card('Recovery',()=>[button('Recover last autosave',Icons.history,recoverAutosave),button('Optimize project storage',Icons.cleaning_services_outlined,optimizeProjectStorage)]),
     card('Performance',()=>[pick('Preview quality',p.extra['previewQuality'] is String?p.extra['previewQuality'] as String:'Balanced',['Fast','Balanced','High'],(v)=>change(()=>p.extra['previewQuality']=v)),const Text('Fast reduces expensive preview effects. Export always uses full quality.',style:TextStyle(fontSize:12))]),
     card('Quick guide',()=>[for(final tip in studioGuide)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(tip.$1,color:Theme.of(context).colorScheme.primary),title:Text(tip.$2),subtitle:Text(tip.$3))]),
@@ -2453,7 +2506,17 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     if(!mounted)return;setState((){selected.add(heading.id);panel='Text';inspectorVisible=true;});scheduleSave();
   }
   Widget projectsPanel()=>PropertyGrid(children:[
-    card('My projects',()=>[row([button('New',Icons.note_add_outlined,newProject),button('Import',Icons.folder_open,importProject),button('Save version',Icons.save_outlined,checkpoint),button('Share .tlp',Icons.ios_share,saveProject)]),
+    card('Project backups',()=>[
+      const Text('Editable .tlp files keep layers, photos and imported fonts.',style:TextStyle(fontSize:12)),
+      Wrap(spacing: 6, runSpacing: 4, children: [
+        button('Import backup',Icons.folder_open_outlined,projectTransferWorking?null:importProject),
+        button('Save to Downloads',Icons.download_outlined,projectTransferWorking?null:()=>saveProject(download:true)),
+        button('Check backup',Icons.fact_check_outlined,projectTransferWorking?null:()=>importProject(verifyOnly:true)),
+        button('Share .tlp',Icons.ios_share,projectTransferWorking?null:saveProject),
+      ]),
+      if(projectTransferWorking)const LinearProgressIndicator(),
+    ]),
+    card('My projects',()=>[row([button('New',Icons.note_add_outlined,newProject),button('Save version',Icons.save_outlined,checkpoint)]),
       TextField(controller:librarySearch,onChanged:(v)=>setState(()=>projectQuery=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search designs or categories')),
       if(libraryWorking)const LinearProgressIndicator(),
       row([FilterChip(label:const Text('Favorites'),avatar:const Icon(Icons.star_border,size:16),selected:favoritesOnly,onSelected:(v)=>setState(()=>favoritesOnly=v)),button('Refresh',Icons.refresh,libraryWorking?null:refreshLibrary)]),
@@ -2782,11 +2845,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       StudioCommand('QR code','Generate',Icons.qr_code,qrDialog),
       StudioCommand('Import SVG','Vector',Icons.file_open,importSvg),
       StudioCommand('Save version','Project library',Icons.save_outlined,checkpoint),
+      StudioCommand('Project backups','Import, check, download or share an editable .tlp',Icons.folder_zip_outlined,()=>showPanel('Projects',section:'Project backups')),
       StudioCommand('Export artwork','PNG JPG WebP PDF SVG',Icons.ios_share,exportDialog),
       StudioCommand('Batch export','Save PNG, JPG and WebP together',Icons.collections_outlined,openBatchExport),
       StudioCommand('Edit history','Jump to a previous or newer edit',Icons.history,openEditHistory),
       StudioCommand('Barcode','Offline retail barcode',Icons.view_week_outlined,openStudioBarcode),
       StudioCommand('Browse shapes','Editable offline geometry library',Icons.category_outlined,()=>openVectorLibrary(stickers:false)),
+      if(active!=null)StudioCommand('Layer blur and opacity','Gaussian blur, blend mode and clipping',Icons.blur_linear_outlined,()=>showPanel('FX',section:'Compositing')),
       if(active!=null&&supportsBackdropGlass(active!))StudioCommand('Backdrop glass','Frosted shape with tint and rim',Icons.blur_on,()=>showPanel('FX',section:'Backdrop glass')),
       StudioCommand('Browse stickers','Search vector icons and decals',Icons.auto_awesome_outlined,()=>openVectorLibrary(stickers:true)),
       StudioCommand('Creative tools','Drawing, type, editable assets and color',Icons.widgets_outlined,openCreativeTools),

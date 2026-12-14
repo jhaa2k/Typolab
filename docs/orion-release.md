@@ -53,8 +53,7 @@ from an old public APK cannot reconstruct the private key.
 
 For different-signer installs, export each editable project as a `.tlp` outside
 the app before removing anything. Check that the files exist and can be
-reopened, preferably on a separate device or test environment. Project files
-are not a full settings/history backup. Do not uninstall if a required project
+reopened, preferably on a separate device or test environment. In TypoLab 5.10.5 and later, **Projects → Project backups** can save the open design directly to Downloads, check a selected backup without changing the canvas, and import an existing editable project. Make sure the project actually reopens before uninstalling. Project files are not a full settings/history backup. Do not uninstall if a required project
 cannot be exported. Once on the owner-signed stable track, continue with the
 same signer and increasing version codes to keep app data during updates.
 
