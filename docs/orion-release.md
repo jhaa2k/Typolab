@@ -10,11 +10,7 @@ release stays available until the first production release is ready.
 1. On your own PC, install JDK 17 or later (`keytool`), Python 3.9 or later, and
    GitHub CLI (`gh`). Sign into GitHub by running `gh auth login` as the repository
    owner. Open an up-to-date local copy of this repository.
-2. On GitHub, open **Settings → Environments → New environment**. Name it
-   **orion-production**. Under **Deployment branches and tags**, allow only
-   **Branch: main**. Do this before adding secrets. You may also require a
-   reviewer if another trusted maintainer is available.
-3. From PowerShell in the checkout, run:
+2. From PowerShell in the checkout, run:
 
    ```powershell
    py tool/setup_orion_signing.py "$env:USERPROFILE\TypoLab-Keys\typolab-release.p12"
@@ -26,7 +22,10 @@ release stays available until the first production release is ready.
    python3 tool/setup_orion_signing.py "$HOME/TypoLab-Keys/typolab-release.p12"
    ```
 
-   The helper creates the PKCS12 key locally (alias `typolab`), or uses the key
+   The helper sets up the **orion-production** GitHub environment if missing
+   and checks that only **Branch: main** is allowed before it uploads any
+   secrets. If that rule cannot be verified, it stops. Then it creates the
+   PKCS12 key locally (alias `typolab`), or uses the key
    already at that path. Keep an offline backup of the encrypted file and keep
    its unique password in your password manager. After you confirm the backup,
    the helper sets the two encrypted environment secrets via GitHub CLI and

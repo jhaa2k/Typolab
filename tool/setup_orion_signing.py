@@ -1,7 +1,7 @@
 """Create and back up the owner's production signing identity from their own PC.
 
 Never print the private key, password, or base64. Requires JDK keytool, GitHub
-CLI, and an owner-created orion-production Actions environment.
+CLI, and a GitHub login with repository admin access.
 """
 
 from base64 import b64encode
@@ -24,6 +24,36 @@ def gh(*arguments, **kwargs):
     return subprocess.run(["gh", *arguments], check=True, **kwargs)
 
 
+def api_json(endpoint):
+    result = gh("api", endpoint, stdout=subprocess.PIPE)
+    return json.loads(result.stdout)
+
+
+def ensure_environment():
+    base = f"repos/{REPO}/environments"
+    endpoint = f"{base}/{ENVIRONMENT}"
+    data = gh("api", "--paginate", base, "--jq", ".environments[].name", stdout=subprocess.PIPE)
+    if ENVIRONMENT not in data.stdout.decode().splitlines():
+        gh(
+            "api", "--method", "PUT", endpoint, "--input", "-",
+            input=json.dumps({"deployment_branch_policy": {
+                "protected_branches": False, "custom_branch_policies": True,
+            }}).encode(), stdout=subprocess.DEVNULL,
+        )
+        gh(
+            "api", "--method", "POST", f"{endpoint}/deployment-branch-policies",
+            "-f", "name=main", "-f", "type=branch", stdout=subprocess.DEVNULL,
+        )
+    config = api_json(endpoint).get("deployment_branch_policy") or {}
+    result = api_json(f"{endpoint}/deployment-branch-policies?per_page=100")
+    rules = [(r.get("type"), r.get("name")) for r in result.get("branch_policies", [])]
+    if config.get("custom_branch_policies") is not True or rules != [("branch", "main")] or result.get("total_count") != 1:
+        raise SystemExit(
+            "No secrets uploaded. In GitHub Settings > Environments > orion-production, "
+            "allow only Branch: main (not tags) and rerun the script."
+        )
+
+
 def main():
     if not sys.stdin.isatty():
         raise SystemExit("Run this from a private interactive terminal on your PC.")
@@ -35,7 +65,7 @@ def main():
     checkout = Path(__file__).resolve().parents[1]
     if key.is_relative_to(checkout):
         raise SystemExit("The private key must stay outside the repository.")
-    gh("api", f"repos/{REPO}/environments/{ENVIRONMENT}", stdout=subprocess.DEVNULL)
+    ensure_environment()
     opts = ("--repo", REPO, "--env", ENVIRONMENT)
     variables = json.loads(gh("variable", "list", *opts, "--json", "name", stdout=subprocess.PIPE).stdout)
     secrets = json.loads(gh("secret", "list", *opts, "--json", "name", stdout=subprocess.PIPE).stdout)
