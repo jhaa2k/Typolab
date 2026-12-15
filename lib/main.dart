@@ -789,57 +789,62 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     ]));
   }
   Widget viewport()=>LayoutBuilder(builder:(context,b){
-    const dockHeight = 42.0;
-    final workspaceHeight = (b.maxHeight-dockHeight).clamp(0.0,b.maxHeight);
-    final fit=math.min((b.maxWidth-24)/p.width,(workspaceHeight-16)/p.height).clamp(.001,20).toDouble();
+    const viewTarget = 48.0;
+    final colors = Theme.of(context).colorScheme;
+    final fit=math.min((b.maxWidth-24)/p.width,(b.maxHeight-16)/p.height).clamp(.001,20).toDouble();
     final zoom=(fit*viewZoom).clamp(.001,10).toDouble();
     final size=Size(p.width*zoom,p.height*zoom);
-    canvasOrigin=Offset((b.maxWidth-size.width)/2,(workspaceHeight-size.height)/2)+viewPan;
-    if(b.maxHeight<dockHeight+8)return const ColoredBox(color:Color(0xff090b0d));
+    canvasOrigin=Offset((b.maxWidth-size.width)/2,(b.maxHeight-size.height)/2)+viewPan;
     return ColoredBox(color:const Color(0xff090b0d),child:Stack(clipBehavior:Clip.hardEdge,children:[
-      Positioned(left:0,top:0,right:0,height:workspaceHeight.toDouble(),child:Stack(clipBehavior:Clip.hardEdge,children:[
-        Positioned(left:canvasOrigin.dx,top:canvasOrigin.dy,width:size.width,height:size.height,child:CustomPaint(painter:ArtPainter(renderer,Set.of(selected),grid,zoom,revision:canvasRevision,visionMode:visionPreview),
-          foregroundPainter:p.flag('guideOn')?StudioGuidePainter(StudioGuidePlan(p),zoom):null)),
-        Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:SnapGuidePainter(guidePosition,canvasOrigin,zoom,Size(p.width.toDouble(),p.height.toDouble()))))),
-        Positioned.fill(child:GestureDetector(key:const ValueKey('canvas-gestures'),behavior:HitTestBehavior.opaque,onTapUp:(d)=>tapCanvas(d,zoom),onScaleStart:(d)=>gestureStart(d,zoom,fit),onScaleUpdate:(d)=>gestureMove(d,zoom),onScaleEnd:gestureEnd)),
-      ])),
-      Positioned(left:8,right:8,bottom:2,child:Center(child:PopupMenuButton<String>(
-        key:const ValueKey('workspace-zoom'),tooltip:'Canvas view',
-        padding:EdgeInsets.zero,
-        constraints:const BoxConstraints(minWidth:192,maxWidth:260),
-        menuPadding:const EdgeInsets.symmetric(vertical:4),
-        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),
-        color:Theme.of(context).colorScheme.surfaceContainerHigh,
-        onSelected:(value)async{
-          if(value=='zoom'){
-            final result=await settledDialog<int>(context:context,builder:(_)=>ExactZoomDialog(initialPercent:zoom*100));
-            if(result!=null&&mounted)setState(()=>viewZoom=result/100/fit);
-            return;
-          }
-          if(!mounted)return;setState((){
-            if(value=='pan')panMode=!panMode;
-            if(value=='grid'){grid=!grid;saveWorkspacePreferences();}
-            if(value=='fit'){viewZoom=1;viewPan=Offset.zero;}
-            if(value=='zoomIn')viewZoom=(viewZoom*1.25).clamp(.1,30).toDouble();
-            if(value=='zoomOut')viewZoom=(viewZoom/1.25).clamp(.1,30).toDouble();
-            if(value=='focus')inspectorVisible=!inspectorVisible;
-          });
-        },
-        itemBuilder:(ctx)=>[
-          canvasMenuItem(ctx,'zoom',Icons.zoom_in_map,'Exact zoom'),
-          canvasMenuItem(ctx,'fit',Icons.fit_screen_outlined,'Fit canvas'),
-          canvasMenuItem(ctx,'zoomIn',Icons.zoom_in,'Zoom in'),
-          canvasMenuItem(ctx,'zoomOut',Icons.zoom_out,'Zoom out'),
-          const PopupMenuDivider(height:8),
-          canvasMenuItem(ctx,'pan',Icons.pan_tool_alt_outlined,'Pan workspace',checked:panMode),
-          canvasMenuItem(ctx,'grid',Icons.grid_on,'Grid overlay',checked:grid),
-          canvasMenuItem(ctx,'focus',Icons.fullscreen,'Focus mode',checked:!inspectorVisible),
-        ],
-        child:Container(height:36,padding:const EdgeInsets.symmetric(horizontal:12),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainer,borderRadius:BorderRadius.circular(18)),child:Row(mainAxisSize:MainAxisSize.min,children:[
-          Icon(panMode?Icons.pan_tool_alt_outlined:Icons.crop_free,size:15),const SizedBox(width:8),
-          Flexible(child:Text('${p.width} × ${p.height} · ${(zoom*100).round()}%',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11))),
-        ])),
-      ))),
+      Positioned(left:canvasOrigin.dx,top:canvasOrigin.dy,width:size.width,height:size.height,child:CustomPaint(painter:ArtPainter(renderer,Set.of(selected),grid,zoom,revision:canvasRevision,visionMode:visionPreview),
+        foregroundPainter:p.flag('guideOn')?StudioGuidePainter(StudioGuidePlan(p),zoom):null)),
+      Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:SnapGuidePainter(guidePosition,canvasOrigin,zoom,Size(p.width.toDouble(),p.height.toDouble()))))),
+      Positioned.fill(child:GestureDetector(key:const ValueKey('canvas-gestures'),behavior:HitTestBehavior.opaque,onTapUp:(d)=>tapCanvas(d,zoom),onScaleStart:(d)=>gestureStart(d,zoom,fit),onScaleUpdate:(d)=>gestureMove(d,zoom),onScaleEnd:gestureEnd)),
+      if(b.maxWidth>=viewTarget+4&&b.maxHeight>=viewTarget+4)
+        PositionedDirectional(end:4,bottom:4,child:PopupMenuButton<String>(
+          key:const ValueKey('workspace-zoom'),tooltip:'Canvas view',
+          padding:EdgeInsets.zero,
+          constraints:const BoxConstraints(minWidth:192,maxWidth:260),
+          menuPadding:const EdgeInsets.symmetric(vertical:4),
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),
+          color:Theme.of(context).colorScheme.surfaceContainerHigh,
+          onSelected:(value)async{
+            if(value=='zoom'){
+              final result=await settledDialog<int>(context:context,builder:(_)=>ExactZoomDialog(initialPercent:zoom*100));
+              if(result!=null&&mounted)setState(()=>viewZoom=result/100/fit);
+              return;
+            }
+            if(!mounted)return;setState((){
+              if(value=='pan')panMode=!panMode;
+              if(value=='grid'){grid=!grid;saveWorkspacePreferences();}
+              if(value=='fit'){viewZoom=1;viewPan=Offset.zero;}
+              if(value=='zoomIn')viewZoom=(viewZoom*1.25).clamp(.1,30).toDouble();
+              if(value=='zoomOut')viewZoom=(viewZoom/1.25).clamp(.1,30).toDouble();
+              if(value=='focus')inspectorVisible=!inspectorVisible;
+            });
+          },
+          itemBuilder:(ctx)=>[
+            PopupMenuItem<String>(
+              enabled:false,height:36,padding:const EdgeInsets.symmetric(horizontal:12),
+              child:Text('${p.width} × ${p.height} · ${(zoom*100).round()}%',
+                key:const ValueKey('workspace-view-info'),
+                maxLines:1,overflow:TextOverflow.ellipsis,
+                style:TextStyle(fontSize:12,color:colors.onSurfaceVariant)),
+            ),
+            canvasMenuItem(ctx,'zoom',Icons.zoom_in_map,'Exact zoom'),
+            canvasMenuItem(ctx,'fit',Icons.fit_screen_outlined,'Fit canvas'),
+            canvasMenuItem(ctx,'zoomIn',Icons.zoom_in,'Zoom in'),
+            canvasMenuItem(ctx,'zoomOut',Icons.zoom_out,'Zoom out'),
+            const PopupMenuDivider(height:8),
+            canvasMenuItem(ctx,'pan',Icons.pan_tool_alt_outlined,'Pan workspace',checked:panMode),
+            canvasMenuItem(ctx,'grid',Icons.grid_on,'Grid overlay',checked:grid),
+            canvasMenuItem(ctx,'focus',Icons.fullscreen,'Focus mode',checked:!inspectorVisible),
+          ],
+          child:SizedBox.square(dimension:viewTarget,child:Center(child:DecoratedBox(
+            decoration:BoxDecoration(color:colors.surfaceContainerHigh.withOpacity(.94),borderRadius:BorderRadius.circular(10)),
+            child:SizedBox.square(dimension:30,child:Icon(panMode?Icons.pan_tool_alt_outlined:Icons.crop_free,size:16,color:colors.onSurface)),
+          ))),
+        )),
     ]));
   });
   Widget button(String label,IconData icon,VoidCallback? action,{Key? key})=>Tooltip(

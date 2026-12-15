@@ -349,16 +349,28 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('canvas menu has consistent icon rows and toggle controls', (tester) async {
+  testWidgets('compact corner canvas menu leaves the whole viewport available', (tester) async {
     await openEditor(tester,const Size(320,640),scale:1.35);
-    await tester.tap(find.byKey(const ValueKey('workspace-zoom')));
+    final dock=find.byKey(const ValueKey('workspace-zoom'));
+    final info=find.byKey(const ValueKey('workspace-view-info'));
+    final art=tester.getRect(find.byKey(const ValueKey('artboard')));
+    final gestures=tester.getRect(find.byKey(const ValueKey('canvas-gestures')));
+    final button=tester.getRect(dock);
+    expect(gestures,art);
+    expect(button.size,const Size(48,48));
+    expect(art.right-button.right,4);
+    expect(art.bottom-button.bottom,4);
+    expect(info,findsNothing);
+    await tester.tap(dock);
     await tester.pumpAndSettle();
+    expect(tester.widget<Text>(info).data,startsWith('1080 × 1350 · '));
     for(final label in ['Exact zoom','Fit canvas','Zoom in','Zoom out','Pan workspace','Grid overlay','Focus mode']){
       expect(find.text(label),findsOneWidget);
     }
-    expect(find.byType(PopupMenuItem<String>),findsNWidgets(7));
+    expect(find.byWidgetPredicate((widget)=>widget is PopupMenuItem<String> && widget.enabled),findsNWidgets(7));
     await tester.tap(find.text('Grid overlay'));
     await tester.pumpAndSettle();
+    expect(info,findsNothing);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -456,7 +468,13 @@ void main() {
     expect(tester.widget<TextField>(field).controller?.text,'100');
     await tester.tap(apply);
     await tester.pumpAndSettle();
-    expect(find.descendant(of:dock,matching:find.textContaining(' · 100%')),findsOneWidget);
+    expect(find.textContaining(' · 100%'),findsNothing);
+    await tester.tap(dock);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('workspace-view-info'))).data,endsWith(' · 100%'));
+    await tester.tap(find.text('Fit canvas'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('workspace-view-info')),findsNothing);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
