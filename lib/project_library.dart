@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart';
+import 'image_memory.dart';
 import 'model.dart';
 
 const maxProjectBytes = 100 * 1024 * 1024;
@@ -34,6 +36,88 @@ Project readEditableProject(Uint8List bytes) {
     return Project.decode(raw.startsWith('\uFEFF') ? raw.substring(1) : raw);
   } catch (_) {
     throw const FormatException('Choose a TypoLab .tlp backup or an older TypoLab project file. An artwork image is not an editable backup.');
+  }
+}
+
+/// Checks that a portable project can decode its embedded media without
+/// replacing the canvas or registering custom fonts in the running editor.
+Future<void> verifyProjectMedia(Project project) async {
+  final namesByAsset = <String, Set<String>>{};
+  for (final layer in project.layers) {
+    for (final id in [layer.asset, layer.option('texture', ''),
+      layer.option('originalAsset', ''),
+      if (layer.asset == layer.option('toneOutput', '')) layer.option('toneSource', '')]) {
+      if (id.isNotEmpty) (namesByAsset[id] ??= {}).add(layer.name);
+    }
+  }
+
+  String label(String value) {
+    final cleaned = value.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ');
+    return cleaned.length <= 120 ? cleaned : '${cleaned.substring(0, 117)}…';
+  }
+
+  String assetLabel(String id) {
+    final names = namesByAsset[id];
+    return names == null
+        ? label(id)
+        : '${names.take(3).map(label).join(', ')} (${label(id)})';
+  }
+
+  for (final id in namesByAsset.keys) {
+    if (!project.assets.containsKey(id)) {
+      throw FormatException('Missing embedded image: ${assetLabel(id)}.');
+    }
+  }
+
+  for (final entry in project.assets.entries) {
+    try {
+      final bytes = await compute(base64Decode, entry.value);
+      // Decode sequentially and dispose immediately; no preview cache growth.
+      final image = await decodeStudioImage(bytes, maxEdge: 256, maxPixels: 65536);
+      image.dispose();
+    } catch (_) {
+      throw FormatException('Unreadable embedded image: ${assetLabel(entry.key)}.');
+    }
+  }
+
+  for (final entry in project.fonts.entries) {
+    if (!await compute(_hasValidFontTables, entry.value)) {
+      throw FormatException('Unreadable embedded font: ${label(entry.key)}.');
+    }
+  }
+}
+
+bool _hasValidFontTables(String encoded) {
+  try {
+    if (encoded.length > ((20 * 1024 * 1024 + 2) ~/ 3) * 4) return false;
+    final bytes = base64Decode(encoded);
+    if (bytes.length < 12 || bytes.length > 20 * 1024 * 1024) return false;
+    final data = ByteData.sublistView(bytes);
+    final kind = data.getUint32(0);
+    const openType = 0x4f54544f; // OTTO (CFF/CFF2).
+    if (kind != 0x00010000 && kind != 0x74727565 && kind != openType) return false;
+    final count = data.getUint16(4);
+    final directoryEnd = 12 + 16 * count;
+    if (count == 0 || directoryEnd > bytes.length) return false;
+    final tables = <String, int>{};
+    for (var index = 0; index < count; index++) {
+      final at = 12 + index * 16;
+      final name = String.fromCharCodes(bytes.sublist(at, at + 4));
+      final offset = data.getUint32(at + 8);
+      final length = data.getUint32(at + 12);
+      if (offset < directoryEnd || offset > bytes.length ||
+          length > bytes.length - offset || tables.containsKey(name)) {
+        return false;
+      }
+      tables[name] = length;
+    }
+    if ((tables['head'] ?? 0) < 54 || (tables['cmap'] ?? 0) < 4 ||
+        (tables['maxp'] ?? 0) < 6 || (tables['name'] ?? 0) < 6) return false;
+    return kind == openType
+        ? (tables['CFF '] ?? tables['CFF2'] ?? 0) > 0
+        : tables.containsKey('glyf') && (tables['loca'] ?? 0) >= 2;
+  } on FormatException {
+    return false;
   }
 }
 

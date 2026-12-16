@@ -1,6 +1,8 @@
 /// Search phrases describe what controls actually do, not just the panel title.
 const _propertyTerms = <String, String>{
-  'Typography': 'font library offline script display sans serif import family size weight wrap box tracking kerning spacing line height curve italic underline strike',
+  'Typography': 'font library offline script display sans serif import family size weight italic underline strike copy paste style',
+  'Text metrics': 'text width wrap bounding box tracking kerning spacing line height',
+  'Curved text': 'curve arc circle rotation wave arch bend',
   'Text frames': 'columns paragraph direction rtl ltr',
   'Inline typography': 'rich text format runs bold italic',
   '3D typography': 'extrusion depth tilt light direction taper twist spacing far size',

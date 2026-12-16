@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 /// so users never need to identify a tool by its glyph alone.
 const studioSectionIcons = <String, IconData>{
   'Typography': Icons.text_fields,
+  'Text metrics': Icons.format_line_spacing,
+  'Curved text': Icons.architecture,
   'Text ornaments': Icons.format_underlined,
   'Text frames': Icons.select_all,
   'Smart text layout': Icons.format_align_center,

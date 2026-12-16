@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:typolab/main.dart';
 import 'package:typolab/model.dart';
 import 'package:typolab/project_library.dart';
+import 'package:typolab/renderer.dart';
 import 'package:typolab/stickers.dart';
 
 class BackupPicker extends FilePicker {
@@ -106,10 +107,10 @@ void main() {
     await finishIo();
     await tapText('Project backups');
     await finishIo();
-    await tapWithIo('Check backup', find.text('Backup is readable'));
+    await tapWithIo('Check backup', find.text('Backup check passed'));
     expect(fake.chosenType, FileType.any);
     expect(fake.requestedData, isFalse);
-    expect(find.text('Backup is readable'), findsOneWidget);
+    expect(find.text('Backup check passed'), findsOneWidget);
     final importReady = find.byWidgetPredicate((widget) =>
         widget is OutlinedButton && widget.onPressed!=null &&
         widget.child is Row && (widget.child as Row).children.any((w) =>
@@ -129,13 +130,66 @@ void main() {
     expect(archived!.single.layers.single.text, 'Do not lose');
     expect(find.descendant(of: find.byType(AppBar), matching: find.text('Phone backup')), findsOneWidget);
 
-    // Invalid files are refused before any replacement prompt.
-    picked.writeAsBytesSync(Uint8List.fromList([137, 80, 78, 71]));
+    // A decodable archive with damaged artwork must not replace the canvas.
+    backup.layers.add(Layer('damaged', 'image', 'Vacation photo', 160, 160)..asset = 'photo-1');
+    backup.assets['photo-1'] = 'AQID';
+    picked.writeAsBytesSync(encodeProjectArchive(backup.encode()));
     await tapWithIo('Import backup', find.text('Could not open backup'));
     expect(find.text('Could not open backup'), findsOneWidget);
+    expect(find.textContaining('Vacation photo (photo-1)'), findsOneWidget);
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text('Phone backup')), findsOneWidget);
     expect(find.text('Save & continue'), findsNothing);
     await tapText('OK');
     await finishIo();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('text style is pasted in one undo and advanced tools leave the canvas stable', (tester) async {
+    await openEditor(tester, const Size(320, 700), scale: 1.3);
+    Future<void> hit(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    final art = find.byKey(const ValueKey('artboard'));
+    Layer layer(String name) {
+      final painting = tester.widgetList<CustomPaint>(
+        find.descendant(of: art, matching: find.byType(CustomPaint)),
+      ).map((v) => v.painter).whereType<ArtPainter>().single;
+      return painting.renderer.project.layers.singleWhere((v) => v.name == name);
+    }
+    final previewSize = tester.getSize(art);
+    final originalCaption = layer('Caption');
+    final originalSize = originalCaption.size;
+    final headlineSize = layer('Headline').size;
+    await hit(find.text('Headline').last);
+    await hit(find.byKey(const ValueKey('nav-Text')));
+    final copy = find.byTooltip('Copy text style');
+    final paste = find.byTooltip('Paste text style');
+    expect(tester.widget<IconButton>(find.byWidgetPredicate((w)=>w is IconButton&&w.tooltip=='Paste text style')).onPressed, isNull);
+    await hit(copy);
+    await hit(find.byKey(const ValueKey('nav-Layers')));
+    await hit(find.text('Caption').last);
+    await hit(find.byKey(const ValueKey('nav-Text')));
+    await hit(paste);
+    expect(layer('Caption').size, headlineSize);
+    expect(layer('Caption').fill, layer('Headline').fill);
+    expect(layer('Caption').text, originalCaption.text);
+    expect(layer('Caption').x, originalCaption.x);
+    expect(layer('Caption').y, originalCaption.y);
+    await tester.tap(find.byKey(const ValueKey('editor-undo')));
+    await tester.pumpAndSettle();
+    expect(layer('Caption').size, originalSize);
+    const curvedKey = ValueKey('Text-Curved text');
+    expect(find.byKey(curvedKey), findsNothing);
+    await hit(find.byKey(const ValueKey('Text-advanced-toggle')));
+    await hit(find.byKey(curvedKey));
+    expect(find.byKey(const ValueKey('Text-Curved text-controls')), findsOneWidget);
+    expect(tester.getSize(art), previewSize);
+    await hit(find.byKey(const ValueKey('Text-advanced-toggle')));
+    expect(find.byKey(curvedKey), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -637,6 +691,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(tab);
     await tester.pumpAndSettle();
+    final advanced=find.byKey(const ValueKey('Move-advanced-toggle'));
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Motif studio'));
     await tester.tap(find.text('Motif studio'));
     await tester.pumpAndSettle();
@@ -658,6 +716,10 @@ void main() {
     await tester.ensureVisible(tab);
     await tester.pumpAndSettle();
     await tester.tap(tab);
+    await tester.pumpAndSettle();
+    final advanced=find.byKey(const ValueKey('Text-advanced-toggle'));
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Batch text tools'));
     await tester.tap(find.text('Batch text tools'));
@@ -733,6 +795,10 @@ void main() {
     final text=find.byKey(const ValueKey('nav-Text'));
     await tester.ensureVisible(text);
     await tester.tap(text);
+    await tester.pumpAndSettle();
+    final advanced=find.byKey(const ValueKey('Text-advanced-toggle'));
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
     await tester.pumpAndSettle();
     final sectionIcons=<IconData?>{};
     for(final label in ['Typography','Text ornaments','Text frames','Text warp','Preset gallery','Quick lettering']){

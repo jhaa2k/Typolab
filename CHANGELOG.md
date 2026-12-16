@@ -2,6 +2,8 @@
 
 ## Recent updates
 
+- **5.10.7:** Expanded editable backup checks, clearer export limits and fit suggestions, compact layer inspectors with Advanced sections, and copy/paste for base text styling.
+
 - **5.10.6:** Moved canvas controls to a compact corner icon without reserving a row. Canvas dimensions and exact zoom are available in its menu.
 - **5.10.5:** Fixed Android file selection for `.tlp` imports. Added backup checking, saving to Downloads, and protection for an open design when importing.
 - **5.10.4:** Smoothed zoom and spin blur, refined glass and bloom, and improved tiled PNG export at high resolution.

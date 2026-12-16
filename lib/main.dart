@@ -148,8 +148,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   bool layerThumbnails=true,quickActions=true;
   Map<String,dynamic>? copiedAppearance;
   Project? appearanceProject;
+  String? styleFeedback;
+  Timer? styleFeedbackTimer;
   Future<void> preferenceQueue=Future<void>.value();
   final openSections = <String,String?>{};
+  final expandedAdvancedPanels = <String>{};
   String propertyQuery='',propertyQueryPanel='';
   String get currentPropertyQuery=>propertyQueryPanel==panel?propertyQuery:'';
   final guidePosition=ValueNotifier<Offset?>(null);
@@ -198,7 +201,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     saveTimer=null;
     unawaited(persist());
   }
-  @override void dispose(){WidgetsBinding.instance.removeObserver(this);saveTimer?.cancel();librarySearch.dispose();layerSearch.dispose();canvasRevision.dispose();guidePosition.dispose();for(final im in images.values){im.dispose();}super.dispose();}
+  @override void dispose(){styleFeedbackTimer?.cancel();WidgetsBinding.instance.removeObserver(this);saveTimer?.cancel();librarySearch.dispose();layerSearch.dispose();canvasRevision.dispose();guidePosition.dispose();for(final im in images.values){im.dispose();}super.dispose();}
   Future<File> storage()async=>File('${(await getApplicationDocumentsDirectory()).path}/typolab.json');
   Future<T?> settledDialog<T>({required BuildContext context,required WidgetBuilder builder})async{
     if(!mounted||!context.mounted)return null;
@@ -239,7 +242,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       await hydrate(next,target:fresh);
       if(!mounted)return;
       final previous=images;
-      setState((){p=next;images=fresh;copiedAppearance=null;appearanceProject=null;selected.clear();focusedLayerId=null;multi=false;layerSearch.clear();layerQuery='';layerFilter='All';history.clear();viewZoom=1;viewPan=Offset.zero;});
+      setState((){p=next;images=fresh;copiedAppearance=null;appearanceProject=null;styleFeedback=null;styleFeedbackTimer?.cancel();selected.clear();focusedLayerId=null;multi=false;layerSearch.clear();layerQuery='';layerFilter='All';history.clear();viewZoom=1;viewPan=Offset.zero;});
       installed=true;redraw();
       WidgetsBinding.instance.addPostFrameCallback((_){for(final im in previous.values){im.dispose();}});
     }finally{
@@ -431,10 +434,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           ? await readProjectFile(File(path))
           : throw const FormatException('File is unavailable. Download it to Files, then try again.'));
       final next = await compute(readEditableProject, bytes);
+      await verifyProjectMedia(next);
       if (!mounted || !identical(p, current)) return;
       if (verifyOnly) {
         await settledDialog<void>(context: context, builder: (ctx) => AlertDialog(
-          scrollable: true, title: const Text('Backup is readable'),
+          scrollable: true, title: const Text('Backup check passed'),
           content: Text('${next.name} · ${next.width} × ${next.height} px\n'
               '${next.layers.length} layers · ${next.assets.length} images · ${next.fonts.length} custom fonts\n\n'
               'This check did not replace your canvas. Use Import backup to open the design.'),
@@ -691,7 +695,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Future<bool> export(String format,int w,int h,int quality,bool transparent,double dpi,bool shareAfter,{Project? snapshot,bool quiet=false})async{
     if(busy)return false;
     if(!validStudioOutput(w,h,format:format)){
-      if(!quiet)notice('That size is too large for $format. Try PNG or Fit to size limit.');
+      if(!quiet)notice('That size is too large for $format. Try PNG or Largest safe size.');
       return false;
     }
     setState(()=>busy=true);
@@ -867,6 +871,34 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     ),
   );
   Widget title(String s)=>Padding(padding:const EdgeInsets.only(top:12,bottom:8),child:Text(s.toUpperCase(),style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.4,color:Theme.of(context).colorScheme.onSurfaceVariant)));
+  static const advancedEditorSections=<String,Set<String>>{
+    'Text': {'Text metrics','Curved text','Text ornaments','Text frames','Smart text layout','Text warp','Text on path','Variable font axes','Inline typography','Type Composer','Batch text tools','Text badge'},
+    'Style': {'Material studio','Pattern studio','Image texture','Multi-stroke','Inner lighting','Long shadow','Multiple shadows & glow','Reflection','3D typography'},
+    'Move': {'Group selection','Perspective warp','Motif studio','Radial repeat','Skew & proportions'},
+    'FX': {'Depth & lighting','Photo palette','Photo enhancement','Image tint & fade','Layer relight'},
+  };
+  Widget layerPropertyGrid(List<Widget> children){
+    final sections=advancedEditorSections[panel]??const <String>{};
+    final advanced=children.whereType<PropertyTile>().where((tile)=>sections.contains(tile.name)).toList();
+    if(advanced.isEmpty||currentPropertyQuery.isNotEmpty)return PropertyGrid(children:children);
+    final section=panel;
+    final expanded=expandedAdvancedPanels.contains(section)||advanced.any((tile)=>tile.expanded);
+    return PropertyGrid(children:[
+      for(final child in children)if(child is! PropertyTile||!sections.contains(child.name))child,
+      Semantics(expanded:expanded,child:OutlinedButton.icon(
+        key:ValueKey('$section-advanced-toggle'),
+        onPressed:()=>setState((){
+          if(expanded){
+            expandedAdvancedPanels.remove(section);
+            if(sections.contains(openSections[section]))openSections[section]=null;
+          }else{expandedAdvancedPanels.add(section);}
+        }),
+        icon:Icon(expanded?Icons.expand_less:Icons.expand_more,size:18),
+        label:Text(expanded?'Hide advanced':'Advanced (${advanced.length})'),
+      )),
+      if(expanded)...advanced,
+    ]);
+  }
   Widget card(String name,List<Widget> Function() buildChildren){
     if(currentPropertyQuery.isNotEmpty&&!matchesStudioProperty(name,currentPropertyQuery))return const SizedBox.shrink();
     final defaults = {'Text':'Typography','Projects':'My projects','Objects':'Shapes','Canvas':'Canvas size','Finish':'Master color grading','Move':'Position & alignment','Style':active?.type=='image'?'Fill opacity':'Fill & gradient','FX':'Compositing','Setup':'App settings'};
@@ -1113,10 +1145,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       for(final l in layers)layerRow(l),
     ]);
   }
-  Widget textPanel(Layer l)=>PropertyGrid(children:[
+  Widget textPanel(Layer l)=>layerPropertyGrid([
     card('Typography',()=>[
       button('Edit text',Icons.edit_outlined,l.locked?null:()=>editText(l)),
-      const SizedBox(height:8),
       OutlinedButton(
         onPressed: l.locked ? null : () => pickStudioFont(l),
         style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1130,17 +1161,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           const SizedBox(width: 5), const Icon(Icons.chevron_right_rounded, size: 18),
         ]),
       ),
+      if(l.type=='text')StudioIconActions(actions:[
+        StudioIconAction('Copy text style',Icons.copy_outlined,copyAppearance),
+        StudioIconAction('Paste text style',Icons.content_paste_rounded,canPasteAppearance?pasteAppearance:null),
+      ]),
       range('Size',l.size,8,600,(e,v)=>e.size=v,reset:100),
       range('Weight',l.weight.toDouble(),0,8,(e,v)=>e.weight=v.round().clamp(0,8).toInt(),reset:7),
-      range('Text width',l.w,40,p.width.toDouble().clamp(40,8192).toDouble(),(e,v)=>e.w=v),
-      pick('Bounding box',l.option('box','Wrap'),['Auto width','Wrap','Fixed box'],(v)=>update((e)=>e.extra['box']=v)),
       row([button('UPPER',Icons.text_fields,()=>update((e)=>e.text=e.text.toUpperCase())),button('lower',Icons.text_fields,()=>update((e)=>e.text=e.text.toLowerCase())),button('Title Case',Icons.title,()=>update((e)=>e.text=e.text.split(' ').map((s)=>s.isEmpty?s:s[0].toUpperCase()+s.substring(1).toLowerCase()).join(' '))),button('Sentence case',Icons.title,()=>update((e){final s=e.text.toLowerCase();e.text=s.isEmpty?s:s[0].toUpperCase()+s.substring(1);} ))]),
-      range('Tracking',l.spacing,-20,100,(e,v)=>e.spacing=v,reset:0),
-      range('Line height',l.leading,.5,3,(e,v)=>e.leading=v,reset:1.2),
-      extraRange(l,'Word spacing','wordSpacing',0,-20,100),
-      pick('Curve mode',l.option('curveMode','Arc'),['Arc','Wave','Arch','Circle'],(v)=>update((e)=>e.extra['curveMode']=v)),
-      range('Curve',l.curve,-180,180,(e,v)=>e.curve=v,reset:0),
-      if(l.option('curveMode','Arc')=='Circle')extraRange(l,'Circle rotation','circleStart',0,-180,180),
       StudioIconActions(actions:[
         for(var i=0;i<4;i++)StudioIconAction(
           ['Align text left','Center text','Align text right','Justify text'][i],
@@ -1149,6 +1176,18 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         ),
       ]),
       toggle('Italic',l.italic,(v)=>update((e)=>e.italic=v)),toggle('Underline',l.underline,(v)=>update((e)=>e.underline=v)),toggle('Strikethrough',l.flag('strike'),(v)=>update((e)=>e.extra['strike']=v))
+    ]),
+    card('Text metrics',()=>[
+      range('Text width',l.w,40,p.width.toDouble().clamp(40,8192).toDouble(),(e,v)=>e.w=v),
+      pick('Bounding box',l.option('box','Wrap'),['Auto width','Wrap','Fixed box'],(v)=>update((e)=>e.extra['box']=v)),
+      range('Tracking',l.spacing,-20,100,(e,v)=>e.spacing=v,reset:0),
+      range('Line height',l.leading,.5,3,(e,v)=>e.leading=v,reset:1.2),
+      extraRange(l,'Word spacing','wordSpacing',0,-20,100),
+    ]),
+    card('Curved text',()=>[
+      pick('Curve mode',l.option('curveMode','Arc'),['Arc','Wave','Arch','Circle'],(v)=>update((e)=>e.extra['curveMode']=v)),
+      range('Curve',l.curve,-180,180,(e,v)=>e.curve=v,reset:0),
+      if(l.option('curveMode','Arc')=='Circle')extraRange(l,'Circle rotation','circleStart',0,-180,180),
     ]),
     if(l.type=='text'&&((l.curve.abs()<1&&l.option('curveMode','Arc')!='Circle')||l.text.contains('\n')))card('Text ornaments',()=>[
       pick('Placement',l.option('pxOrnament','None'),['None','Underline','Overline','Both'],(v)=>update((e)=>e.extra['pxOrnament']=v)),
@@ -1238,7 +1277,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       layer.y+=dy*nudgeStep;
     }
   });
-  Widget movePanel(Layer l)=>PropertyGrid(children:[
+  Widget movePanel(Layer l)=>layerPropertyGrid([
     card('Position & alignment',()=>[
       StudioPositionControls(
         axisOnly:canvasAxisOnly,
@@ -1294,7 +1333,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   ]);
   Widget stylePanel(Layer l)=>l.type=='qr'?PropertyGrid(children:[
     button('Open QR properties',Icons.qr_code,()=>showPanel('Objects',section:'QR properties')),
-  ]):PropertyGrid(children:[
+  ]):layerPropertyGrid([
     if(l.type=='sticker'&&stickerById(l.shape)!=null)card('Sticker size',()=>[
       range('Size',l.size,20,600,(e,v)=>e.size=v,reset:150),
     ]),
@@ -1478,9 +1517,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       if(l.number('glassShine',0,0,1)>0)extraRange(l,'Highlight angle','glassShineAngle',125,0,360),
       button('Reset to Frost',Icons.restart_alt,l.locked?null:()=>update((e)=>applyGlassLook(e,'Frost'))),
     ],
-    const Text('Blurs the artwork behind this shape. Gaussian Blur softens the layer itself. Use PNG or SVG Artwork to keep the blur.',style:TextStyle(fontSize:12)),
+    const Text('Glass blurs the artwork below the shape. Gaussian blur softens the layer itself. Export PNG or PDF to preserve the glass effect.',style:TextStyle(fontSize:12)),
   ]);
-  Widget fxPanel(Layer l)=>PropertyGrid(children:[
+  Widget fxPanel(Layer l)=>layerPropertyGrid([
     card('Compositing',()=>[range('Opacity',l.opacity,0,1,(e,v)=>e.opacity=v,reset:1),
       selectValue<int>('Blend mode',l.blend,List.generate(blends.length,(i)=>i),
         (i)=>i==0?'Normal':blends[i].name,l.locked?null:(i)=>update((e)=>e.blend=i)),
@@ -2613,14 +2652,23 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final result=await settledDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Find property section'),content:TextField(controller:c,autofocus:true,decoration:const InputDecoration(hintText:'Example: gradient, shadow, crop')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,''),child:const Text('Clear')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const Text('Find'))]));
     c.dispose();if(result!=null&&mounted&&searchedPanel==panel)setState((){propertyQuery=result;propertyQueryPanel=panel;});
   }
+  bool get canPasteAppearance=>copiedAppearance!=null&&identical(p,appearanceProject)&&
+    p.layers.any((layer)=>selected.contains(layer.id)&&!layer.locked&&layer.type==copiedAppearance!['type']);
+  void showStyleFeedback(String label){
+    styleFeedbackTimer?.cancel();
+    setState(()=>styleFeedback=label);
+    styleFeedbackTimer=Timer(const Duration(seconds:2),(){
+      if(mounted)setState(()=>styleFeedback=null);
+    });
+  }
   void copyAppearance(){
-    final l=active;if(l==null)return;copiedAppearance=captureAppearance(l);appearanceProject=p;notice('Appearance copied');setState((){});
+    final l=active;if(l==null)return;setState((){copiedAppearance=captureAppearance(l);appearanceProject=p;});showStyleFeedback(l.type=='text'?'Text style copied':'Appearance copied');
   }
   void pasteAppearance(){
     final style=copiedAppearance;if(style==null||!identical(p,appearanceProject)){notice('Copy an appearance in this project first');return;}
     final targets=p.layers.where((l)=>selected.contains(l.id)&&!l.locked&&l.type==style['type']).toList();
     if(targets.isEmpty){notice('Select an unlocked layer of the same type');return;}
-    change((){for(final l in targets){final index=p.layers.indexOf(l);p.layers[index]=applyAppearance(l,style);}});notice('Appearance pasted to ${targets.length} layer(s)');
+    change((){for(final l in targets){final index=p.layers.indexOf(l);p.layers[index]=applyAppearance(l,style);}});showStyleFeedback(targets.length==1?'Style pasted':'Style pasted to ${targets.length} layers');
   }
   void isolateSelection(){
     if(selected.isEmpty)return;
@@ -2654,7 +2702,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                 if(l.type=='text')('Edit text',Icons.edit_outlined,l.locked?null:()=>editText(l)),
                 if(l.type=='image')('Crop',Icons.crop,()=>showPanel('Objects',section:'Non-destructive crop')),
                 ('Copy appearance',Icons.copy,copyAppearance),
-                ('Paste appearance',Icons.content_paste,l.locked||copiedAppearance==null||!identical(p,appearanceProject)?null:pasteAppearance),
+                ('Paste appearance',Icons.content_paste,canPasteAppearance?pasteAppearance:null),
                 ('Duplicate',Icons.control_point_duplicate,l.locked?null:duplicate),
                 ('Isolate selection',Icons.center_focus_weak,isolateSelection),
                 ('Delete selected',Icons.delete_outline,l.locked?null:deleteSelected),
@@ -2774,7 +2822,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       ('Align middle',Icons.vertical_align_center,selected.length<2?null:()=>alignSelection('centerY')),
       ('Align bottom',Icons.vertical_align_bottom,selected.length<2?null:()=>alignSelection('bottom')),
       ('Copy appearance',Icons.copy,active==null?null:copyAppearance),
-      ('Paste appearance',Icons.content_paste,copiedAppearance==null?null:pasteAppearance),
+      ('Paste appearance',Icons.content_paste,canPasteAppearance?pasteAppearance:null),
       ('Isolate selection',Icons.center_focus_weak,selected.isEmpty?null:isolateSelection),
       ('Show all layers',Icons.visibility,showAllLayers),
       ('Duplicate layer',Icons.control_point_duplicate,active==null?null:duplicate),
@@ -2871,7 +2919,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       if(selected.isNotEmpty)StudioCommand('Contact sheet','Editable grid with cards and labels',Icons.dashboard_outlined,openContactSheet),
       if(layer!=null&&!layer.locked)...[
         StudioCommand('Copy appearance','Copy fill stroke and effects',Icons.copy,copyAppearance),
-        if(copiedAppearance!=null&&identical(p,appearanceProject))StudioCommand('Paste appearance','Apply to similar selected layers',Icons.content_paste,pasteAppearance),
+        if(canPasteAppearance)StudioCommand('Paste appearance','Apply to similar selected layers',Icons.content_paste,pasteAppearance),
         StudioCommand('Isolate selection','Hide other unlocked layers',Icons.center_focus_weak,isolateSelection),
         StudioCommand('Repeat grid','Duplicate selected layer',Icons.grid_on,repeatGridDialog),
         StudioCommand('Radial repeat','Circular layer duplication',Icons.blur_circular,radialRepeatDialog),
@@ -2902,27 +2950,42 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     if(!ready)return const Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[StudioMark(),SizedBox(height:18),Text('TYPOLAB',style:TextStyle(fontSize:26,letterSpacing:5,fontWeight:FontWeight.w800)),SizedBox(height:8),Text('DESIGN / TYPE / CREATE',style:TextStyle(fontSize:10,letterSpacing:3))])));
     return Scaffold(appBar:AppBar(toolbarHeight:56,titleSpacing:12,title:Row(children:[
       Expanded(child:InkWell(onTap:()=>nameDialog(p.name,(v)=>change(()=>p.name=v)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[const Text('TypoLab',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:FontWeight.w800,fontSize:16,height:1.1)),Text(p.name,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,height:1.1,color:Theme.of(context).colorScheme.onSurfaceVariant))]))),
-    ]),actions:[editorActions()]),body:SafeArea(top:false,child:Stack(children:[
-      Column(children:[Expanded(child:LayoutBuilder(builder:(ctx,b){
+    ]),actions:[editorActions()]),
+    bottomNavigationBar:MediaQuery.viewInsetsOf(context).bottom==0?SafeArea(top:false,child:AbsorbPointer(
+      absorbing:busy||libraryWorking||replacingProject,child:bottomTools(),
+    )):null,
+    body:SafeArea(top:false,child:Stack(children:[
+      LayoutBuilder(builder:(ctx,b){
         final art = RepaintBoundary(key:const ValueKey('artboard'),child:viewport());
         final screen=MediaQuery.sizeOf(ctx);
         final landscape=screen.width>=580&&screen.width>screen.height*1.15;
         final keyboard=MediaQuery.viewInsetsOf(ctx).bottom>0;
-        final fraction = keyboard && !landscape ? .20 : workspaceDensity=='Canvas first' ? .65:workspaceDensity=='Controls first' ? .34:(b.maxHeight < 560 ? .42 : .51);
+        final fraction = keyboard && !landscape ? .20 : workspaceDensity=='Canvas first' ? .65:workspaceDensity=='Controls first' ? .34:(b.maxHeight < 560 ? .48 : .53);
         final inspectorWidth=(b.maxWidth*(workspaceDensity=='Canvas first' ? .34:workspaceDensity=='Controls first' ? .51:.42)).clamp(260.0,440.0).toDouble();
         // Preserve the same widget ancestry during IME and inspector transitions.
         return Stack(fit:StackFit.expand,children:[
           Flex(direction:landscape?Axis.horizontal:Axis.vertical,children:[
-            Expanded(flex:inspectorVisible?(landscape?58:(fraction*100).round()):100,child:art),
+            Expanded(flex:inspectorVisible?(landscape?58:(fraction*100).round()):100,child:Stack(fit:StackFit.expand,children:[
+              art,
+              if(styleFeedback case final label?)Positioned(top:8,left:8,right:8,child:IgnorePointer(
+                child:Align(alignment:Alignment.topCenter,child:Semantics(liveRegion:true,
+                  child:Material(color:Theme.of(context).colorScheme.inverseSurface,borderRadius:BorderRadius.circular(20),
+                    child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
+                      child:Text(label,maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,
+                        style:TextStyle(fontSize:12,color:Theme.of(context).colorScheme.onInverseSurface)),
+                    ),
+                  ),
+                )),
+              )),
+            ])),
+
             if(inspectorVisible)...[
               if(landscape)const VerticalDivider(width:1)else const Divider(height:1),
               if(landscape)SizedBox(width:inspectorWidth,child:properties())else Expanded(flex:100-(fraction*100).round(),child:properties()),
             ],
           ]),
         ]);
-      })),
-      if(MediaQuery.viewInsetsOf(context).bottom==0)bottomTools(),
-      ]),
+      }),
       if(busy||libraryWorking||replacingProject)const Positioned.fill(child:ColoredBox(color:Colors.black87,child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[CircularProgressIndicator(),SizedBox(height:16),Text('Rendering artwork…',style:TextStyle(color:Colors.white))]))))
     ])));
   }

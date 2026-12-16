@@ -132,4 +132,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(answer, ('PNG', 4320, 5400, 95, false, 300.0, false));
   });
+  testWidgets('4× JPG explains the cap and fits only after explicit action', (
+    tester,
+  ) async {
+    StudioExportRequest? answer;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                answer = await showModalBottomSheet<StudioExportRequest>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => const StudioExportSheet(
+                    width: 1080,
+                    height: 1350,
+                    transparent: false,
+                  ),
+                );
+              },
+              child: const Text('Open export'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open export'));
+    await tester.pumpAndSettle();
+    expect(find.text('Limit: 40 MP · 8,192 px per edge'), findsOneWidget);
+    await tester.tap(find.text('PNG'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('JPG').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4×'));
+    await tester.pumpAndSettle();
+    final save = find.byKey(const ValueKey('save-export'));
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    expect(find.text('4320 × 5400 pixels'), findsOneWidget);
+    expect(find.text('Limit: 20 MP · 8,192 px per edge'), findsOneWidget);
+    expect(find.text('Output exceeds 20 MP.'), findsOneWidget);
+    final fit = find.text('Largest safe size: 4000 × 5000');
+    await tester.ensureVisible(fit);
+    await tester.tap(fit);
+    await tester.pumpAndSettle();
+    expect(find.text('4000 × 5000 pixels'), findsOneWidget);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(answer, ('JPG', 4000, 5000, 95, false, 300.0, false));
+  });
 }

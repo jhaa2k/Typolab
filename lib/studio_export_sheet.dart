@@ -57,12 +57,17 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
     final valid = validStudioOutput(width, height, format: _format);
     final batchValid = validStudioOutput(width, height, format: 'PNG');
     final limit = studioOutputPixelLimit(_format) ~/ 1000000;
+    final exceedsEdge =
+        width > studioExportMaxEdge || height > studioExportMaxEdge;
+    final exceedsPixels = width * height > studioOutputPixelLimit(_format);
+    final fit = !valid && width > 0 && height > 0
+        ? fitStudioOutput(width, height, _format)
+        : null;
     final keyboard = mq.viewInsets.bottom;
     final maxHeight = math.max(
       0.0,
       math.min(630.0, mq.size.height - mq.padding.top - keyboard - 12),
     );
-    final canFit = !valid && width > 0 && height > 0;
     final highQuality = _format == 'JPG' || _format == 'WEBP';
     const scrollPadding = EdgeInsetsDirectional.fromSTEB(16, 10, 16, 6);
 
@@ -242,6 +247,10 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
                           ),
                         ],
                       ),
+                      Text(
+                        'Limit: $limit MP · 8,192 px per edge',
+                        style: theme.textTheme.bodySmall,
+                      ),
                       Wrap(
                         spacing: 6,
                         runSpacing: 0,
@@ -280,33 +289,29 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
                           child: Text(
                             width < 1 || height < 1
                                 ? 'Enter a width and height above zero.'
-                                : '$_format supports up to $limit MP and 8,192 px per edge.${supportsLargeStudioOutput(_format) ? '' : ' Choose PNG for larger files.'}',
+                                : exceedsEdge && exceedsPixels
+                                ? 'Exceeds both the pixel count and edge limits.'
+                                : exceedsEdge
+                                ? 'An edge exceeds 8,192 px.'
+                                : 'Output exceeds $limit MP.',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colors.error,
                             ),
                           ),
                         ),
-                      if (canFit)
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TextButton.icon(
-                            onPressed: () {
-                              final fit = fitStudioOutput(
-                                width,
-                                height,
-                                _format,
-                              );
-                              setState(() {
-                                _custom = true;
-                                _w.text = fit.width.toString();
-                                _h.text = fit.height.toString();
-                              });
-                            },
-                            icon: const Icon(
-                              Icons.fit_screen_outlined,
-                              size: 17,
-                            ),
-                            label: const Text('Fit to size limit'),
+                      if (fit != null)
+                        OutlinedButton.icon(
+                          onPressed: () => setState(() {
+                            _custom = true;
+                            _w.text = fit.width.toString();
+                            _h.text = fit.height.toString();
+                          }),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
+                          icon: const Icon(Icons.fit_screen_outlined, size: 17),
+                          label: Text(
+                            'Largest safe size: ${fit.width} × ${fit.height}',
                           ),
                         ),
                       if (highQuality) ...[

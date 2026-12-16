@@ -99,17 +99,25 @@ class WorkspacePreferences {
 }
 const appearanceFields=['fill','fill2','gradient','gradientAngle','stroke','strokeColor','shadow','shadowX','shadowY','shadowColor','blur','glass','opacity','blend','brightness','contrast','saturation','hue'];
 const appearanceExtras=['materialType','materialAngle','materialPosition','materialWidth','materialContrast','materialTintStrength','materialTint','materialBevel','materialBevelStrength','materialSoftness','fillOpacity','strokeGradient','strokeGradientEnd','strokeGradientAngle','longShadowLength','longShadowAngle','longShadowOpacity','longShadowColor','fillPattern','fillPatternColor','fillPatternSpacing','fillPatternDensity','fillPatternOpacity','fillPatternAngle','fillPatternColor2','fillPatternSeed','fillPatternDetail','fillPatternContrast','gradientType','gradientColors','gradientStops','gradientX','gradientY','gradientSpread','gradientRepeat','meshTL','meshTR','meshBL','meshBR','freeformPoints','freeformPower','outlines','shadows','glow','glowColor','glowRadius','innerHighlight','innerShade','innerAngle','innerWidth','innerSoftness','dashed','dashLength','dashGap','dashOffset','lineCap','exposure','warmth','tint','vibrance','photoPreset','photoIntensity','layerDuotone','layerToneDark','layerToneLight','layerLight','layerLightMode','layerLightAngle','layerLightX','layerLightY','layerLightRadius','layerLightSoftness','layerShade','layerLightInk','layerShadeInk','overlayTint','overlayColor','edgeFade','directionalFade','fadeAngle','fadeStart','fadeStrength','fadeReverse','objectDepth','objectLight','objectSide','edgeLight','shapeStrokeAlign','glassEnabled','glassAxes','glassBlurY','glassMix','glassSaturation','glassBrightness','glassUseFill','glassTintColor','glassTintOpacity','glassRimWidth','glassRimOpacity','glassRimColor','glassShine','glassShineAngle'];
+// Copy base typography as part of the existing appearance clipboard. Keep
+// content-specific runs, transforms, paths, texture assets and links local.
+const _textStyleFields=['font','size','weight','italic','underline','spacing','leading'];
+const _textStyleExtras=['wordSpacing','strike','fontAxes','axisWeight','axisWidth','axisOptical','axisSlant'];
+const _sharedStyleExtras=['join','glowOpacity','innerLightColor','innerShadeColor'];
+List<String> _copyFields(String type)=>[...appearanceFields,if(type=='text')..._textStyleFields];
+List<String> _copyExtras(String type)=>[...appearanceExtras,..._sharedStyleExtras,if(type=='text')..._textStyleExtras];
+
 Map<String,dynamic> captureAppearance(Layer source){
   final json=source.toJson();
-  return jsonDecode(jsonEncode({'type':source.type,'fields':{for(final k in appearanceFields)k:json[k]},'extra':{for(final k in appearanceExtras)if(source.extra.containsKey(k))k:source.extra[k]}})) as Map<String,dynamic>;
+  return jsonDecode(jsonEncode({'type':source.type,'fields':{for(final k in _copyFields(source.type))k:json[k]},'extra':{for(final k in _copyExtras(source.type))if(source.extra.containsKey(k))k:source.extra[k]}})) as Map<String,dynamic>;
 }
 Layer applyAppearance(Layer target,Map<String,dynamic> appearance){
-  if(target.type!=appearance['type'])return target;
+  if(target.type!=appearance['type']||target.locked)return target;
   final json=jsonDecode(jsonEncode(target.toJson())) as Map<String,dynamic>;
   final fields=appearance['fields'] as Map,extras=appearance['extra'] as Map;
-  for(final k in appearanceFields){if(fields.containsKey(k))json[k]=fields[k];}
+  for(final k in _copyFields(target.type)){if(fields.containsKey(k))json[k]=fields[k];}
   final extra=Map<String,dynamic>.from(json['extra'] as Map);
-  for(final k in appearanceExtras){extra.remove(k);if(extras.containsKey(k))extra[k]=extras[k];}
+  for(final k in _copyExtras(target.type)){extra.remove(k);if(extras.containsKey(k))extra[k]=extras[k];}
   json['extra']=extra;
   return Layer.fromJson(jsonDecode(jsonEncode(json)) as Map<String,dynamic>);
 }
