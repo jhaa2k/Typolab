@@ -140,10 +140,6 @@ void main() {
     await tester.ensureVisible(tab);
     await tester.tap(tab);
     await tester.pumpAndSettle();
-    final advanced = find.byKey(const ValueKey('Text-advanced-toggle'));
-    await tester.ensureVisible(advanced);
-    await tester.tap(advanced);
-    await tester.pumpAndSettle();
     final section = find.byKey(const ValueKey('Text-Type Composer'));
     await tester.ensureVisible(section);
     await tester.tap(section);

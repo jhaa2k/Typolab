@@ -152,7 +152,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Timer? styleFeedbackTimer;
   Future<void> preferenceQueue=Future<void>.value();
   final openSections = <String,String?>{};
-  final expandedAdvancedPanels = <String>{};
   String propertyQuery='',propertyQueryPanel='';
   String get currentPropertyQuery=>propertyQueryPanel==panel?propertyQuery:'';
   final guidePosition=ValueNotifier<Offset?>(null);
@@ -871,34 +870,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     ),
   );
   Widget title(String s)=>Padding(padding:const EdgeInsets.only(top:12,bottom:8),child:Text(s.toUpperCase(),style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.4,color:Theme.of(context).colorScheme.onSurfaceVariant)));
-  static const advancedEditorSections=<String,Set<String>>{
-    'Text': {'Text metrics','Curved text','Text ornaments','Text frames','Smart text layout','Text warp','Text on path','Variable font axes','Inline typography','Type Composer','Batch text tools','Text badge'},
-    'Style': {'Material studio','Pattern studio','Image texture','Multi-stroke','Inner lighting','Long shadow','Multiple shadows & glow','Reflection','3D typography'},
-    'Move': {'Group selection','Perspective warp','Motif studio','Radial repeat','Skew & proportions'},
-    'FX': {'Depth & lighting','Photo palette','Photo enhancement','Image tint & fade','Layer relight'},
-  };
-  Widget layerPropertyGrid(List<Widget> children){
-    final sections=advancedEditorSections[panel]??const <String>{};
-    final advanced=children.whereType<PropertyTile>().where((tile)=>sections.contains(tile.name)).toList();
-    if(advanced.isEmpty||currentPropertyQuery.isNotEmpty)return PropertyGrid(children:children);
-    final section=panel;
-    final expanded=expandedAdvancedPanels.contains(section)||advanced.any((tile)=>tile.expanded);
-    return PropertyGrid(children:[
-      for(final child in children)if(child is! PropertyTile||!sections.contains(child.name))child,
-      Semantics(expanded:expanded,child:OutlinedButton.icon(
-        key:ValueKey('$section-advanced-toggle'),
-        onPressed:()=>setState((){
-          if(expanded){
-            expandedAdvancedPanels.remove(section);
-            if(sections.contains(openSections[section]))openSections[section]=null;
-          }else{expandedAdvancedPanels.add(section);}
-        }),
-        icon:Icon(expanded?Icons.expand_less:Icons.expand_more,size:18),
-        label:Text(expanded?'Hide advanced':'Advanced (${advanced.length})'),
-      )),
-      if(expanded)...advanced,
-    ]);
-  }
   Widget card(String name,List<Widget> Function() buildChildren){
     if(currentPropertyQuery.isNotEmpty&&!matchesStudioProperty(name,currentPropertyQuery))return const SizedBox.shrink();
     final defaults = {'Text':'Typography','Projects':'My projects','Objects':'Shapes','Canvas':'Canvas size','Finish':'Master color grading','Move':'Position & alignment','Style':active?.type=='image'?'Fill opacity':'Fill & gradient','FX':'Compositing','Setup':'App settings'};
@@ -1013,43 +984,66 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Widget selectionTools(){
     final editable=p.layers.where((l)=>selected.contains(l.id)&&!l.locked).toList();
     final visibleEditable=editable.where((l)=>l.visible).toList();
+    final selectedLayers=p.layers.where((l)=>selected.contains(l.id)).toList();
+    final matches=filteredLayers;
+    final filtered=layerQuery.trim().isNotEmpty||layerFilter!='All';
     final canSelect=p.layers.any((l)=>l.visible&&!l.locked&&!selected.contains(l.id));
     final count=selected.length;
-    return Wrap(
+    final colors=Theme.of(context).colorScheme;
+    return Row(
       key:const ValueKey('layer-selection'),
-      crossAxisAlignment:WrapCrossAlignment.center,
-      spacing:2,
+      mainAxisSize:MainAxisSize.min,
       children:[
-        Padding(padding:const EdgeInsetsDirectional.fromSTEB(8,0,8,0),
-          child:Semantics(liveRegion:true,child:Text('$count selected',
-            style:Theme.of(context).textTheme.labelMedium))),
-        IconButton(tooltip:'Select all layers',icon:const Icon(Icons.select_all,size:19),
-          onPressed:p.layers.isEmpty||count==p.layers.length?null:()=>setState(()=>selected.addAll(p.layers.map((l)=>l.id)))),
-        IconButton(tooltip:'Clear selection',icon:const Icon(Icons.deselect,size:19),
-          onPressed:count==0?null:()=>setState(()=>selected.clear())),
-          PopupMenuButton<VoidCallback>(
-            tooltip:'Selection actions',icon:const Icon(Icons.more_horiz,size:21),
-            constraints:const BoxConstraints(minWidth:176,maxWidth:232),
-            onSelected:(action)=>action(),
-            itemBuilder:(_)=>[
-              actionItem('Select similar',Icons.filter_alt_outlined,active==null?null:selectSimilar),
-              actionItem('Invert selection',Icons.flip_to_back,canSelect||count>0?invertSelection:null),
-              actionItem('Isolate selection',Icons.center_focus_weak,count>0?isolateSelection:null),
-              actionItem('Show all layers',Icons.visibility,p.layers.any((l)=>!l.visible&&!l.locked)?showAllLayers:null),
-              actionItem('Duplicate',Icons.control_point_duplicate,editable.isEmpty||p.layers.length+editable.length>200?null:duplicate),
-              actionItem('Bring to front',Icons.vertical_align_top,editable.isEmpty?null:()=>arrange(true)),
-              actionItem('Send to back',Icons.vertical_align_bottom,editable.isEmpty?null:()=>arrange(false)),
-              actionItem('Group',Icons.group_work_outlined,editable.length<2?null:group),
-              actionItem('Ungroup',Icons.link_off,editable.any((l)=>l.group.isNotEmpty)?()=>updateAll((l)=>l.group=''):null),
-              actionItem('Distribute horizontally',Icons.swap_horiz,editable.length<3?null:()=>distribute(true)),
-              actionItem('Distribute vertically',Icons.swap_vert,editable.length<3?null:()=>distribute(false)),
-              actionItem('Contact sheet',Icons.dashboard_outlined,count==0?null:openContactSheet),
-              actionItem('Rasterize selection',Icons.layers_clear,visibleEditable.length<2?null:mergeSelected),
-              actionItem('Boolean shapes',Icons.interests_outlined,visibleEditable.length<2 || visibleEditable.length>12 || !visibleEditable.every(isBooleanLayer)?null:booleanDialog),
-              actionItem('Export SVG geometry',Icons.file_download_outlined,count==0?null:exportVectorSelection),
-              actionItem('Delete selected',Icons.delete_outline,editable.isEmpty?null:deleteSelected,destructive:true),
-            ],
+        Tooltip(message:'Multi-select',excludeFromSemantics:true,child:Semantics(
+          selected:multi,
+          child:TextButton(
+            onPressed:p.layers.isEmpty?null:()=>setState(()=>multi=!multi),
+            style:TextButton.styleFrom(
+              minimumSize:const Size(48,48),
+              padding:const EdgeInsets.symmetric(horizontal:9),
+              backgroundColor:multi?colors.primaryContainer:null,
+              foregroundColor:multi?colors.onPrimaryContainer:colors.onSurface,
+            ),
+            child:Text(multi?'Done':'Select',style:const TextStyle(fontSize:12)),
           ),
+        )),
+        PopupMenuButton<VoidCallback>(
+          tooltip:'Selection actions',icon:Icon(Icons.more_horiz,size:23,color:colors.primary),
+          style:IconButton.styleFrom(backgroundColor:colors.surfaceContainerHigh),
+          constraints:const BoxConstraints(minWidth:195,maxWidth:260),
+          onSelected:(action)=>action(),
+          itemBuilder:(_)=>[
+            actionItem('Select all layers',Icons.select_all,
+              p.layers.isEmpty||count==p.layers.length?null:()=>setState(()=>selected.addAll(p.layers.map((l)=>l.id)))),
+            if(filtered)actionItem('Select matching layers',Icons.filter_list,
+              matches.isEmpty||(count==matches.length&&matches.every((l)=>selected.contains(l.id)))
+                ?null:()=>setState(()=>selected..clear()..addAll(matches.map((l)=>l.id)))),
+            actionItem('Clear selection',Icons.deselect,count==0?null:()=>setState(()=>selected.clear())),
+            actionItem('Select similar',Icons.filter_alt_outlined,active==null?null:selectSimilar),
+            actionItem('Invert selection',Icons.flip_to_back,canSelect||count>0?invertSelection:null),
+            actionItem('Isolate selection',Icons.center_focus_weak,count>0?isolateSelection:null),
+            actionItem('Show all layers',Icons.visibility,p.layers.any((l)=>!l.visible&&!l.locked)?showAllLayers:null),
+            actionItem('Duplicate',Icons.control_point_duplicate,editable.isEmpty||p.layers.length+editable.length>200?null:duplicate),
+            actionItem('Bring to front',Icons.vertical_align_top,editable.isEmpty?null:()=>arrange(true)),
+            actionItem('Send to back',Icons.vertical_align_bottom,editable.isEmpty?null:()=>arrange(false)),
+            actionItem('Group',Icons.group_work_outlined,editable.length<2?null:group),
+            actionItem('Ungroup',Icons.link_off,editable.any((l)=>l.group.isNotEmpty)?()=>updateAll((l)=>l.group=''):null),
+            actionItem('Distribute horizontally',Icons.swap_horiz,editable.length<3?null:()=>distribute(true)),
+            actionItem('Distribute vertically',Icons.swap_vert,editable.length<3?null:()=>distribute(false)),
+            actionItem('Contact sheet',Icons.dashboard_outlined,count==0?null:openContactSheet),
+            actionItem('Rasterize selection',Icons.layers_clear,visibleEditable.length<2?null:mergeSelected),
+            actionItem('Boolean shapes',Icons.interests_outlined,visibleEditable.length<2 || visibleEditable.length>12 || !visibleEditable.every(isBooleanLayer)?null:booleanDialog),
+            actionItem('Export SVG geometry',Icons.file_download_outlined,count==0?null:exportVectorSelection),
+            const PopupMenuDivider(),
+            actionItem('Hide selected layers',Icons.visibility_off_outlined,visibleEditable.isEmpty?null:()=>updateAll((l)=>l.visible=false)),
+            actionItem('Show selected layers',Icons.visibility_outlined,
+              editable.any((l)=>!l.visible)?()=>updateAll((l)=>l.visible=true):null),
+            actionItem('Lock selected layers',Icons.lock_outline,editable.isEmpty?null:()=>updateAll((l)=>l.locked=true)),
+            actionItem('Unlock selected layers',Icons.lock_open_outlined,
+              selectedLayers.any((l)=>l.locked)?()=>change((){for(final l in selectedLayers){l.locked=false;}}):null),
+            actionItem('Delete selected',Icons.delete_outline,editable.isEmpty?null:deleteSelected,destructive:true),
+          ],
+        ),
       ],
     );
   }
@@ -1070,7 +1064,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         dense:true,selected:isSelected,contentPadding:const EdgeInsetsDirectional.only(start:10,end:2),
         horizontalTitleGap:8,minLeadingWidth:24,onTap:()=>select(l),
         onLongPress:()=>nameDialog(l.name,(v){if(p.layers.contains(l))change(()=>l.name=v);}),
-        leading:layerPreview(l),
+        leading:multi?SizedBox.square(dimension:34,child:Icon(
+          isSelected?Icons.check_box_outlined:Icons.check_box_outline_blank,
+          size:20,color:isSelected?colors.primary:colors.onSurfaceVariant,
+        )):layerPreview(l),
         title:Text(l.name,maxLines:1,overflow:TextOverflow.ellipsis),
         subtitle:l.locked||l.group.isNotEmpty?Wrap(spacing:6,children:[
           if(l.locked)const Tooltip(message:'Locked',child:Icon(Icons.lock_outline,size:14)),
@@ -1121,17 +1118,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               CheckedPopupMenuItem(value:label,checked:label==layerFilter,child:Text(label)),
           ],
         ),
-        IconButton(
-          tooltip:'Multi-select',isSelected:multi,
-          style:IconButton.styleFrom(backgroundColor:multi?colors.primaryContainer:null,foregroundColor:multi?colors.onPrimaryContainer:null),
-          onPressed:()=>setState(()=>multi=!multi),
-          icon:const Icon(Icons.check_box_outline_blank,size:19),
-          selectedIcon:const Icon(Icons.check_box_outlined,size:19)),
         if(layerQuery.isEmpty&&layerFilter=='All')IconButton(
           tooltip:'Drag reorder',onPressed:p.layers.length<2?null:reorderDialog,icon:const Icon(Icons.reorder,size:21)),
       ])),
-      if(multi||selected.length>1)Padding(
-        padding:const EdgeInsets.only(bottom:6),child:selectionTools()),
       if(layers.isEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(p.layers.isEmpty?'No layers yet.':'No layers match this search or filter.',
@@ -1145,7 +1134,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       for(final l in layers)layerRow(l),
     ]);
   }
-  Widget textPanel(Layer l)=>layerPropertyGrid([
+  Widget textPanel(Layer l)=>PropertyGrid(children:[
     card('Typography',()=>[
       button('Edit text',Icons.edit_outlined,l.locked?null:()=>editText(l)),
       OutlinedButton(
@@ -1158,7 +1147,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           const SizedBox(width: 8),
           Flexible(child: Text(studioFontTitle(l.font), textAlign: TextAlign.end,
             maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: l.font))),
-          const SizedBox(width: 5), const Icon(Icons.chevron_right_rounded, size: 18),
         ]),
       ),
       if(l.type=='text')StudioIconActions(actions:[
@@ -1277,7 +1265,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       layer.y+=dy*nudgeStep;
     }
   });
-  Widget movePanel(Layer l)=>layerPropertyGrid([
+  Widget movePanel(Layer l)=>PropertyGrid(children:[
     card('Position & alignment',()=>[
       StudioPositionControls(
         axisOnly:canvasAxisOnly,
@@ -1333,7 +1321,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   ]);
   Widget stylePanel(Layer l)=>l.type=='qr'?PropertyGrid(children:[
     button('Open QR properties',Icons.qr_code,()=>showPanel('Objects',section:'QR properties')),
-  ]):layerPropertyGrid([
+  ]):PropertyGrid(children:[
     if(l.type=='sticker'&&stickerById(l.shape)!=null)card('Sticker size',()=>[
       range('Size',l.size,20,600,(e,v)=>e.size=v,reset:150),
     ]),
@@ -1519,12 +1507,15 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     ],
     const Text('Glass blurs the artwork below the shape. Gaussian blur softens the layer itself. Export PNG or PDF to preserve the glass effect.',style:TextStyle(fontSize:12)),
   ]);
-  Widget fxPanel(Layer l)=>layerPropertyGrid([
+  Widget fxPanel(Layer l)=>PropertyGrid(children:[
     card('Compositing',()=>[range('Opacity',l.opacity,0,1,(e,v)=>e.opacity=v,reset:1),
       selectValue<int>('Blend mode',l.blend,List.generate(blends.length,(i)=>i),
         (i)=>i==0?'Normal':blends[i].name,l.locked?null:(i)=>update((e)=>e.blend=i)),
       toggle('Clip to layer below',l.flag('clipBelow'),(v)=>update((e)=>e.extra['clipBelow']=v)),
-      range('Gaussian blur',l.blur,0,60,(e,v)=>e.blur=v,reset:0)]),
+      range('Gaussian blur',l.blur,0,60,(e,v)=>e.blur=v,reset:0),
+      row([button('Reset compositing',Icons.restart_alt,l.locked?null:()=>update((e){
+        e.opacity=1;e.blend=0;e.blur=0;e.extra.remove('clipBelow');
+      }))])]),
     if(supportsBackdropGlass(l))glassPanel(l),
     if(l.type!='qr')...[
       layerToneProjectPanel(l),
@@ -1720,7 +1711,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall),
           Text(display(current),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodyMedium),
         ])),
-        const SizedBox(width:8),const Icon(Icons.keyboard_arrow_down,size:20),
+        const SizedBox(width:8),const Icon(Icons.tune,size:18),
       ]),
     ));
   }
@@ -2626,10 +2617,17 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       Padding(padding:const EdgeInsets.fromLTRB(12,0,4,0),child:Row(children:[
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
           Text(panel,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w600)),
-          if(!compactHeight&&l!=null)Text(l.name,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall?.copyWith(color:colors.onSurfaceVariant)),
+          if(panel=='Layers')Semantics(liveRegion:true,child:Text('${selected.length} selected',
+            maxLines:1,overflow:TextOverflow.ellipsis,
+            style:Theme.of(context).textTheme.labelSmall?.copyWith(color:colors.onSurfaceVariant)))
+          else if(!compactHeight&&l!=null)Text(l.name,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall?.copyWith(color:colors.onSurfaceVariant)),
         ])),
         if(panel!='Layers'&&l?.locked==true)IconButton(tooltip:'Layer locked · Open Layers',onPressed:()=>showPanel('Layers'),icon:const Icon(Icons.lock_outline,size:18,color:Colors.orangeAccent)),
-        if(panel!='Layers'&&!compactHeight)IconButton(tooltip:'Collapse property section',onPressed:()=>setState(()=>openSections[panel]=null),icon:const Icon(Icons.expand_less,size:18)),
+        if(panel=='Layers')selectionTools(),
+        if(panel!='Layers'&&!compactHeight)IconButton(
+          tooltip:'Collapse property section',
+          onPressed:()=>setState(()=>openSections[panel]=null),
+          icon:const Icon(Icons.remove,size:18)),
         if(panel!='Layers')IconButton(tooltip:'Search property sections',onPressed:searchSections,icon:Icon(Icons.search,size:19,color:currentPropertyQuery.isEmpty?null:colors.primary)),
         IconButton(tooltip:'Hide inspector',onPressed:()=>setState(()=>inspectorVisible=false),icon:const Icon(Icons.unfold_less,size:20)),
       ])),

@@ -2,6 +2,8 @@
 
 ## Recent updates
 
+- **5.10.8:** Pinned Select and the selection menu to the Layers header; each layer keeps its own three-dot menu. Select matching layers and show, hide, lock, or unlock the selection in one step. All applicable Text, Style, Move, and FX sections are listed directly, with no Advanced toggle. FX → Compositing now has a one-step reset.
+
 - **5.10.7:** Expanded editable backup checks, clearer export limits and fit suggestions, compact layer inspectors with Advanced sections, and copy/paste for base text styling.
 
 - **5.10.6:** Moved canvas controls to a compact corner icon without reserving a row. Canvas dimensions and exact zoom are available in its menu.

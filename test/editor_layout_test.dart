@@ -183,13 +183,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(layer('Caption').size, originalSize);
     const curvedKey = ValueKey('Text-Curved text');
-    expect(find.byKey(curvedKey), findsNothing);
-    await hit(find.byKey(const ValueKey('Text-advanced-toggle')));
+    expect(find.byKey(curvedKey), findsOneWidget);
     await hit(find.byKey(curvedKey));
     expect(find.byKey(const ValueKey('Text-Curved text-controls')), findsOneWidget);
     expect(tester.getSize(art), previewSize);
-    await hit(find.byKey(const ValueKey('Text-advanced-toggle')));
-    expect(find.byKey(curvedKey), findsNothing);
+    await hit(find.byKey(curvedKey));
+    expect(find.byKey(const ValueKey('Text-Curved text-controls')), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -342,20 +341,55 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('selection tools use compact Layers controls only when needed', (tester) async {
+  testWidgets('pinned selection controls open without first touching a layer at 280dp', (tester) async {
     await openEditor(tester,const Size(280,640),scale:1.6);
-    expect(find.byKey(const ValueKey('layer-selection')),findsNothing);
-    await tester.tap(find.byTooltip('Multi-select'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Select all layers'));
-    await tester.pumpAndSettle();
+    final bar=find.byKey(const ValueKey('layer-selection'));
+    final menu=find.byTooltip('Selection actions');
+    expect(bar.hitTestable(),findsOneWidget);
+    expect(menu.hitTestable(),findsOneWidget);
+    expect(find.text('Select'),findsOneWidget);
+    Future<void> choose(String label) async {
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      final item=find.text(label);
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+    await choose('Select all layers');
     expect(find.text('2 selected'),findsOneWidget);
-    await tester.tap(find.byTooltip('Clear selection'));
+    await choose('Lock selected layers');
+    expect(find.byTooltip('Locked'),findsNWidgets(2));
+    await tester.tap(find.byKey(const ValueKey('editor-undo')));
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Locked'),findsNothing);
+    await choose('Clear selection');
     expect(find.text('0 selected'),findsOneWidget);
-    await tester.tap(find.byTooltip('Multi-select'));
+    await tester.tap(find.text('Select'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('layer-selection')),findsNothing);
+    expect(find.text('Done'),findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(menu.hitTestable(),findsOneWidget);
+    expect(find.byTooltip('Layer actions'),findsNWidgets(2));
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('selection menu selects only matching layers without entering multi-select', (tester) async {
+    await openEditor(tester,const Size(320,680));
+    final search=find.widgetWithText(TextField,'Search layers');
+    await tester.enterText(search,'Caption');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Selection actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select matching layers'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 selected'),findsOneWidget);
+    await tester.tap(find.byTooltip('Clear layer search'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile,'Caption')).selected,isTrue);
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile,'Headline')).selected,isFalse);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -691,10 +725,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(tab);
     await tester.pumpAndSettle();
-    final advanced=find.byKey(const ValueKey('Move-advanced-toggle'));
-    await tester.ensureVisible(advanced);
-    await tester.tap(advanced);
-    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Motif studio'));
     await tester.tap(find.text('Motif studio'));
     await tester.pumpAndSettle();
@@ -716,10 +746,6 @@ void main() {
     await tester.ensureVisible(tab);
     await tester.pumpAndSettle();
     await tester.tap(tab);
-    await tester.pumpAndSettle();
-    final advanced=find.byKey(const ValueKey('Text-advanced-toggle'));
-    await tester.ensureVisible(advanced);
-    await tester.tap(advanced);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Batch text tools'));
     await tester.tap(find.text('Batch text tools'));
@@ -796,10 +822,6 @@ void main() {
     await tester.ensureVisible(text);
     await tester.tap(text);
     await tester.pumpAndSettle();
-    final advanced=find.byKey(const ValueKey('Text-advanced-toggle'));
-    await tester.ensureVisible(advanced);
-    await tester.tap(advanced);
-    await tester.pumpAndSettle();
     final sectionIcons=<IconData?>{};
     for(final label in ['Typography','Text ornaments','Text frames','Text warp','Preset gallery','Quick lettering']){
       final tile=find.byKey(ValueKey('Text-$label'));
@@ -835,7 +857,7 @@ void main() {
     await tester.tap(layers);
     await tester.pumpAndSettle();
     final menu=find.byTooltip('Layer actions').first;
-    expect(find.byKey(const ValueKey('layer-selection')),findsNothing);
+    expect(find.byKey(const ValueKey('layer-selection')),findsOneWidget);
     await tester.ensureVisible(menu);
     await tester.tap(menu);
     await tester.pumpAndSettle();
