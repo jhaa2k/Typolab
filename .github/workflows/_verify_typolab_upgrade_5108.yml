@@ -1,0 +1,64 @@
+name: Check TypoLab signed install-over (Android 11)
+on:
+  push:
+    branches: [ops/typolab-upgrade-5108]
+    paths: [.github/workflows/_verify_typolab_upgrade_5108.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Fetch exact public stable APKs and verify signing continuity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          signer="$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$signer"
+          for tag in v5.10.6 v5.10.8; do
+            dir="$RUNNER_TEMP/$tag"
+            gh release download "$tag" --repo jhaa2k/Typolab -D "$dir" -p TypoLab-universal.apk -p SHA256SUMS.txt -p release-info.json
+            (cd "$dir" && sha256sum --strict -c SHA256SUMS.txt)
+            "$signer" verify --verbose --print-certs "$dir/TypoLab-universal.apk" > "$dir/cert.txt"
+            grep -F 'certificate SHA-256 digest: 4ca824665960a300d7e2a60007087339fb33bb2c841566b095a21257e319c166' "$dir/cert.txt"
+            jq -e --arg tag "$tag" '.tag == $tag and .package == "com.jhaa2k.typolab"' "$dir/release-info.json"
+          done
+          test "$(jq -r .versionCode "$RUNNER_TEMP/v5.10.8/release-info.json")" = 62
+          echo "Previous version code: $(jq -r .versionCode "$RUNNER_TEMP/v5.10.6/release-info.json")"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare a launch and install-over check
+        run: |
+          cat > "$RUNNER_TEMP/typolab-upgrade.sh" <<'BASH'
+          set -euo pipefail
+          pkg=com.jhaa2k.typolab
+          adb shell input keyevent 82
+          adb install "$RUNNER_TEMP/v5.10.6/TypoLab-universal.apk"
+          adb shell am start -W -n "$pkg/.MainActivity" | grep 'Status: ok'
+          adb shell dumpsys package "$pkg" | tr -d '\r' > "$RUNNER_TEMP/before.txt"
+          uid_before="$(grep -m1 -E '(userId|appId)=[0-9]+' "$RUNNER_TEMP/before.txt" | xargs)"
+          installed_before="$(grep -m1 'firstInstallTime=' "$RUNNER_TEMP/before.txt" | xargs)"
+          test -n "$uid_before" && test -n "$installed_before"
+          adb install -r "$RUNNER_TEMP/v5.10.8/TypoLab-universal.apk"
+          adb shell dumpsys package "$pkg" | tr -d '\r' > "$RUNNER_TEMP/after.txt"
+          grep -F 'versionName=5.10.8' "$RUNNER_TEMP/after.txt"
+          grep -E 'versionCode=62( |$)' "$RUNNER_TEMP/after.txt"
+          grep -F "$uid_before" "$RUNNER_TEMP/after.txt"
+          grep -F "$installed_before" "$RUNNER_TEMP/after.txt"
+          adb shell am start -W -n "$pkg/.MainActivity" | grep 'Status: ok'
+          adb shell pidof "$pkg"
+          echo 'Android 11: production-signed 5.10.6 → 5.10.8 in-place upgrade and launch verified.'
+          BASH
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/typolab-upgrade.sh"
