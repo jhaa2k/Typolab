@@ -66,4 +66,5 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - name: Summarize preview output
-        run: echo "DEBUG-SIGNED TEST APKs: not compatible with stable updates. For GitHub/Orion updates, download TypoLab-universal.apk from GitHub Releases Latest." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "DEBUG-SIGNED TEST APKs: not compatible with stable updates. For GitHub/Orion updates, download TypoLab-universal.apk from GitHub Releases Latest." >> "$GITHUB_STEP_SUMMARY"
