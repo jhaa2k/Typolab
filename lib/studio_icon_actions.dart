@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import 'studio_alignment_grid.dart';
@@ -17,27 +15,31 @@ class StudioIconActions extends StatelessWidget {
       final fit = ((box.maxWidth + gap) / (48 + gap)).floor().clamp(1, 4).toInt();
       final rows = (actions.length / fit).ceil();
       final columns = (actions.length / rows).ceil();
-      final width = math.min(120.0, (box.maxWidth - gap * (columns - 1)) / columns);
-      return Wrap(
-        alignment: WrapAlignment.center,
-        spacing: gap,
-        runSpacing: gap,
+      Widget tile(StudioIconAction action) => SizedBox(
+        height: 48,
+        child: IconButton(
+          tooltip: action.label,
+          isSelected: action.selected,
+          onPressed: action.run,
+          style: studioTileIconStyle(context, selected: action.selected == true),
+          icon: RotatedBox(
+            quarterTurns: action.quarterTurns,
+            child: Icon(action.icon, size: 20),
+          ),
+        ),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final action in actions)
-            SizedBox(
-              width: width,
-              height: 48,
-              child: IconButton(
-                tooltip: action.label,
-                isSelected: action.selected,
-                onPressed: action.run,
-                style: studioTileIconStyle(context, selected: action.selected == true),
-                icon: RotatedBox(
-                  quarterTurns: action.quarterTurns,
-                  child: Icon(action.icon, size: 20),
-                ),
-              ),
-            ),
+          for (var start = 0; start < actions.length; start += columns) ...[
+            if (start > 0) const SizedBox(height: gap),
+            Row(children: [
+              for (var i = start; i < actions.length && i < start + columns; i++) ...[
+                if (i > start) const SizedBox(width: gap),
+                Expanded(child: tile(actions[i])),
+              ],
+            ]),
+          ],
         ],
       );
     },

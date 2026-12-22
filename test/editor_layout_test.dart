@@ -324,6 +324,27 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Style last tile spans the inspector and opens 3D typography', (tester) async {
+    await openEditor(tester,const Size(360,810));
+    await tester.tap(find.text('Headline').last);
+    await tester.pumpAndSettle();
+    final style=find.byKey(const ValueKey('nav-Style'));
+    await tester.ensureVisible(style);
+    await tester.tap(style);
+    await tester.pumpAndSettle();
+    final tile=find.byKey(const ValueKey('Style-3D typography'));
+    final grid=find.ancestor(of:tile,matching:find.byType(PropertyGrid)).first;
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(tile).width,closeTo(tester.getSize(grid).width,.1));
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('Style-3D typography-controls')),findsOneWidget);
+    expect(find.text('Extrusion depth'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Move uses compact icon-only alignment at narrow width', (tester) async {
     await openEditor(tester,const Size(280,620),scale:1.6);
     final move=find.byKey(const ValueKey('nav-Move'));

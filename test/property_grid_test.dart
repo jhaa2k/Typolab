@@ -52,6 +52,35 @@ void main(){
    }
    expect(taps,2);
  });
+ testWidgets('partial property rows fill the available width at mobile and tablet sizes',(tester) async{
+   for(final (width,count,lastCount) in [(300.0,5,1),(680.0,5,2),(680.0,4,1)]){
+     await tester.pumpWidget(MaterialApp(home:Scaffold(body:Align(alignment:Alignment.topLeft,child:SizedBox(width:width,child:PropertyGrid(children:[
+       for(var i=0;i<count;i++) PropertyTile(key:ValueKey('partial-$i'),name:'Tile $i',expanded:false,child:const SizedBox()),
+     ]))))));
+     final first=find.byKey(const ValueKey('partial-0'));
+     final last=find.byKey(ValueKey('partial-${count-1}'));
+     final start=find.byKey(ValueKey('partial-${count-lastCount}'));
+     expect(tester.getTopLeft(start).dx,tester.getTopLeft(first).dx);
+     expect(tester.getTopRight(last).dx-tester.getTopLeft(start).dx,closeTo(width,.1));
+     expect(tester.getSize(last).width,closeTo((width-8*(lastCount-1))/lastCount,.1));
+     expect(tester.takeException(),isNull);
+   }
+ });
+ testWidgets('short action rows and final icon buttons fill unused space',(tester) async{
+   for(final width in [300.0,680.0]){
+     await tester.pumpWidget(MaterialApp(home:Scaffold(body:Align(alignment:Alignment.topLeft,child:SizedBox(width:width,child:Column(children:[
+       BalancedPropertyActions(children:[
+         for(var i=0;i<3;i++)OutlinedButton(key:ValueKey('action-$i'),onPressed:(){},child:Text('Action $i')),
+       ]),
+       StudioIconActions(actions:[StudioIconAction('First',Icons.add,(){}),StudioIconAction('Second',Icons.remove,(){})]),
+     ]))))));
+     final last=find.byKey(const ValueKey('action-2'));
+     expect(tester.getSize(last).width,width);
+     final icons=find.byType(IconButton);
+     expect(tester.getTopRight(icons.last).dx-tester.getTopLeft(icons.first).dx,closeTo(width,.1));
+     expect(tester.takeException(),isNull);
+   }
+ });
  testWidgets('horizontal strip has no visible scrollbar widget',(tester) async{
    await tester.pumpWidget(MaterialApp(home:Scaffold(body:PropertyStrip(children:[for(var i=0;i<20;i++)const SizedBox(width:100,height:40)]))));
    expect(find.byType(Scrollbar),findsNothing);expect(find.byType(SingleChildScrollView),findsOneWidget);

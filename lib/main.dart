@@ -925,7 +925,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       ):null,
     );
   }
-  Widget row(List<Widget> children)=>PropertyStrip(children:children);
+  Widget row(List<Widget> children){
+    // Short button groups fill the inspector; long preset and swatch strips
+    // retain horizontal scrolling instead of becoming tall button grids.
+    final compact=children.isNotEmpty&&children.length<=4&&
+      children.every((w)=>w is Tooltip&&w.child is OutlinedButton);
+    return compact?BalancedPropertyActions(children:children):PropertyStrip(children:children);
+  }
   Widget propertyGroupLabel(String label)=>Padding(padding:const EdgeInsets.only(top:4),child:Text(label,style:Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight:FontWeight.w600,color:Theme.of(context).colorScheme.onSurfaceVariant)));
   Widget toggle(String name,bool value,ValueChanged<bool> cb)=>SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13)),value:value,onChanged:cb);
   void finishSlider(){
@@ -2569,7 +2575,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Widget projectsPanel()=>PropertyGrid(children:[
     card('Project backups',()=>[
       const Text('Editable .tlp files keep layers, photos and imported fonts.',style:TextStyle(fontSize:12)),
-      Wrap(spacing: 6, runSpacing: 4, children: [
+      BalancedPropertyActions(children: [
         button('Import backup',Icons.folder_open_outlined,projectTransferWorking?null:importProject),
         button('Save to Downloads',Icons.download_outlined,projectTransferWorking?null:()=>saveProject(download:true)),
         button('Check backup',Icons.fact_check_outlined,projectTransferWorking?null:()=>importProject(verifyOnly:true)),
@@ -3099,12 +3105,13 @@ class PropertyGrid extends StatelessWidget{
     const gap=8.0;
     final minTile=136+math.max(0.0,scaler.scale(12)-12)*6;
     final columns=width>=math.max(620,minTile*3+gap*2)?3:width>=minTile*2+gap?2:1;
-    final unit=(width-gap*(columns-1))/columns;
     final tileHeight=math.max(54.0,scaler.scale(24)*1.2+16);
     final rows=<Widget>[],pending=<PropertyTile>[];
     void flush(){
       if(pending.isEmpty)return;
-      rows.add(Row(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      // Stretch incomplete rows to the same left/right edges as complete rows.
+      final unit=(width-gap*(pending.length-1))/pending.length;
+      rows.add(Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
         for(var i=0;i<pending.length;i++)...[
           if(i>0)const SizedBox(width:gap),
           SizedBox(width:unit,height:tileHeight,child:pending[i]),
@@ -3133,7 +3140,7 @@ class PropertyGrid extends StatelessWidget{
   });
 }
 
-/// Two equal-width action columns, falling back to one at narrow or large-text sizes.
+/// Full-width action rows, including an unpaired final button.
 class BalancedPropertyActions extends StatelessWidget {
   const BalancedPropertyActions({super.key,required this.children});
   final List<Widget> children;
@@ -3142,9 +3149,17 @@ class BalancedPropertyActions extends StatelessWidget {
     const gap=8.0;
     final scaled=MediaQuery.textScalerOf(context).scale(13);
     final two=box.maxWidth>=2*(118+math.max(0.0,scaled-13)*6)+gap;
-    final width=two?(box.maxWidth-gap)/2:box.maxWidth;
-    return Wrap(alignment:WrapAlignment.center,spacing:gap,runSpacing:gap,children:[
-      for(final child in children)SizedBox(width:width,child:child),
+    final columns=two?2:1;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      for(var start=0;start<children.length;start+=columns)...[
+        if(start>0)const SizedBox(height:gap),
+        Row(children:[
+          for(var i=start;i<math.min(start+columns,children.length);i++)...[
+            if(i>start)const SizedBox(width:gap),
+            Expanded(child:children[i]),
+          ],
+        ]),
+      ],
     ]);
   });
 }
