@@ -1,5 +1,8 @@
 name: TypoLab Android (stable)
 on:
+  push:
+    branches: [main]
+    paths: ['pubspec.yaml']
   workflow_dispatch:
     inputs:
       publish:
@@ -102,7 +105,7 @@ jobs:
 
   publish:
     needs: [sign]
-    if: ${{ inputs.publish && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -858,14 +858,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
         backgroundColor:Theme.of(context).colorScheme.surfaceContainerLow,
         side:BorderSide(color:Theme.of(context).colorScheme.outlineVariant),
-        minimumSize:const Size(44,40),
-        padding:const EdgeInsets.symmetric(horizontal:10,vertical:7),
-        visualDensity:VisualDensity.compact,
+        minimumSize:const Size(48,48),
+        padding:const EdgeInsets.symmetric(horizontal:10,vertical:8),
+        visualDensity:VisualDensity.standard,
         tapTargetSize:MaterialTapTargetSize.padded,
       ),
       child:Row(mainAxisSize:MainAxisSize.min,children:[
         Icon(icon,size:16),const SizedBox(width:7),
-        Flexible(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:220),child:Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13)))),
+        Flexible(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:220),child:Text(label,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,height:1.2)))),
       ]),
     ),
   );
@@ -891,7 +891,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           child:InkWell(
             onTap:()=>setState(()=>openSections[section]=expanded?null:name),
             child:Padding(
-              padding:const EdgeInsets.symmetric(horizontal:9,vertical:6),
+              padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
               child:Row(children:[
                 SizedBox.square(dimension:24,child:DecoratedBox(
                   decoration:BoxDecoration(
@@ -914,15 +914,19 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         color:colors.surfaceContainer,
         shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:BorderSide(color:colors.outlineVariant)),
         child:Padding(
-          padding:const EdgeInsets.fromLTRB(10,8,10,10),
-          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            for(final child in buildChildren())Padding(padding:const EdgeInsets.only(bottom:6),child:child),
-          ]),
+          padding:const EdgeInsets.all(10),
+          child:Builder(builder:(_){
+            final controls=buildChildren();
+            return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              for(var i=0;i<controls.length;i++)...[if(i>0)const SizedBox(height:8),controls[i]],
+            ]);
+          }),
         ),
       ):null,
     );
   }
   Widget row(List<Widget> children)=>PropertyStrip(children:children);
+  Widget propertyGroupLabel(String label)=>Padding(padding:const EdgeInsets.only(top:4),child:Text(label,style:Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight:FontWeight.w600,color:Theme.of(context).colorScheme.onSurfaceVariant)));
   Widget toggle(String name,bool value,ValueChanged<bool> cb)=>SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13)),value:value,onChanged:cb);
   void finishSlider(){
     if(sliderBefore!=null){history.record(sliderBefore!,p.snapshot());sliderBefore=null;}
@@ -1138,24 +1142,33 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     card('Typography',()=>[
       button('Edit text',Icons.edit_outlined,l.locked?null:()=>editText(l)),
       OutlinedButton(
-        onPressed: l.locked ? null : () => pickStudioFont(l),
-        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10),
-          minimumSize: const Size(48,48)),
-        child: Row(children: [
-          const Icon(Icons.font_download_outlined, size: 20), const SizedBox(width: 8),
-          Expanded(child: Text('Font family', maxLines: 2, overflow: TextOverflow.ellipsis)),
-          const SizedBox(width: 8),
-          Flexible(child: Text(studioFontTitle(l.font), textAlign: TextAlign.end,
-            maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: l.font))),
+        onPressed:l.locked?null:()=>pickStudioFont(l),
+        style:OutlinedButton.styleFrom(
+          padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),
+          minimumSize:const Size(48,56),
+          backgroundColor:Theme.of(context).colorScheme.surfaceContainerLow,
+          side:BorderSide(color:Theme.of(context).colorScheme.outlineVariant),
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
+        ),
+        child:Row(children:[
+          const Icon(Icons.font_download_outlined,size:22),
+          const SizedBox(width:10),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+            Text('Font family',style:Theme.of(context).textTheme.labelSmall),
+            Text(studioFontTitle(l.font),maxLines:2,overflow:TextOverflow.ellipsis,
+              style:TextStyle(fontFamily:l.font,fontSize:16,height:1.2)),
+          ])),
+          const SizedBox(width:8),
+          const Icon(Icons.tune,size:18),
         ]),
       ),
       if(l.type=='text')StudioIconActions(actions:[
         StudioIconAction('Copy text style',Icons.copy_outlined,copyAppearance),
-        StudioIconAction('Paste text style',Icons.content_paste_rounded,canPasteAppearance?pasteAppearance:null),
+        StudioIconAction('Paste text style',Icons.content_paste_rounded,l.locked||!canPasteAppearance?null:pasteAppearance),
       ]),
       range('Size',l.size,8,600,(e,v)=>e.size=v,reset:100),
-      range('Weight',l.weight.toDouble(),0,8,(e,v)=>e.weight=v.round().clamp(0,8).toInt(),reset:7),
-      row([button('UPPER',Icons.text_fields,()=>update((e)=>e.text=e.text.toUpperCase())),button('lower',Icons.text_fields,()=>update((e)=>e.text=e.text.toLowerCase())),button('Title Case',Icons.title,()=>update((e)=>e.text=e.text.split(' ').map((s)=>s.isEmpty?s:s[0].toUpperCase()+s.substring(1).toLowerCase()).join(' '))),button('Sentence case',Icons.title,()=>update((e){final s=e.text.toLowerCase();e.text=s.isEmpty?s:s[0].toUpperCase()+s.substring(1);} ))]),
+      range('Weight',l.weight.toDouble(),0,8,(e,v)=>e.weight=v.round().clamp(0,8).toInt(),reset:7,integer:true),
+      propertyGroupLabel('Alignment'),
       StudioIconActions(actions:[
         for(var i=0;i<4;i++)StudioIconAction(
           ['Align text left','Center text','Align text right','Justify text'][i],
@@ -1163,7 +1176,19 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           l.locked?null:(){final align=i;update((e)=>e.align=align);},selected:l.align==i,
         ),
       ]),
-      toggle('Italic',l.italic,(v)=>update((e)=>e.italic=v)),toggle('Underline',l.underline,(v)=>update((e)=>e.underline=v)),toggle('Strikethrough',l.flag('strike'),(v)=>update((e)=>e.extra['strike']=v))
+      propertyGroupLabel('Decoration'),
+      StudioIconActions(actions:[
+        StudioIconAction('Italic',Icons.format_italic,l.locked?null:()=>update((e)=>e.italic=!e.italic),selected:l.italic),
+        StudioIconAction('Underline',Icons.format_underlined,l.locked?null:()=>update((e)=>e.underline=!e.underline),selected:l.underline),
+        StudioIconAction('Strikethrough',Icons.format_strikethrough,l.locked?null:()=>update((e)=>e.extra['strike']=!e.flag('strike')),selected:l.flag('strike')),
+      ]),
+      propertyGroupLabel('Letter case'),
+      BalancedPropertyActions(children:[
+        button('UPPER',Icons.text_fields,l.locked?null:()=>update((e)=>e.text=e.text.toUpperCase())),
+        button('lower',Icons.text_format,l.locked?null:()=>update((e)=>e.text=e.text.toLowerCase())),
+        button('Title Case',Icons.title,l.locked?null:()=>update((e)=>e.text=e.text.split(' ').map((s)=>s.isEmpty?s:s[0].toUpperCase()+s.substring(1).toLowerCase()).join(' '))),
+        button('Sentence case',Icons.short_text,l.locked?null:()=>update((e){final s=e.text.toLowerCase();e.text=s.isEmpty?s:s[0].toUpperCase()+s.substring(1);})),
+      ]),
     ]),
     card('Text metrics',()=>[
       range('Text width',l.w,40,p.width.toDouble().clamp(40,8192).toDouble(),(e,v)=>e.w=v),
@@ -1683,7 +1708,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     if(options.isEmpty)return const SizedBox.shrink();
     final current=options.contains(value)?value:options.first;
     final openedProject=p, openedLayer=active;
-    return Padding(padding:const EdgeInsets.symmetric(vertical:4),child:OutlinedButton(
+    return OutlinedButton(
       onPressed:changed==null?null:()async{
         final next=await settledSheet<T>(context:context,useSafeArea:true,isScrollControlled:true,showDragHandle:true,
           builder:(ctx)=>SafeArea(top:false,child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(ctx).height*.68),
@@ -1702,18 +1727,19 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       },
       style:OutlinedButton.styleFrom(
         padding:const EdgeInsets.symmetric(horizontal:12,vertical:9),
+        minimumSize:const Size(48,52),
         shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
         backgroundColor:Theme.of(context).colorScheme.surfaceContainerLow,
         side:BorderSide(color:Theme.of(context).colorScheme.outlineVariant),
       ),
       child:Row(children:[
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall),
-          Text(display(current),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodyMedium),
+          Text(label,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall),
+          Text(display(current),maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodyMedium),
         ])),
         const SizedBox(width:8),const Icon(Icons.tune,size:18),
       ]),
-    ));
+    );
   }
   Widget extraRange(Layer l,String label,String key,double fallback,double min,double max)=>range(label,l.number(key,fallback,min,max),min,max,(e,v)=>e.extra[key]=v,reset:fallback);
   Widget projectRange(String label,String key,double fallback,double min,double max,{bool integer=false})=>LivePropertySlider(
@@ -3071,14 +3097,14 @@ class PropertyGrid extends StatelessWidget{
     final width=box.maxWidth;
     final scaler=MediaQuery.textScalerOf(ctx);
     const gap=8.0;
-    final minTile=126+math.max(0.0,scaler.scale(12)-12)*6;
+    final minTile=136+math.max(0.0,scaler.scale(12)-12)*6;
     final columns=width>=math.max(620,minTile*3+gap*2)?3:width>=minTile*2+gap?2:1;
     final unit=(width-gap*(columns-1))/columns;
-    final tileHeight=math.max(columns==1?48.0:54.0,scaler.scale(24)*1.2+12);
+    final tileHeight=math.max(54.0,scaler.scale(24)*1.2+16);
     final rows=<Widget>[],pending=<PropertyTile>[];
     void flush(){
       if(pending.isEmpty)return;
-      rows.add(Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      rows.add(Row(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
         for(var i=0;i<pending.length;i++)...[
           if(i>0)const SizedBox(width:gap),
           SizedBox(width:unit,height:tileHeight,child:pending[i]),
@@ -3104,6 +3130,22 @@ class PropertyGrid extends StatelessWidget{
       child:Text('No matching sections',style:TextStyle(color:Theme.of(ctx).colorScheme.onSurfaceVariant)),
     );
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[for(var i=0;i<rows.length;i++)...[if(i>0)const SizedBox(height:gap),rows[i]]]);
+  });
+}
+
+/// Two equal-width action columns, falling back to one at narrow or large-text sizes.
+class BalancedPropertyActions extends StatelessWidget {
+  const BalancedPropertyActions({super.key,required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context)=>LayoutBuilder(builder:(context,box){
+    const gap=8.0;
+    final scaled=MediaQuery.textScalerOf(context).scale(13);
+    final two=box.maxWidth>=2*(118+math.max(0.0,scaled-13)*6)+gap;
+    final width=two?(box.maxWidth-gap)/2:box.maxWidth;
+    return Wrap(alignment:WrapAlignment.center,spacing:gap,runSpacing:gap,children:[
+      for(final child in children)SizedBox(width:width,child:child),
+    ]);
   });
 }
 
