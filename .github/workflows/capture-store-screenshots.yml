@@ -1,0 +1,113 @@
+name: Capture genuine TypoLab 5.10.10 store screenshots
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/capture-store-screenshots.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact published APK
+        run: |
+          curl -fL --retry 3 https://github.com/jhaa2k/Typolab/releases/download/v5.10.10/TypoLab-universal.apk -o app.apk
+          echo 'e018f3029268969aab1ae8edda2369d44419b8c440b4be195944d49007f0fb8b  app.apk' | sha256sum -c -
+          echo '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' | base64 -d > Night-Cup.tlp
+          mkdir -p shots
+          cat > capture.py <<'PY'
+          import subprocess as sp, time, re, xml.etree.ElementTree as ET
+          from pathlib import Path
+          OUT=Path('shots')
+          def adb(*a, timeout=25): return sp.check_output(['adb',*a],stderr=sp.STDOUT,timeout=timeout)
+          def shell(*a): return adb('shell',*a)
+          def tap(x,y): shell('input','tap',str(int(x)),str(int(y))); time.sleep(1)
+          def back(): shell('input','keyevent','4');time.sleep(1)
+          def snap(n):
+              time.sleep(2)
+              (OUT/(n+'.png')).write_bytes(adb('exec-out','screencap','-p'))
+          def nodes(n='tree'):
+              try:
+                  shell('uiautomator','dump','/sdcard/window.xml')
+                  d=adb('exec-out','cat','/sdcard/window.xml')
+                  (OUT/(n+'.xml')).write_bytes(d)
+                  return list(ET.fromstring(d).iter('node'))
+              except Exception as e:
+                  print('dump failed',e);return []
+          def click(label, partial=False, tag='tree'):
+              for attempt in range(3):
+                  for n in nodes(tag):
+                      vals=[n.get('text',''),n.get('content-desc','')]
+                      if any((label.casefold() in v.casefold() if partial else label.casefold()==v.casefold()) for v in vals):
+                          b=[int(x) for x in re.findall(r'\d+',n.get('bounds',''))]
+                          if len(b)==4 and b[2]>b[0] and b[3]>b[1]:
+                              tap((b[0]+b[2])/2,(b[1]+b[3])/2); print('clicked',label); return True
+                  time.sleep(1)
+              print('not found',label);return False
+          def command(label):
+              if not click('Command search'):tap(876,125)
+              time.sleep(1)
+              for n in nodes('command'):
+                  if 'EditText' in n.get('class',''):
+                      b=[int(x) for x in re.findall(r'\d+',n.get('bounds',''))]
+                      if len(b)==4: tap((b[0]+b[2])/2,(b[1]+b[3])/2);break
+              shell('input','text',label.replace(' ','%s'));time.sleep(2)
+              snap('command-search-'+label.replace(' ','-').lower())
+              if not click(label,partial=True,tag='result-'+label.replace(' ','-')):
+                  back(); return False
+              time.sleep(2);return True
+          def launch():
+              shell('am','force-stop','com.jhaa2k.typolab')
+              shell('am','start','-n','com.jhaa2k.typolab/.MainActivity');time.sleep(5)
+          shell('wm','size','1080x2400');shell('wm','density','440')
+          shell('settings','put','system','font_scale','1.0')
+          adb('install','-r','app.apk',timeout=180)
+          adb('push','Night-Cup.tlp','/sdcard/Download/Night-Cup.tlp')
+          launch();snap('01-editor-default');nodes('initial')
+          # Opening a real editable demo through the app's own backup picker.
+          try:
+              if command('Project backups'):
+                  snap('02-project-backups')
+                  if click('Import backup',partial=True,tag='backups'):
+                      time.sleep(2);snap('picker')
+                      if not click('Night-Cup.tlp',partial=True,tag='picker'):
+                          if click('Show roots',partial=True,tag='roots') or click('Open from',partial=True,tag='roots'):
+                              click('Downloads',partial=True);click('Night-Cup.tlp',partial=True,tag='download')
+                          else:
+                              click('Downloads',partial=True);click('Night-Cup.tlp',partial=True,tag='download')
+                      time.sleep(3);snap('import-confirm')
+                      if not click('Save & continue',partial=True,tag='confirm'):
+                          click('Continue',partial=True,tag='confirm2')
+                      time.sleep(4);snap('03-imported-project')
+                      if click('Layers',partial=False,tag='post-import'):snap('04-editable-layers')
+          except Exception as e: print('Import sequence error:',repr(e));snap('import-error')
+          # Capture actual application panels separately, with a fresh activity.
+          for label,name in [('Text presets','05-text-presets'),('Typography','06-typography'),('Position','07-position'),('Creative tools','08-creative-tools'),('Export artwork','09-export-artwork'),('App settings','10-settings')]:
+              try:
+                  launch()
+                  if command(label):snap(name);nodes(name)
+                  else:snap('missing-'+name)
+              except Exception as e:print(label,repr(e));snap('error-'+name)
+          PY
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: python3 capture.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TypoLab-51010-real-screen-captures
+          path: shots/
+          if-no-files-found: error
+          retention-days: 14
