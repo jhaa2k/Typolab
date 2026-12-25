@@ -66,7 +66,7 @@ jobs:
           # Open the real editable demo through the app's own system file picker.
           try:
               if nav('Projects'):
-                  snap('02-project-backups');nodes('backups')
+                  click('Project backups',tag='project-tab');snap('02-project-backups');nodes('backups')
                   if click('Import backup',partial=True,tag='backups'):
                       time.sleep(2);snap('picker');nodes('picker')
                       if not click('Night-Cup.tlp',partial=True,tag='picker'):
@@ -84,7 +84,7 @@ jobs:
           except Exception as e:print('Import sequence:',repr(e));snap('import-error')
           # The app defaults to Layers on activity creation and retains autosaved project.
           launch()
-          if nav('Layers'):
+          if any(n.get('content-desc')=='Layers' for n in nodes('layers-start')) or nav('Layers'):
               snap('04-editable-layers');ns=nodes('layers')
               # Select a genuine text layer if project import cleared the selection.
               if not click('Footer • editable',partial=True,tag='layer-select'):
@@ -95,7 +95,10 @@ jobs:
           # Capture named navigation destinations. Don't use command search or keyboard.
           for label,name in [('Text','05-typography'),('Move','06-position'),('Objects','07-objects'),('Style','08-style'),('FX','09-effects'),('Canvas','10-canvas'),('Finish','11-finish'),('Projects','12-projects'),('Setup','13-settings')]:
               try:
-                  if nav(label):snap(name);nodes(name)
+                  if nav(label):
+                      snap(name);nodes(name)
+                      if label=='Objects' and click('Browse shapes',partial=True,tag='shape-library'):
+                          snap('07b-shape-library');nodes('07b-shape-library');back()
                   else:snap('missing-'+name)
               except Exception as e:print(label,repr(e));snap('error-'+name)
           # Quick tools and text presets via visible list, then export using toolbar.
