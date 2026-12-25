@@ -39,6 +39,7 @@ jobs:
           def click(label, partial=False, tag='tree'):
               for attempt in range(3):
                   for n in nodes(tag):
+                      if 'EditText' in n.get('class',''): continue
                       vals=[n.get('text',''),n.get('content-desc','')]
                       if any((label.casefold() in v.casefold() if partial else label.casefold()==v.casefold()) for v in vals):
                           b=[int(x) for x in re.findall(r'\d+',n.get('bounds',''))]
