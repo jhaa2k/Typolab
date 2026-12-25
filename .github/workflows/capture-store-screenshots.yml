@@ -1,4 +1,4 @@
-name: Capture genuine TypoLab 5.10.10 store screenshots
+name: Capture verified TypoLab 5.10.10 tool panels
 on:
   push:
     branches: [main]
@@ -47,50 +47,64 @@ jobs:
                               tap((b[0]+b[2])/2,(b[1]+b[3])/2); print('clicked',label); return True
                   time.sleep(1)
               print('not found',label);return False
-          def command(label):
-              if not click('Command search'):tap(876,125)
-              time.sleep(1)
-              for n in nodes('command'):
-                  if 'EditText' in n.get('class',''):
-                      b=[int(x) for x in re.findall(r'\d+',n.get('bounds',''))]
-                      if len(b)==4: tap((b[0]+b[2])/2,(b[1]+b[3])/2);break
-              shell('input','text',label.replace(' ','%s'));time.sleep(2)
-              snap('command-search-'+label.replace(' ','-').lower())
-              if not click(label,partial=True,tag='result-'+label.replace(' ','-')):
-                  back(); return False
-              time.sleep(2);return True
           def launch():
               shell('am','force-stop','com.jhaa2k.typolab')
               shell('am','start','-n','com.jhaa2k.typolab/.MainActivity');time.sleep(5)
+          def nav(label):
+              target=label+' tools'
+              if click(target,tag='nav-'+label):return True
+              # Horizontal editor tool strip, centered on previously chosen panel.
+              for start,end in [(1010,120),(1010,120),(120,1010),(120,1010)]:
+                  shell('input','swipe',str(start),'2180',str(end),'2180','350');time.sleep(1)
+                  if click(target,tag='nav-'+label):return True
+              return False
           shell('wm','size','1080x2400');shell('wm','density','440')
           shell('settings','put','system','font_scale','1.0')
           adb('install','-r','app.apk',timeout=180)
           adb('push','Night-Cup.tlp','/sdcard/Download/Night-Cup.tlp')
           launch();snap('01-editor-default');nodes('initial')
-          # Opening a real editable demo through the app's own backup picker.
+          # Open the real editable demo through the app's own system file picker.
           try:
-              if command('Project backups'):
-                  snap('02-project-backups')
+              if nav('Projects'):
+                  snap('02-project-backups');nodes('backups')
                   if click('Import backup',partial=True,tag='backups'):
-                      time.sleep(2);snap('picker')
+                      time.sleep(2);snap('picker');nodes('picker')
                       if not click('Night-Cup.tlp',partial=True,tag='picker'):
-                          if click('Show roots',partial=True,tag='roots') or click('Open from',partial=True,tag='roots'):
-                              click('Downloads',partial=True);click('Night-Cup.tlp',partial=True,tag='download')
-                          else:
-                              click('Downloads',partial=True);click('Night-Cup.tlp',partial=True,tag='download')
+                          if not click('Show roots',partial=True,tag='roots'):
+                              tap(60,115)
+                          snap('picker-roots');nodes('picker-roots')
+                          click('Downloads',partial=True,tag='downloads')
+                          snap('picker-downloads')
+                          click('Night-Cup.tlp',partial=True,tag='download')
                       time.sleep(3);snap('import-confirm')
                       if not click('Save & continue',partial=True,tag='confirm'):
-                          click('Continue',partial=True,tag='confirm2')
+                          if not click('Open',partial=False,tag='confirm2'):
+                              click('Continue',partial=False,tag='confirm3')
                       time.sleep(4);snap('03-imported-project')
-                      if click('Layers',partial=False,tag='post-import'):snap('04-editable-layers')
-          except Exception as e: print('Import sequence error:',repr(e));snap('import-error')
-          # Capture actual application panels separately, with a fresh activity.
-          for label,name in [('Text presets','05-text-presets'),('Typography','06-typography'),('Position','07-position'),('Creative tools','08-creative-tools'),('Export artwork','09-export-artwork'),('App settings','10-settings')]:
+          except Exception as e:print('Import sequence:',repr(e));snap('import-error')
+          # The app defaults to Layers on activity creation and retains autosaved project.
+          launch()
+          if nav('Layers'):
+              snap('04-editable-layers');ns=nodes('layers')
+              # Select a genuine text layer if project import cleared the selection.
+              if not click('Footer • editable',partial=True,tag='layer-select'):
+                  click('Headline',partial=False,tag='layer-select')
+              snap('04b-selected-layer')
+          else:
+              launch()
+          # Capture named navigation destinations. Don't use command search or keyboard.
+          for label,name in [('Text','05-typography'),('Move','06-position'),('Objects','07-objects'),('Style','08-style'),('FX','09-effects'),('Canvas','10-canvas'),('Finish','11-finish'),('Projects','12-projects'),('Setup','13-settings')]:
               try:
-                  launch()
-                  if command(label):snap(name);nodes(name)
+                  if nav(label):snap(name);nodes(name)
                   else:snap('missing-'+name)
               except Exception as e:print(label,repr(e));snap('error-'+name)
+          # Quick tools and text presets via visible list, then export using toolbar.
+          launch()
+          if click('Quick tools',tag='quick'):
+              snap('14-quick-tools');nodes('quick-sheet')
+              if click('Text presets',partial=True,tag='quick-sheet'):snap('15-text-presets');nodes('15-text-presets')
+          launch()
+          tap(1010,143);snap('16-export');nodes('16-export')
           PY
       - name: Enable KVM
         run: |
