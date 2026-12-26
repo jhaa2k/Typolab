@@ -55,6 +55,22 @@ class MainActivity : FlutterActivity() {
                     storage.save(call.argument<String>("path"), call.argument<String>("name"), call.argument<String>("extension"), result)
                     return@setMethodCallHandler
                 }
+                if (call.method == "textOutline") {
+                    val args = call.arguments as? Map<*, *>
+                    if (args == null) {
+                        result.error("OUTLINE", "Invalid text outline request", null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        try {
+                            val svg = TextOutline.build(this, args)
+                            runOnUiThread { result.success(svg) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("OUTLINE", e.message, null) }
+                        }
+                    }.start()
+                    return@setMethodCallHandler
+                }
                 if (call.method != "webp") {
                     result.notImplemented()
                     return@setMethodCallHandler
@@ -94,3 +110,4 @@ class MainActivity : FlutterActivity() {
 ''')
 
 shutil.copy2(root/'tool/ExportStorage.kt', activity.parent/'ExportStorage.kt')
+shutil.copy2(root/'tool/TextOutline.kt', activity.parent/'TextOutline.kt')

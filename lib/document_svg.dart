@@ -8,6 +8,7 @@ import 'perspective.dart';
 import 'vector_tools.dart';
 import 'studio_layer_fx.dart';
 import 'studio_glass.dart';
+import 'svg_text_outline.dart';
 
 String _n(double x)=>x.toStringAsFixed(5);
 String _hex(int color)=>'#${(color&0xffffff).toRadixString(16).padLeft(6,'0')}';
@@ -19,7 +20,7 @@ Uint8List svgArtworkBytes((Uint8List,int,int) request){
   final source=base64Encode(bytes);
   return Uint8List.fromList(utf8.encode('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="$w" height="$h" viewBox="0 0 $w $h"><image width="$w" height="$h" xlink:href="data:image/png;base64,$source"/></svg>'));
 }
-String? vectorDocumentIssue(Project p,{required bool transparent}){
+String? vectorDocumentIssue(Project p,{required bool transparent,bool allowText=false}){
   if(p.number('brightness',100)!=100||p.number('contrast',100)!=100||p.number('saturation',100)!=100||p.number('hue',0)!=0||p.number('warmth',0)!=0)return 'Master color grading';
   for(final k in ['vignette','grain','scanlines','halftone','lightLeak','colorWash','bloomAmount','duotoneAmount']){
     if(p.number(k,0)>0)return 'Canvas effect: $k';
@@ -29,7 +30,8 @@ String? vectorDocumentIssue(Project p,{required bool transparent}){
   if(!transparent&&p.extra['bgTextureType']!=null&&p.extra['bgTextureType']!='None'&&p.number('bgTextureOpacity',.45)>0)return 'Procedural background texture';
   final engine=StudioRenderer(p,{});
   for(final l in p.layers.where((l)=>l.visible&&l.opacity>0)){
-    if(l.type!='shape')return '${l.name}: ${l.type} layer';
+    if(l.type=='text'&&allowText){final issue=vectorTextIssue(l);if(issue!=null)return '${l.name}: $issue';}
+    else if(l.type!='shape')return '${l.name}: ${l.type} layer';
     if(l.tiltX!=0||l.tiltY!=0||hasPerspective(l))return '${l.name}: perspective or 3D tilt';
     if(hasBackdropGlass(l))return '${l.name}: backdrop glass';
     if(l.stroke>0&&l.option('shapeStrokeAlign','Center')!='Center')return '${l.name}: non-centered stroke';
@@ -43,9 +45,9 @@ String? vectorDocumentIssue(Project p,{required bool transparent}){
   }
   return null;
 }
-String buildVectorDocument(Project p,int width,int height,{required bool transparent}){
+String buildVectorDocument(Project p,int width,int height,{required bool transparent,Map<String,String>? textOutlines}){
   if(width<1||height<1||width>8192||height>8192||width*height>20000000)throw const FormatException('Invalid output dimensions');
-  final issue=vectorDocumentIssue(p,transparent:transparent);
+  final issue=vectorDocumentIssue(p,transparent:transparent,allowText:textOutlines!=null);
   if(issue!=null)throw FormatException('$issue. Use SVG Artwork for visual fidelity.');
   final engine=StudioRenderer(p,{}),defs=StringBuffer(),body=StringBuffer();
   int nextId=0;
@@ -65,9 +67,12 @@ String buildVectorDocument(Project p,int width,int height,{required bool transpa
     body.write('<rect width="${p.width}" height="${p.height}" fill="$fill" fill-opacity="${grad?'1':_alpha(p.bg)}"/>');
   }
   for(final l in p.layers.where((l)=>l.visible&&l.opacity>0)){
-    final b=engine.bounds(l),path=engine.shape(l,b),data=svgPathData(path);
+    final b=engine.bounds(l),isText=l.type=='text';
+    final path=isText?null:engine.shape(l,b);
+    final data=isText?textOutlines![l.id]:svgPathData(path!);
+    if(data==null)throw FormatException('Missing outlines for ${l.name}');
     if(data.isEmpty)continue;
-    final open=(l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.flag('svgNoFill');
+    final open=!isText&&((l.shape=='Custom path'&&l.extra['pathClosed']==false)||l.flag('svgNoFill'));
     final values=l.extra['gradientColors'],raw=l.extra['gradientStops'];
     final colors=values is List&&values.whereType<int>().length>=2?values.whereType<int>().take(24).toList():[l.fill,l.fill2];
     final stops=raw is List&&raw.length==colors.length&&raw.every((v)=>v is num&&v.isFinite)?(raw.map((v)=>(v as num).toDouble().clamp(0,1).toDouble()).toList()..sort()):null;
@@ -75,7 +80,7 @@ String buildVectorDocument(Project p,int width,int height,{required bool transpa
     final m=engine.matrix(l),matrix=[m.entry(0,0),m.entry(1,0),m.entry(0,1),m.entry(1,1),m.entry(0,3),m.entry(1,3)].map(_n).join(' ');
     final cap=switch(l.option('lineCap','Round')){'Butt'=>'butt','Square'=>'square',_=>'round'};
     final dashed=l.flag('dashed')?' stroke-dasharray="${l.number('dashLength',24,2,200)} ${l.number('dashGap',12,2,200)}" stroke-dashoffset="${-l.number('dashOffset',0,0,400)}"':'';
-    body.write('<path d="$data" transform="matrix($matrix)" fill="$fill" fill-opacity="${l.gradient?'1':_alpha(l.fill)}" fill-rule="${path.fillType==PathFillType.evenOdd?'evenodd':'nonzero'}" stroke="${l.stroke>0?_hex(l.strokeColor):'none'}" stroke-opacity="${_alpha(l.strokeColor)}" stroke-width="${l.stroke}" stroke-linecap="$cap" stroke-linejoin="round" opacity="${l.opacity}"$dashed/>');
+    body.write('<path d="$data" transform="matrix($matrix)" fill="$fill" fill-opacity="${l.gradient?'1':_alpha(l.fill)}" fill-rule="${path?.fillType==PathFillType.evenOdd?'evenodd':'nonzero'}" stroke="${l.stroke>0?_hex(l.strokeColor):'none'}" stroke-opacity="${_alpha(l.strokeColor)}" stroke-width="${l.stroke}" stroke-linecap="$cap" stroke-linejoin="round" opacity="${l.opacity}"${isText?' paint-order="stroke fill"':''}$dashed/>');
   }
   return '<svg xmlns="http://www.w3.org/2000/svg" width="$width" height="$height" viewBox="0 0 ${p.width} ${p.height}" preserveAspectRatio="none" overflow="hidden"><defs>$defs</defs>$body</svg>';
 }

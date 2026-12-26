@@ -133,7 +133,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: bash tool/verify_install_upgrade.sh "$GITHUB_WORKSPACE/dist"
+          script: bash tool/verify_install_upgrade.sh "$GITHUB_WORKSPACE/dist" && python3 tool/verify_svg_text_export.py
 
   publish:
     needs: [sign, verify]

@@ -13,10 +13,12 @@ class StudioExportSheet extends StatefulWidget {
     required this.width,
     required this.height,
     required this.transparent,
+    this.vectorCompatibility,
   });
 
   final int width, height;
   final bool transparent;
+  final String? Function(bool transparent)? vectorCompatibility;
 
   @override
   State<StudioExportSheet> createState() => _StudioExportSheetState();
@@ -54,6 +56,7 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
         _custom ? int.tryParse(_w.text) ?? 0 : (widget.width * _scale).round();
     final height =
         _custom ? int.tryParse(_h.text) ?? 0 : (widget.height * _scale).round();
+    final vectorIssue = _format == 'SVG Vector' ? widget.vectorCompatibility?.call(_transparent) : null;
     final valid = validStudioOutput(width, height, format: _format);
     final batchValid = validStudioOutput(width, height, format: 'PNG');
     final limit = studioOutputPixelLimit(_format) ~/ 1000000;
@@ -120,7 +123,7 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
                 message: 'Save to device',
                 child: FilledButton.icon(
                   key: const ValueKey('save-export'),
-                  onPressed: valid ? () => submit(_format) : null,
+                  onPressed: valid && vectorIssue == null ? () => submit(_format) : null,
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                   icon: const Icon(Icons.download_outlined, size: 19),
                   label: const Text(
@@ -223,11 +226,13 @@ class _StudioExportSheetState extends State<StudioExportSheet> {
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             _format == 'SVG Vector'
-                                ? 'Editable shapes and gradients. Use SVG artwork for photos or raster effects.'
+                                ? 'Editable shapes, gradients and straight text as font-independent vector outlines. Photos and advanced text/effects require SVG · embedded image.'
                                 : 'Preserves appearance with an embedded PNG. Not editable vectors.',
                             style: theme.textTheme.bodySmall,
                           ),
                         ),
+                      if (vectorIssue != null)
+                        Padding(padding:const EdgeInsets.only(top:6),child:Text('Vector export unavailable: $vectorIssue. Choose SVG · embedded image to preserve appearance.',style:theme.textTheme.bodySmall?.copyWith(color:colors.error))),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,

@@ -34,6 +34,7 @@ import 'image_memory.dart';
 import 'perspective.dart';
 import 'freeform_gradient.dart';
 import 'document_svg.dart';
+import 'svg_text_outline.dart';
 import 'workspace_tools.dart';
 import 'studio_settings.dart';
 import 'studio_section_icons.dart';
@@ -695,7 +696,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final project=p;
     final request=await settledSheet<StudioExportRequest>(
       context:context,isScrollControlled:true,useSafeArea:true,
-      builder:(_)=>StudioExportSheet(width:project.width,height:project.height,transparent:project.transparent),
+      builder:(_)=>StudioExportSheet(width:project.width,height:project.height,transparent:project.transparent,vectorCompatibility:(transparent)=>vectorDocumentIssue(project,transparent:transparent,allowText:true)),
     );
     if(request!=null&&mounted&&identical(project,p)){
       if(request.$1=='Batch'){await openBatchExport(initialOutput:(width:request.$2,height:request.$3),initialQuality:request.$4,initialTransparency:request.$5);return;}
@@ -711,9 +712,12 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(()=>busy=true);
     final exportCache=<String,ui.Image>{};
     try{
-      final document=snapshot??(Project()..restore(p.snapshot())..assets.addAll(p.assets));
+      final document=snapshot??(Project()..restore(p.snapshot())..assets.addAll(p.assets)..fonts.addAll(p.fonts));
       if(format=='SVG Vector'){
-        final svg=buildVectorDocument(document,w,h,transparent:transparent);
+        final issue=vectorDocumentIssue(document,transparent:transparent,allowText:true);
+        if(issue!=null)throw FormatException('$issue. Use SVG · embedded image for appearance.');
+        final outlines=await prepareTextOutlines(document);
+        final svg=buildVectorDocument(document,w,h,transparent:transparent,textOutlines:outlines);
         return (await saveArtwork(Uint8List.fromList(utf8.encode(svg)),'svg',share:shareAfter,quiet:quiet))!=null;
       }
       final reduced=await prepareExportImages(document,exportCache,w,h,demand:exportSourceDemand(document,w,h));

@@ -1,0 +1,31 @@
+name: Queue TypoLab 5.10.12 stable release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-typolab-51012-stable.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: pubspec.yaml
+          sparse-checkout-cone-mode: false
+      - name: Queue stable build from current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(sed -n 's/^version: //p' pubspec.yaml)" = '5.10.12+66'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v5.10.11
+          # A historical tag cannot be created with this workflow's token when
+          # workflow files differ. Use the existing verified stable HEAD build.
+          gh workflow run android-stable.yml --repo "$GITHUB_REPOSITORY" --ref main -f publish=true
