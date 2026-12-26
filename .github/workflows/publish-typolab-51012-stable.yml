@@ -1,4 +1,5 @@
 name: Queue TypoLab 5.10.12 stable release
+# Retry following accessible export-button identification fix.
 on:
   push:
     branches: [main]

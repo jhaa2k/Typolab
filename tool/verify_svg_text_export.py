@@ -39,10 +39,34 @@ def tap(label, *, contains=False, retries=12):
 def files():
     return set(adb("shell","find","/sdcard/Download/TypoLab","-maxdepth","1","-name","*.svg").splitlines()) if subprocess.run(["adb","shell","test","-d","/sdcard/Download/TypoLab"]).returncode==0 else set()
 
+def open_export():
+    try:
+        tap("Export artwork",contains=True,retries=4)
+    except RuntimeError:
+        # Older Flutter semantics exposed the header icon as an unlabeled
+        # Android button. Recover the real final header action by the title's
+        # bounds and the observed adjacent buttons (Undo, Redo, Command search, Export;
+        # Deselect appears before Export on wider devices).
+        root=tree()
+        title=next((n for n in root.iter("node") if "TypoLab" in n.get("content-desc","") and "Untitled design" in n.get("content-desc","")),None)
+        if title is None: raise
+        title_rect=[int(v) for v in re.findall(r"\d+",title.get("bounds",""))]
+        buttons=[]
+        for n in root.iter("node"):
+            if n.get("class")!="android.widget.Button": continue
+            rect=[int(v) for v in re.findall(r"\d+",n.get("bounds",""))]
+            if len(rect)==4 and rect[0]>=title_rect[2] and rect[1]<=title_rect[1] and rect[3]>=title_rect[3] and rect[2]>rect[0]:
+                buttons.append((rect,n))
+        buttons.sort(key=lambda pair:pair[0][0])
+        if len(buttons) not in (4,5) or buttons[-1][1].get("enabled")!="true": raise
+        x1,y1,x2,y2=buttons[-1][0]
+        adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+        time.sleep(1)
+
 before=files()
-tap("Export")
+open_export()
 tap("PNG",contains=True)
-tap("SVG · vectors")
+tap("SVG · vectors",contains=True)
 tap("Save",contains=True)
 new=set()
 for _ in range(45):
@@ -50,6 +74,9 @@ for _ in range(45):
     if new: break
     time.sleep(1)
 if not new:
+    try: print(ET.tostring(tree(),encoding="unicode"))
+    except Exception as e: print("UI diagnostic:",e)
+    print(adb("logcat","-d","-s","flutter:E","AndroidRuntime:E",timeout=20)[-12000:])
     raise RuntimeError("No SVG file saved by real Android export")
 path=sorted(new)[0]
 local=pathlib.Path("typolab-native-outline-smoke.svg")

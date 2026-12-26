@@ -2996,7 +2996,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     IconButton(key:const ValueKey('editor-redo'),tooltip:'Redo',onPressed:history.future.isEmpty||busy||libraryWorking||replacingProject?null:()=>undo(true),icon:const Icon(Icons.redo_outlined,size:21)),
     IconButton(tooltip:'Command search',onPressed:commandSearch,icon:const Icon(Icons.search,size:21)),
     if(MediaQuery.sizeOf(context).width>=430)IconButton(tooltip:'Deselect',onPressed:selected.isEmpty?null:()=>setState(()=>selected.clear()),icon:const Icon(Icons.deselect,size:20)),
-    IconButton(tooltip:'Export',onPressed:busy?null:exportDialog,icon:const Icon(Icons.ios_share_outlined,size:21)),
+    Semantics(container:true,label:'Export artwork',button:true,enabled:!busy,onTap:busy?null:exportDialog,excludeSemantics:true,child:IconButton(tooltip:'Export',onPressed:busy?null:exportDialog,icon:const Icon(Icons.ios_share_outlined,size:21))),
   ]);
   @override Widget build(BuildContext context){
     if(!ready)return const Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[StudioMark(),SizedBox(height:18),Text('TYPOLAB',style:TextStyle(fontSize:26,letterSpacing:5,fontWeight:FontWeight.w800)),SizedBox(height:8),Text('DESIGN / TYPE / CREATE',style:TextStyle(fontSize:10,letterSpacing:3))])));
