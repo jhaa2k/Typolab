@@ -171,7 +171,18 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   bool canvasAxisOnly=false,safeAxisOnly=false;
   Offset viewPan=Offset.zero,panStart=Offset.zero,canvasOrigin=Offset.zero;
   String layerQuery='',layerFilter='All',projectQuery='';
-  bool panMode=false;
+  // Workspace navigation is opt-in; empty/locked-layer drags must never pan.
+  bool panMode=false,workspaceGesture=false;
+  final canvasPointers=<int>{};
+  Offset? canvasTouchDown;
+  void canvasPointerDown(PointerDownEvent event){
+    if(canvasPointers.isEmpty)canvasTouchDown=event.localPosition;
+    canvasPointers.add(event.pointer);
+  }
+  void canvasPointerFinished(PointerEvent event){
+    canvasPointers.remove(event.pointer);
+    if(canvasPointers.isEmpty)canvasTouchDown=null;
+  }
   Timer? saveTimer;
   String? gestureBefore,sliderBefore;
   Offset startPoint=Offset.zero;
@@ -241,7 +252,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       await hydrate(next,target:fresh);
       if(!mounted)return;
       final previous=images;
-      setState((){p=next;images=fresh;copiedAppearance=null;appearanceProject=null;styleFeedback=null;styleFeedbackTimer?.cancel();selected.clear();focusedLayerId=null;multi=false;layerSearch.clear();layerQuery='';layerFilter='All';history.clear();viewZoom=1;viewPan=Offset.zero;});
+      setState((){p=next;images=fresh;copiedAppearance=null;appearanceProject=null;styleFeedback=null;styleFeedbackTimer?.cancel();selected.clear();focusedLayerId=null;multi=false;layerSearch.clear();layerQuery='';layerFilter='All';history.clear();viewZoom=1;viewPan=Offset.zero;panMode=false;workspaceGesture=false;canvasTouchDown=null;canvasPointers.clear();});
       installed=true;redraw();
       WidgetsBinding.instance.addPostFrameCallback((_){for(final im in previous.values){im.dispose();}});
     }finally{
@@ -735,11 +746,17 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
   void gestureStart(ScaleStartDetails d,double zoom,double fit){
 
-    final local=(d.localFocalPoint-canvasOrigin)/zoom;
-    final hit=panMode?null:renderer.hit(local);
+    // ScaleGestureRecognizer can start after the pointer crosses touch slop.
+    // Hit-test the original down point so a fast drag of a small object
+    // cannot be mistaken for a drag on empty workspace.
+    final gesturePoint=d.pointerCount==1?(canvasTouchDown??d.localFocalPoint):d.localFocalPoint;
+    canvasTouchDown=null;
+    workspaceGesture=panMode;
+    final local=(gesturePoint-canvasOrigin)/zoom;
+    final hit=workspaceGesture?null:renderer.hit(local);
     if(hit!=null&&!selected.contains(hit.id))select(hit);
     guidePosition.value=null;starts.clear();if(hit!=null){for(final l in p.layers.where((l)=>selected.contains(l.id)&&l.visible&&!l.locked)){starts[l.id]=Layer.fromJson(l.toJson());}}
-    gestureBefore=starts.isEmpty?null:p.snapshot();startPoint=d.localFocalPoint;startZoom=viewZoom;panStart=viewPan;
+    gestureBefore=starts.isEmpty?null:p.snapshot();startPoint=workspaceGesture?d.localFocalPoint:gesturePoint;startZoom=viewZoom;panStart=viewPan;
     startFit=fit;startCanvasZoom=zoom;pinchFromCenter=startPoint-canvasOrigin-Offset(p.width*zoom/2,p.height*zoom/2);
     snapX..clear()..addAll([0.0,p.width/2,p.width.toDouble()]);
     snapY..clear()..addAll([0.0,p.height/2,p.height.toDouble()]);
@@ -758,6 +775,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
   void gestureMove(ScaleUpdateDetails d,double zoom){
     if(starts.isEmpty){
+      if(!workspaceGesture||!panMode)return;
       setState((){
         if(d.pointerCount>1)viewZoom=(startZoom*d.scale).clamp(.1,30).toDouble();
         final ratio=(startFit*viewZoom).clamp(.001,10)/startCanvasZoom;
@@ -765,7 +783,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       });
       return;
     }
-    final delta=(d.localFocalPoint-startPoint)/zoom;
+    final delta=(d.localFocalPoint-startPoint)/startCanvasZoom;
     {
       for(final l in p.layers){final start=starts[l.id];if(start==null)continue;
         l.x=start.x+delta.dx;l.y=start.y+delta.dy;
@@ -782,7 +800,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
     redraw();
   }
-  void gestureEnd(ScaleEndDetails d){guidePosition.value=null;if(gestureBefore!=null){history.record(gestureBefore!,p.snapshot());gestureBefore=null;scheduleSave();setState((){});}starts.clear();}
+  void gestureEnd(ScaleEndDetails d){guidePosition.value=null;if(gestureBefore!=null){history.record(gestureBefore!,p.snapshot());gestureBefore=null;scheduleSave();setState((){});}starts.clear();workspaceGesture=false;}
   PopupMenuItem<String> canvasMenuItem(BuildContext ctx,String id,IconData icon,String label,{bool? checked}){
     final colors=Theme.of(ctx).colorScheme;
     return PopupMenuItem<String>(value:id,height:48,padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
@@ -802,7 +820,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       Positioned(left:canvasOrigin.dx,top:canvasOrigin.dy,width:size.width,height:size.height,child:CustomPaint(painter:ArtPainter(renderer,Set.of(selected),grid,zoom,revision:canvasRevision,visionMode:visionPreview),
         foregroundPainter:p.flag('guideOn')?StudioGuidePainter(StudioGuidePlan(p),zoom):null)),
       Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:SnapGuidePainter(guidePosition,canvasOrigin,zoom,Size(p.width.toDouble(),p.height.toDouble()))))),
-      Positioned.fill(child:GestureDetector(key:const ValueKey('canvas-gestures'),behavior:HitTestBehavior.opaque,onTapUp:(d)=>tapCanvas(d,zoom),onScaleStart:(d)=>gestureStart(d,zoom,fit),onScaleUpdate:(d)=>gestureMove(d,zoom),onScaleEnd:gestureEnd)),
+      Positioned.fill(child:Listener(onPointerDown:canvasPointerDown,onPointerUp:canvasPointerFinished,onPointerCancel:canvasPointerFinished,child:GestureDetector(key:const ValueKey('canvas-gestures'),behavior:HitTestBehavior.opaque,onTapUp:(d)=>tapCanvas(d,zoom),onScaleStart:(d)=>gestureStart(d,zoom,fit),onScaleUpdate:(d)=>gestureMove(d,zoom),onScaleEnd:gestureEnd))),
       if(b.maxWidth>=viewTarget+4&&b.maxHeight>=viewTarget+4)
         PositionedDirectional(end:4,bottom:4,child:PopupMenuButton<String>(
           key:const ValueKey('workspace-zoom'),tooltip:'Canvas view',
@@ -818,7 +836,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               return;
             }
             if(!mounted)return;setState((){
-              if(value=='pan')panMode=!panMode;
+              if(value=='pan'){panMode=!panMode;workspaceGesture=false;}
               if(value=='grid'){grid=!grid;saveWorkspacePreferences();}
               if(value=='fit'){viewZoom=1;viewPan=Offset.zero;}
               if(value=='zoomIn')viewZoom=(viewZoom*1.25).clamp(.1,30).toDouble();
@@ -845,7 +863,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           ],
           child:SizedBox.square(dimension:viewTarget,child:Center(child:DecoratedBox(
             decoration:BoxDecoration(color:colors.surfaceContainerHigh.withOpacity(.94),borderRadius:BorderRadius.circular(10)),
-            child:SizedBox.square(dimension:30,child:Icon(panMode?Icons.pan_tool_alt_outlined:Icons.crop_free,size:16,color:colors.onSurface)),
+            child:SizedBox.square(dimension:30,child:Icon(panMode?Icons.pan_tool_alt_outlined:Icons.lock_outline,size:16,color:colors.onSurface)),
           ))),
         )),
     ]));

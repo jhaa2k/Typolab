@@ -2,6 +2,8 @@
 
 ## Recent updates
 
+- **5.10.11:** Canvas position is locked by default. Drag text, shapes or other unlocked layers without moving the workspace. Fast drags use the initial touch hit; empty or locked-layer drags do not pan. Enable Pan workspace from the corner Canvas view menu for intentional panning and pinch zoom; exact zoom and fit remain available while locked.
+
 - **5.10.8:** Pinned Select and the selection menu to the Layers header; each layer keeps its own three-dot menu. Select matching layers and show, hide, lock, or unlock the selection in one step. All applicable Text, Style, Move, and FX sections are listed directly, with no Advanced toggle. FX → Compositing now has a one-step reset.
 
 - **5.10.7:** Expanded editable backup checks, clearer export limits and fit suggestions, compact layer inspectors with Advanced sections, and copy/paste for base text styling.

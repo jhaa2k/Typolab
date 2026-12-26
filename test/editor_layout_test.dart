@@ -458,6 +458,67 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('canvas is locked by default; fast layer drag does not pan the artboard', (tester) async {
+    final p=Project()..width=400..height=400;
+    p.layers=[
+      Layer('tiny','shape','Tiny circle',125,125)..shape='Circle'..w=20..h=20,
+      Layer('caption','text','Caption',265,125)..text='TEXT'..size=28..w=100,
+      Layer('locked','shape','Locked circle',300,300)..shape='Circle'..w=50..h=50..locked=true,
+    ];
+    File('${temp.path}/typolab.json').writeAsStringSync(p.encode());
+    await openEditor(tester,const Size(360,810));
+    final art=find.byWidgetPredicate((widget)=>widget is CustomPaint&&widget.painter is ArtPainter);
+    ArtPainter paint()=>tester.widget<CustomPaint>(art).painter! as ArtPainter;
+    Offset point(double x,double y)=>tester.getTopLeft(art)+Offset(x,y)*paint().zoom;
+    Layer layer(String id)=>paint().renderer.project.layers.firstWhere((l)=>l.id==id);
+    final original=tester.getRect(art);
+    // Empty space and locked layers cannot accidentally move the canvas.
+    await tester.dragFrom(point(75,300),const Offset(30,-25));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(art),original);
+    await tester.dragFrom(point(300,300),const Offset(-35,-35));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(art),original);
+    expect(layer('locked').x,300);
+    // First movement crosses touch slop and leaves the small object.
+    final gesture=await tester.startGesture(point(125,125));
+    await gesture.moveBy(const Offset(36,20));
+    await tester.pump();
+    await gesture.moveBy(const Offset(14,10));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(layer('tiny').x,greaterThan(125));
+    expect(tester.getRect(art),original);
+    expect(tester.widget<IconButton>(find.byKey(const ValueKey('editor-undo'))).onPressed,isNotNull);
+    await tester.tap(find.byKey(const ValueKey('editor-undo')));
+    await tester.pumpAndSettle();
+    expect(layer('tiny').x,125);
+    // An ordinary text drag also changes the layer, not the canvas.
+    await tester.dragFrom(point(265,125),const Offset(25,40));
+    await tester.pumpAndSettle();
+    expect(layer('caption').y,greaterThan(125));
+    expect(tester.getRect(art),original);
+    final dock=find.byKey(const ValueKey('workspace-zoom'));
+    // Explicitly entering Pan workspace is the only drag that navigates.
+    await tester.tap(dock);await tester.pumpAndSettle();
+    await tester.tap(find.text('Pan workspace'));await tester.pumpAndSettle();
+    final captionX=layer('caption').x;
+    final pan=await tester.startGesture(point(75,300));
+    await pan.moveBy(const Offset(22,-18));await tester.pump();
+    await pan.moveBy(const Offset(25,-15));await tester.pump();
+    await pan.up();await tester.pumpAndSettle();
+    final panned=tester.getRect(art);
+    expect(panned, isNot(original));
+    expect(layer('caption').x,captionX);
+    await tester.tap(dock);await tester.pumpAndSettle();
+    await tester.tap(find.text('Pan workspace'));await tester.pumpAndSettle();
+    await tester.dragFrom(tester.getCenter(find.byKey(const ValueKey('canvas-gestures'))),const Offset(-20,-20));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(art),panned);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('compact corner canvas menu leaves the whole viewport available', (tester) async {
     await openEditor(tester,const Size(320,640),scale:1.35);
     final dock=find.byKey(const ValueKey('workspace-zoom'));
